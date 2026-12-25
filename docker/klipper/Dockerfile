@@ -1,0 +1,46 @@
+# Klipper with the Kobra modules and the ACE driver, plus socat for the tunnel.
+# Build context: the root of this repo. All versions come from versions.env.
+ARG PYTHON_BUILD_IMAGE
+ARG PYTHON_RUN_IMAGE
+
+FROM ${PYTHON_BUILD_IMAGE} AS build
+ARG KLIPPER_REPO KLIPPER_COMMIT KLIPPER_VERSION
+ARG ACEPRO_REPO ACEPRO_COMMIT
+ARG MAINSAIL_CONFIG_REPO MAINSAIL_CONFIG_COMMIT
+COPY docker/fetch.sh /usr/local/bin/
+RUN fetch.sh "$KLIPPER_REPO" "$KLIPPER_COMMIT" /src/klipper \
+ && fetch.sh "$ACEPRO_REPO" "$ACEPRO_COMMIT" /src/acepro \
+ && fetch.sh "$MAINSAIL_CONFIG_REPO" "$MAINSAIL_CONFIG_COMMIT" /src/mainsail-config
+# numpy: for SHAPER_CALIBRATE
+RUN python -m venv /opt/venv \
+ && /opt/venv/bin/pip install --no-cache-dir -r /src/klipper/scripts/klippy-requirements.txt numpy==2.3.5
+COPY ace/ /src/ace/
+RUN mkdir -p /opt/klipper \
+ && cp -r /src/klipper/klippy /src/klipper/COPYING /opt/klipper/ \
+ && echo "$KLIPPER_VERSION" > /opt/klipper/klippy/.version \
+ && cp -r /src/acepro/extras/. /opt/klipper/klippy/extras/ \
+ && patch -d /opt/klipper/klippy/extras -p2 < /src/ace/virtual-port.patch \
+ && /opt/venv/bin/python /opt/klipper/klippy/chelper/__init__.py \
+ && /opt/venv/bin/python -m compileall -q /opt/klipper/klippy
+COPY config/ /src/config/
+RUN /src/config/build-config.sh /src/acepro /src/mainsail-config /opt/default-config
+
+FROM ${PYTHON_RUN_IMAGE}
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends socat tini \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=build /opt/venv /opt/venv
+COPY --from=build /opt/klipper /opt/klipper
+COPY --from=build /opt/default-config /opt/default-config
+COPY docker/klipper/tunnel.sh docker/klipper/entrypoint.sh docker/klipper/healthcheck.py /usr/local/bin/
+# HOME: ace_K3M.cfg keeps its state in ~/printer_data/config/saved_variables.cfg
+ENV HOME=/opt
+RUN useradd --uid 1000 --home-dir /opt --no-create-home klipper \
+ && mkdir -p /run/k3m /opt/printer_data/config /opt/printer_data/gcodes \
+             /opt/printer_data/logs /opt/printer_data/run \
+ && chown -R klipper: /run/k3m /opt/printer_data
+USER klipper
+HEALTHCHECK --interval=30s --timeout=10s --start-period=30s \
+    CMD ["/opt/venv/bin/python", "/usr/local/bin/healthcheck.py"]
+# -g: also stop the tunnels
+ENTRYPOINT ["tini", "-g", "--", "entrypoint.sh"]

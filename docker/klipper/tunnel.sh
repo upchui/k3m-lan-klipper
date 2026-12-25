@@ -1,0 +1,24 @@
+#!/bin/sh
+# Server end of one serial line: tunnel.sh NAME PORT
+#
+# Connects to TCP port PORT on the printer and then offers the line as
+# /run/k3m/NAME. The order matters: the device exists only while the tunnel is
+# up. So Klipper waits for it as for a USB device that is not plugged in, and
+# gets an error, not silence, when the connection ends. Then the loop retries.
+set -u
+name=$1 port=$2
+
+# keep*: a printer that is gone is noticed after 5 + 3 * 1 seconds. While data
+# waits to be sent, keepalive is silent: TCP_USER_TIMEOUT (option 18 of level
+# 6), in milliseconds, covers that.
+last=none
+while :; do
+    message=$(socat \
+        "TCP4:$PRINTER_IP:$port,connect-timeout=5,nodelay,keepalive,keepidle=5,keepintvl=1,keepcnt=3,setsockopt=6:18:i8000" \
+        "PTY,link=/run/k3m/$name,rawer,mode=0600" 2>&1 | tail -n 1 | sed 's/^.*socat\[[0-9]*\] //')
+    message=${message:-connection closed}
+    # Once per change, not every second while the printer is off
+    [ "$message" = "$last" ] || echo "tunnel $name: $message"
+    last=$message
+    sleep 1
+done
