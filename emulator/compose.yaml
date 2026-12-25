@@ -1,0 +1,62 @@
+# The emulated printer. See emulator/README.md.
+#
+# All of it together gets at most 2 CPUs and 1 GB of memory, and the last place
+# when the computer is busy. The printer itself has one core and 256 MB, as the
+# real one: the rest is for QEMU, the two MCUs and the viewer.
+name: k3m-emulator
+
+services:
+  # Downloads Anycubic's firmware and Rinkhals once. The only part with internet.
+  firmware:
+    image: k3m-lan-klipper/emulator
+    build:
+      context: ..
+      dockerfile: emulator/printer/Dockerfile
+      args:
+        DEBIAN_SIM_IMAGE: ${DEBIAN_SIM_IMAGE}
+        PYTHON_RUN_IMAGE: ${PYTHON_RUN_IMAGE}
+        EMULATOR_KERNEL_URL: ${EMULATOR_KERNEL_URL}
+        EMULATOR_KERNEL_SHA256: ${EMULATOR_KERNEL_SHA256}
+        RINKHALS_APPS_REPO: ${RINKHALS_APPS_REPO}
+        RINKHALS_APPS_COMMIT: ${RINKHALS_APPS_COMMIT}
+    entrypoint: ["tini", "--", "python3", "-u", "/emulator/firmware.py", "/firmware"]
+    environment:
+      RINKHALS_REPO: ${RINKHALS_REPO}
+      RINKHALS_COMMIT: ${RINKHALS_COMMIT}
+      EMULATOR_FIRMWARE_URL: ${EMULATOR_FIRMWARE_URL}
+      EMULATOR_FIRMWARE_SHA256: ${EMULATOR_FIRMWARE_SHA256}
+      EMULATOR_RINKHALS_URL: ${EMULATOR_RINKHALS_URL}
+      EMULATOR_RINKHALS_SHA256: ${EMULATOR_RINKHALS_SHA256}
+    cpus: 1
+    cpu_shares: 64
+    mem_limit: 512m
+    volumes:
+      - firmware:/firmware
+
+  printer:
+    image: k3m-lan-klipper/emulator
+    pull_policy: never
+    depends_on:
+      firmware:
+        condition: service_completed_successfully
+    cpus: 1.75
+    cpu_shares: 64
+    mem_limit: 768m
+    # NET_ADMIN and tun: the printer gets its own network card
+    cap_add: [NET_ADMIN]
+    devices: [/dev/net/tun]
+    volumes:
+      - firmware:/firmware:ro
+      - state:/state
+      - run:/run/k3m
+    networks: [lan]
+
+networks:
+  # No way to the internet: Anycubic's programs must not reach its cloud
+  lan:
+    internal: true
+
+volumes:
+  firmware:
+  state:
+  run:

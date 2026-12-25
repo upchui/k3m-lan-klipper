@@ -31,14 +31,19 @@ def blkdevparts():
     return "mmcblk0:" + ",".join("%dK(%s)" % (size, name) for name, size in PARTITIONS)
 
 
+def checksum(path):
+    with open(path, "rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
 def download(url, sha256, path):
-    if path.exists() and hashlib.sha256(path.read_bytes()).hexdigest() == sha256:
+    if path.exists() and checksum(path) == sha256:
         return
     print("Downloading", url, flush=True)
     part = path.with_suffix(".part")
     with urllib.request.urlopen(url, timeout=60) as reply, open(part, "wb") as f:
         shutil.copyfileobj(reply, f, 1 << 20)
-    if hashlib.sha256(part.read_bytes()).hexdigest() != sha256:
+    if checksum(part) != sha256:
         part.unlink()
         sys.exit("%s is not the expected file" % url)
     part.rename(path)
