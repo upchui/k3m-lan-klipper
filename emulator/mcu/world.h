@@ -1,0 +1,59 @@
+// The printer outside its MCUs: motors, heaters, sensors, filament.
+//
+// Both emulated MCUs work on one struct world. It lies in a shared memory file,
+// where the viewer reads it and can change what a hand could change.
+//
+// This file may be distributed under the terms of the GNU GPLv3 license.
+#ifndef WORLD_H
+#define WORLD_H
+
+#include <stdint.h>
+
+#define WORLD_MAGIC 0x4d334b03 // change it with the layout, viewer/world.py checks it
+#define PATH_POINTS (1 << 19)
+
+enum { AX_X, AX_Y, AX_Y1, AX_Z, AX_E, NUM_AXES };
+
+struct axis {
+    double pos;          // mm, where the carriage really is
+    double min, max;     // mm, mechanical ends
+    double lost;         // mm that the motor turned against an end
+    int64_t steps;       // edges the driver acted on
+    int32_t enabled, stalled;
+};
+
+struct heater {
+    double temp;         // of the heater block or bed, C
+    double duty;         // smoothed, 0..1
+    double last_on;      // CLOCK_MONOTONIC, s
+    int32_t on;          // the pin, right now
+    int32_t pad;
+};
+
+struct path_point { float x, y, z, e; }; // e: mm extruded to get here, 0 = travel
+
+struct mcu_state {
+    double time, lag, load; // s of MCU time, s behind the clock, share of time not idle
+    uint32_t resets, running;
+    uint32_t rx_bytes, tx_bytes;
+};
+
+struct world {
+    uint32_t magic, size;
+    struct axis axis[NUM_AXES];
+    struct heater bed, nozzle;
+    double part_fan, nozzle_fan, board_fan; // 0..1
+    double strain;       // mm that the nozzle is pressed into the bed
+    double max_strain;   // the worst since power on
+    int32_t probe_wire;  // nozzle MCU PA7 -> main MCU PB15
+    int32_t filament;    // written by the ACE and the viewer: is some in the head
+    double fed;          // mm that the ACE has pushed, for its model
+    struct mcu_state mcu[2];
+    uint32_t path_head;  // number of points ever written
+    uint32_t pad;
+    struct path_point path[PATH_POINTS];
+};
+
+extern struct world *world;
+
+#endif
