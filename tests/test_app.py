@@ -215,9 +215,21 @@ class App(unittest.TestCase):
 
     # Installing
 
-    def test_not_enabled_by_default(self):
+    def test_installing_the_package_does_not_start_it(self):
+        """Builds the .swu and installs it with Rinkhals' own installer."""
+        harness.run(str(harness.ROOT / "printer-app/build-swu.sh"))
+        harness.run("docker", "cp", "-q", str(harness.ROOT / "dist/lan-tunnel-k3m.swu"),
+                    self.box.name + ":/tmp/app.swu")
+        files = "cd %s && md5sum *" % APP
+        expected = self.box.sh(files)
+        self.box.sh("rm -r " + APP)
+        self.box.sh(RINKHALS + "install_swu /tmp/app.swu", check=False)
+        self.assertEqual(expected, self.box.sh(files))
         self.assertEqual("0", self.box.sh(RINKHALS + "is_app_enabled 90-lan-tunnel-k3m").strip())
         self.assertNotIn(".enabled", self.box.sh("ls -A " + APP))
+        self.assertIn("Status: stopped", self.app("status")[1])
+        self.assertEqual([], self.listeners())
+        self.assertEqual(self.gklib, self.pids("gklib"))
 
     def test_version_has_no_side_effect(self):
         """The installer calls it."""
