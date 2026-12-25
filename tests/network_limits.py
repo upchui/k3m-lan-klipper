@@ -1,15 +1,13 @@
 #!/usr/bin/env python3
-"""Measures with "tc netem" from which network quality on Klipper shuts down.
-
-    tests/network_limits.py             all cases, writes docs/network-limits.md
-    tests/network_limits.py LOAD SPEC   one case, for example: walls "delay 5ms"
-
-The load is a simulated print. Images have to exist: run tests/run.sh first.
+"""Measures with "tc netem" from which network quality on Klipper shuts down,
+and writes docs/network-limits.md. The images have to exist: run tests/run.sh
+first, which also checks the two most important values.
 """
+import argparse
 import concurrent.futures
 import math
-import re
-import sys
+import os
+import queue
 import time
 
 import harness
@@ -43,7 +41,7 @@ def gcode(points):
     return "\n".join(lines) + "\n"
 
 
-LOADS = dict(walls=gcode(walls()), infill=gcode(infill(10)), dense=gcode(infill(3)))
+LOADS = dict(walls=gcode(walls()), infill=gcode(infill(10)))
 
 
 def prepare(stack):
@@ -104,8 +102,119 @@ def measure(stack, load, spec=None, outage=None):
     return result
 
 
-if __name__ == "__main__" and len(sys.argv) == 3:
-    stack = harness.Stack("limits-one", 249)
-    prepare(stack)
-    print(measure(stack, sys.argv[1], sys.argv[2] if sys.argv[2] != "none" else None))
-    stack.down()
+def measure_homing(stack, spec):
+    """Home all axes with the given network."""
+    if stack.info()["state"] != "ready":
+        stack.firmware_restart()
+    stack.netem(spec)
+    result = dict(load="homing", spec=spec, outage=None, ok=True, message="")
+    try:
+        stack.gcode("G28")
+    except RuntimeError as e:
+        result.update(ok=False, message=str(e))
+    stack.netem(None)
+    info = stack.info()
+    if info["state"] != "ready":
+        result["message"] = info["state_message"]
+    result["message"] = result["message"].strip().split("\n")[0]
+    return result
+
+
+def cases():
+    """Section title, column title, and (label, load, netem rule, outage)."""
+    # netem works on both directions, so half the round trip goes into each
+    def delays(load, *round_trips):
+        return [("%g ms" % r, load, "delay %gms" % (r / 2), None) for r in round_trips]
+    yield "Delay: print with much short infill", "Round trip", delays(
+        "infill", 2, 5, 10, 20, 30, 35, 40)
+    yield "Delay: print with long smooth walls", "Round trip", delays(
+        "walls", 40, 60, 70, 80)
+    yield "Delay: homing X, Y and Z", "Round trip", delays(
+        "homing", 20, 60, 100, 200, 300)
+    yield "Jitter (infill)", "Round trip, standard deviation per direction", [
+        ("%g ms, %g ms" % (r, j), "infill",
+         "delay %gms %gms distribution normal" % (r / 2, j), None)
+        for r, j in ((4, 1), (10, 5), (20, 5), (20, 10), (40, 10))]
+    yield "Random packet loss (infill, 1 ms round trip)", "Loss per direction", [
+        ("%g %%" % l, "infill", "delay 0.5ms loss %g%%" % l, None)
+        for l in (0.1, 1, 2, 5, 10)]
+    yield "One interruption during the print (infill)", "Length", [
+        ("%g s" % o, "infill", None, o) for o in (0.1, 0.2, 0.3, 0.4, 0.5, 1, 3, 5)]
+
+
+INTRO = """# Network limits, measured in simulation
+
+Made by `tests/network_limits.py`. Do not edit.
+
+A simulated print of %d seconds runs through the complete tunnel while
+`tc netem` disturbs the network. "Stops" means that Klipper shut down. Every
+case ran %d times.
+
+What is real here: Klipper, both `socat` ends with the options that the app
+uses, TCP, and the limits that the Kobra firmware reports to Klipper (at most
+192 bytes in flight, 576000 baud). What is simulated: the MCUs, the prints and
+the network. **Nothing here was measured on a printer.** Take the values as an
+upper limit: the real MCU and the printer's slow CPU can only make it worse.
+"""
+
+
+def report(jobs, repeat):
+    todo = queue.Queue()
+    results = {}
+    for _ in range(repeat):
+        for _, _, rows in cases():
+            for row in rows:
+                todo.put(row)
+    total = todo.qsize()
+
+    def work(number):
+        stack = harness.Stack("limits%d" % number, 230 + number)
+        try:
+            prepare(stack)
+            while True:
+                try:
+                    row = todo.get_nowait()
+                except queue.Empty:
+                    return
+                _, load, spec, outage = row
+                result = (measure_homing(stack, spec) if load == "homing"
+                          else measure(stack, load, spec, outage))
+                results.setdefault(row, []).append(result)
+                print("%3d/%d %s: %s" % (sum(map(len, results.values())), total,
+                                         row, result["message"] or "ok"), flush=True)
+        finally:
+            stack.down()
+
+    with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
+        for future in [pool.submit(work, i) for i in range(jobs)]:
+            future.result()
+
+    text = [INTRO % (PRINT_SECONDS, repeat)]
+    for title, column, rows in cases():
+        text.append("## %s\n\n| %s | Result | Klipper's message |\n|---|---|---|" % (
+            title, column))
+        for row in rows:
+            failed = [r for r in results[row] if not r["ok"]]
+            text.append("| %s | %s | %s |" % (
+                row[0],
+                "ok" if not failed else "**stops**" if len(failed) == repeat
+                else "**stops %d of %d times**" % (len(failed), repeat),
+                ", ".join(sorted({r["message"] for r in failed}))))
+        text[-1] += "\n"
+    rates = {load: max((r["rate"] for rs in results.values() for r in rs
+                        if r["load"] == load and r["ok"]), default=0)
+             for load in ("infill", "walls")}
+    text.append("The infill print sends %.1f kB/s to the main MCU, the walls %.1f kB/s." % (
+        rates["infill"] / 1000, rates["walls"] / 1000))
+    return "\n".join(text) + "\n"
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--jobs", type=int, default=max(1, min(8, os.cpu_count() // 2)),
+                        help="stacks to run at the same time")
+    parser.add_argument("--repeat", type=int, default=3)
+    args = parser.parse_args()
+    text = report(args.jobs, args.repeat)
+    (harness.ROOT / "docs/network-limits.md").write_text(text)
+    print(text)

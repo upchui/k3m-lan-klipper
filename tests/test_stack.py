@@ -1,0 +1,297 @@
+"""The whole stack against the simulated printer: tunnel, Klipper with the K3M
+config, Moonraker, Mainsail, ACE, and what happens when the connection breaks."""
+import json
+import re
+import time
+import unittest
+import urllib.error
+import urllib.request
+
+import harness
+import network_limits
+
+
+class EndToEnd(unittest.TestCase):
+    """From a browser or slicer on the server through to the simulated MCUs."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.stack = harness.Stack("e2e", 220)
+        cls.addClassCleanup(cls.stack.down)
+        cls.stack.up("printer", "klipper", "moonraker", "mainsail", "servernet")
+        cls.stack.wait_state("ready")
+        port = harness.run("docker", "port", cls.stack.project + "-mainsail-1", "80")
+        cls.url = "http://" + port.split("\n")[0]
+        for _ in range(60):
+            try:
+                if cls.http("/server/info")["klippy_state"] == "ready":
+                    return
+            except (OSError, ValueError):
+                pass
+            time.sleep(0.5)
+        raise RuntimeError("Moonraker is not connected to Klipper")
+
+    @classmethod
+    def http(cls, path, data=None, **headers):
+        request = urllib.request.Request(cls.url + path, data, headers)
+        with urllib.request.urlopen(request, timeout=60) as reply:
+            return json.load(reply)["result"]
+
+    def test_1_klipper_uses_both_mcus_through_the_tunnel(self):
+        for name in "mcu", "mcu nozzle_mcu":
+            self.assertEqual("linux", self.stack.query(name)["mcu_constants"]["MCU"])
+        config = self.stack.query("configfile")["settings"]
+        self.assertEqual("/run/k3m/mcu", config["mcu"]["serial"])
+        self.assertEqual("/run/k3m/nozzle_mcu", config["mcu nozzle_mcu"]["serial"])
+
+    def test_2_home_and_print_an_uploaded_file(self):
+        self.http("/printer/gcode/script?script=G28", b"")
+        self.assertEqual("xyz", self.stack.query("toolhead")["homed_axes"])
+        body = (b'--x\r\nContent-Disposition: form-data; name="file"; filename="t.gcode"\r\n\r\n'
+                b"G90\nG1 X100 Y100 F9000\nG1 X200 Y200\nG1 X100 Y100\n\r\n--x--\r\n")
+        request = urllib.request.Request(self.url + "/server/files/upload", body, {
+            "Content-Type": "multipart/form-data; boundary=x"})
+        urllib.request.urlopen(request).close()
+        self.http("/printer/print/start?filename=t.gcode", b"")
+        for _ in range(60):
+            state = self.stack.query("print_stats")["state"]
+            if state != "printing":
+                break
+            time.sleep(0.5)
+        self.assertEqual("complete", state)
+
+    def test_3_mainsail_and_dashboard_are_served(self):
+        for path in "/", "/ace/ace.html":
+            with urllib.request.urlopen(self.url + path) as reply:
+                self.assertIn(b"<html", reply.read().lower())
+        self.assertEqual([], self.http("/server/info")["failed_components"])
+        self.assertEqual([], self.http("/server/info")["warnings"])
+
+    def test_4_only_the_web_port_is_published(self):
+        for service in "klipper", "moonraker", "printer":
+            self.assertEqual("", harness.run(
+                "docker", "port", "%s-%s-1" % (self.stack.project, service)))
+
+    def test_5_untrusted_clients_are_refused(self):
+        self.stack.configure(TRUSTED_CLIENTS="203.0.113.0/24")
+        self.stack.compose("up", "-d", "--no-build", "moonraker")
+        # A client cannot talk its way in by claiming a trusted address
+        for headers in {}, {"X-Real-IP": "203.0.113.9"}, {"X-Forwarded-For": "203.0.113.9"}:
+            for _ in range(60):
+                try:
+                    self.http("/printer/gcode/script?script=M117", b"", **headers)
+                    self.fail("got in with %s" % headers)
+                except urllib.error.HTTPError as e:
+                    code = e.code
+                    e.close()
+                if code != 502:  # Moonraker is still starting
+                    break
+                time.sleep(0.5)
+            self.assertEqual(401, code)
+
+
+class Interruption(unittest.TestCase):
+    """The tunnel breaks while Klipper heats and moves."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.stack = harness.Stack("interrupt", 221)
+        cls.addClassCleanup(cls.stack.down)
+        cls.stack.up()
+        cls.stack.wait_state("ready")
+
+    def heat(self):
+        """Bed heater on at full power, so that a cut finds it switched on."""
+        self.stack.gcode("SET_HEATER_TEMPERATURE HEATER=heater_bed TARGET=100")
+        time.sleep(3)
+        self.assertEqual(1, self.stack.query("heater_bed")["power"])
+        self.assertEqual(1, self.stack.mcu()["heater"])
+
+    def assertHeaterOff(self, cut):
+        """The MCU switched the heater off by itself, soon after the cut."""
+        for _ in range(100):
+            state = self.stack.mcu()
+            if state["shutdown"]:
+                break
+            time.sleep(0.2)
+        self.assertEqual((1, 0), (state["shutdown"], state["heater"]))
+        self.assertLess(state["last_on"] - cut, 6)
+        time.sleep(2)
+        self.assertEqual(state["last_on"], self.stack.mcu()["last_on"])
+
+    def assertRecovers(self):
+        """The devices come back, and FIRMWARE_RESTART gives a printer that is
+        ready, cold and idle."""
+        for _ in range(60):
+            if "nozzle_mcu" in (ls := self.stack.exec("klipper", "ls", "/run/k3m")) \
+                    and re.search(r"^mcu$", ls, re.M):
+                break
+            time.sleep(0.5)
+        presses = self.stack.firmware_restart()
+        self.assertLessEqual(presses, 2)
+        self.assertEqual("standby", self.stack.query("print_stats")["state"])
+        for heater in "heater_bed", "extruder":
+            self.assertEqual(0, self.stack.query(heater)["target"])
+        self.assertEqual("", self.stack.query("toolhead")["homed_axes"])
+        self.assertEqual(0, self.stack.mcu()["heater"])
+        # And it works
+        self.stack.gcode("G28 X")
+
+    def test_1_cable_pulled(self):
+        """Packets vanish without a word, the hardest case for TCP."""
+        self.heat()
+        cut = time.monotonic()
+        self.stack.netem("loss 100%")
+        self.assertLess(self.stack.wait_state("shutdown", timeout=15), 10)
+        self.assertIn("Lost communication with MCU", self.stack.info()["state_message"])
+        self.assertHeaterOff(cut)
+        # Both ends have to give up the dead connection, then it is plugged in
+        time.sleep(10)
+        self.stack.netem(None)
+        self.assertRecovers()
+
+    def test_2_tunnel_dies_on_the_printer(self):
+        self.heat()
+        cut = time.monotonic()
+        self.stack.printer("kill -9 $(ps | grep '[T]CP4-LISTEN' | awk '{print $1}')")
+        self.assertLess(self.stack.wait_state("shutdown", timeout=15), 10)
+        self.assertHeaterOff(cut)
+        self.stack.printer("cd /useremain/home/rinkhals/apps/90-lan-tunnel-k3m;"
+                           " sleep 6; ./app.sh start")
+        self.assertRecovers()
+
+    def test_3_app_stopped_during_a_print(self):
+        """GoKlipper gets the ports back, and Klipper reports an error."""
+        self.stack.gcode("G28 X Y\nSET_KINEMATIC_POSITION Z=10")
+        self.stack.exec("klipper", "sh", "-c",
+                        "for i in 1 2 3 4 5 6 7 8 9; do echo G1 X100 F3000; echo G1 X200; done"
+                        " > /opt/printer_data/gcodes/long.gcode")
+        self.stack.gcode("SDCARD_PRINT_FILE FILENAME=long.gcode")
+        time.sleep(2)
+        app = "cd /useremain/home/rinkhals/apps/90-lan-tunnel-k3m; ./app.sh "
+        self.stack.printer(app + "stop")
+        self.assertLess(self.stack.wait_state("shutdown", timeout=15), 10)
+        self.assertRegex(self.stack.printer("ps"), "gklib -a /tmp/unix_uds1")
+        # While GoKlipper runs, a restart must not get anywhere
+        self.stack.gcode("FIRMWARE_RESTART")
+        time.sleep(5)
+        self.assertNotEqual("ready", self.stack.info()["state"])
+        self.stack.printer(app + "start")
+        self.stack.wait_state("ready", "error", timeout=60)
+        self.assertRecovers()
+
+    def test_4_klipper_container_restarted(self):
+        self.heat()
+        cut = time.monotonic()
+        self.stack.restart_klipper()
+        self.assertHeaterOff(cut)
+        self.stack.wait_state("ready", "error", "shutdown", timeout=60)
+        self.assertRecovers()
+
+    def test_5_printer_off_when_klipper_starts(self):
+        """Klipper waits for the devices and connects when the printer is on."""
+        self.stack.compose("stop", "-t", "1", "printer")
+        self.stack.restart_klipper()
+        time.sleep(10)
+        self.assertEqual("startup", self.stack.info()["state"])
+        self.stack.compose("start", "printer")
+        self.stack.wait_state("ready", timeout=60)
+
+
+class Ace(unittest.TestCase):
+    """The ACE driver with its virtual port, and an ACE that comes and goes."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.stack = harness.Stack("ace", 222, ACE_TUNNEL=1)
+        cls.addClassCleanup(cls.stack.down)
+        cls.stack.up()
+        cls.stack.wait_state("ready")
+
+    def ace_log(self):
+        return self.stack.exec("printer", "cat", "/tmp/ace.log").strip().split("\n")
+
+    def connected(self):
+        return self.stack.query("ace_instance_0")["status"] == "ready" and bool(
+            re.search(r"leave|arrive", self.ace_log()[-1])) and "arrive" in self.ace_log()[-1]
+
+    def wait_stays(self, seconds=5, timeout=40):
+        """Wait until the ACE has been served without a break for a while: it
+        leaves after 3 seconds without a request."""
+        end = time.monotonic() + timeout
+        last, since = None, time.monotonic()
+        while True:
+            now = self.ace_log()[-1]
+            if now != last:
+                last, since = now, time.monotonic()
+            elif "arrive" in now and time.monotonic() - since > seconds:
+                return
+            self.assertLess(time.monotonic(), end, "the ACE is not served")
+            time.sleep(0.3)
+
+    def test_1_off_by_default(self):
+        self.assertEqual(0, self.stack.query("output_pin ACE_Pro")["value"])
+        self.assertFalse(self.stack.query("ace")["ace_pro_enabled"])
+
+    def test_2_connects_and_survives_drops_every_few_seconds(self):
+        self.stack.gcode("SET_PIN PIN=ACE_Pro VALUE=1")
+        self.wait_stays()
+        slots = self.stack.query("ace_instance_0")["slots"]
+        self.assertEqual(["ready"] * 4, [s["status"] for s in slots])
+
+        # Klipper has to keep moving while the ACE drops off all the time
+        self.stack.gcode("G28 X Y\nSET_KINEMATIC_POSITION Z=10")
+        before = len(self.ace_log())
+        self.stack.exec("printer", "sh", "-c", "echo 3.6 > /tmp/ace.mode")
+        for _ in range(12):
+            self.stack.gcode("G1 X100 Y100 F9000\nG1 X200 Y200\nM400")
+        drops = sum("forced" in line for line in self.ace_log()[before:])
+        self.assertGreater(drops, 3)
+        self.assertEqual("ready", self.stack.info()["state"])
+
+        self.stack.exec("printer", "rm", "/tmp/ace.mode")
+        self.wait_stays()
+
+    def test_3_ace_unplugged_and_switched_off(self):
+        self.stack.exec("printer", "sh", "-c", "echo gone > /tmp/ace.mode")
+        time.sleep(8)
+        self.assertEqual("ready", self.stack.info()["state"])
+        self.stack.exec("printer", "rm", "/tmp/ace.mode")
+        self.wait_stays()
+        self.stack.gcode("SET_PIN PIN=ACE_Pro VALUE=0")
+        time.sleep(1)
+        self.stack.gcode("G28 X")
+        self.assertEqual("ready", self.stack.info()["state"])
+
+
+class Network(unittest.TestCase):
+    """The network requirement in the README. The full measurement is
+    tests/network_limits.py."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.stack = harness.Stack("network", 223)
+        cls.addClassCleanup(cls.stack.down)
+        network_limits.prepare(cls.stack)
+
+    def test_1_print_within_the_requirement(self):
+        # 5 ms round trip with jitter, and some loss
+        result = network_limits.measure(self.stack, "infill", "delay 2.5ms 1ms loss 0.1%")
+        self.assertTrue(result["ok"], result)
+
+    def test_2_homing_within_the_requirement(self):
+        result = network_limits.measure_homing(self.stack, "delay 2.5ms 1ms loss 0.1%")
+        self.assertTrue(result["ok"], result)
+
+    def test_3_short_interruption(self):
+        self.assertTrue(network_limits.measure(self.stack, "infill", outage=0.1)["ok"])
+
+    def test_4_too_slow_a_network_is_noticed(self):
+        """If this passed, the tests above would prove nothing."""
+        result = network_limits.measure(self.stack, "infill", "delay 25ms")
+        self.assertFalse(result["ok"], result)
+        self.assertIn("Timer too close", result["message"])
+
+
+if __name__ == "__main__":
+    unittest.main()

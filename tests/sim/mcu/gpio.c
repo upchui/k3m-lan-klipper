@@ -53,7 +53,7 @@ struct gpio_line {
 static struct gpio_line lines[NUM_PINS];
 static struct axis axes[4];
 
-// Heater model: 25C ambient, 5 C/s at full power, 60s time constant
+// Heater model: 25C ambient, 1 C/s at full power, 300s time constant
 #define AMBIENT 25.
 static double heat_temp = AMBIENT, heat_time, last_on_time;
 static struct gpio_line *heater;
@@ -84,10 +84,10 @@ update_heat(void)
     double t = now(), dt = t - heat_time;
     heat_time = t;
     if (heater && heater->state) {
-        heat_temp += 5. * dt;
+        heat_temp += dt;
         last_on_time = t;
     }
-    heat_temp += (AMBIENT - heat_temp) * (dt / 60.);
+    heat_temp += (AMBIENT - heat_temp) * (dt / 300.);
 }
 
 static int
