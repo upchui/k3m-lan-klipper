@@ -1,0 +1,233 @@
+"""The printer app under BusyBox ash, with Rinkhals' own tools.sh."""
+import re
+import time
+import unittest
+
+import harness
+
+APP = "/useremain/home/rinkhals/apps/90-lan-tunnel-k3m"
+RINKHALS = ". /useremain/rinkhals/.current/tools.sh\n"
+
+
+class App(unittest.TestCase):
+    env = {}
+
+    def setUp(self):
+        self.box = harness.Printer("app-" + self._testMethodName[5:].replace("_", "-"),
+                                   **self.env.get(self._testMethodName, {}))
+        self.addCleanup(self.box.remove)
+        self.address = self.box.sh(
+            "ifconfig eth0 | sed -n 's/.*inet addr:\\([0-9.]*\\).*/\\1/p'").strip()
+        self.gklib = self.pids("gklib")
+        self.assertEqual(1, len(self.gklib))
+
+    env["test_start_returns_in_time_when_gklib_is_slow"] = dict(GKLIB_STOP_SECONDS=8)
+    env["test_kills_a_hanging_gklib"] = dict(GKLIB_STOP_SECONDS=60)
+
+    # Helpers
+
+    def pids(self, name):
+        """Processes with exactly this name."""
+        return self.box.sh("for d in /proc/[0-9]*; do read -r n < $d/comm && [ \"$n\" = %s ]"
+                           " && echo ${d#/proc/}; done 2> /dev/null; true" % name).split()
+
+    def set(self, **properties):
+        self.box.sh(RINKHALS + "\n".join(
+            "set_app_property 90-lan-tunnel-k3m %s '%s'" % i for i in properties.items()))
+
+    def app(self, command):
+        """Returns exit code and output."""
+        out = self.box.sh("cd /; %s/app.sh %s; echo \"exit $?\"" % (APP, command))
+        code = re.search(r"exit (\d+)\n$", out)
+        return int(code[1]), out[:code.start()]
+
+    def listeners(self):
+        out = self.box.sh("awk '$4 == \"0A\" { print $2 }' /proc/net/tcp")
+        return sorted("%s:%d" % (".".join(str(b) for b in reversed(bytes.fromhex(a))), int(p, 16))
+                      for a, p in (line.split(":") for line in out.split()))
+
+    def wait(self, condition, seconds=10):
+        end = time.monotonic() + seconds
+        while not condition():
+            self.assertLess(time.monotonic(), end, "timeout")
+            time.sleep(0.2)
+
+    def start(self):
+        self.set(bind_address=self.address)
+        code, out = self.app("start")
+        self.assertEqual(0, code, out)
+        self.wait(lambda: self.address + ":7010" in self.listeners())
+
+    def assertRefuses(self, message):
+        """start fails with the message and leaves everything as it was. So
+        does the stop that Rinkhals calls after a failed start."""
+        before = self.box.changed_files()
+        code, out = self.app("start")
+        self.assertNotEqual(0, code)
+        self.assertIn(message, out)
+        self.app("stop")
+        self.assertEqual(self.gklib, self.pids("gklib"), "gklib was touched")
+        new = [f for f in self.box.changed_files() if f not in before]
+        self.assertEqual([], [f for f in new if "/tmp/rinkhals" not in f])
+
+    # Refusing
+
+    def test_wrong_model(self):
+        self.box.sh("echo '\"modelId\" : \"20025\"' > /userdata/app/gk/config/api.cfg")
+        self.set(bind_address=self.address)
+        self.assertRefuses("only for the Kobra 3 Max")
+
+    def test_unknown_model(self):
+        self.box.sh("rm /userdata/app/gk/config/api.cfg")
+        self.set(bind_address=self.address)
+        self.assertRefuses("only for the Kobra 3 Max")
+
+    def test_no_address(self):
+        self.assertRefuses("bind_address is not set")
+
+    def test_foreign_address(self):
+        for address in "192.0.2.1", "0.0.0.0", "eth0", self.address + "0":
+            self.set(bind_address=address)
+            self.assertRefuses("is not an address of this printer")
+
+    def test_loopback_address(self):
+        self.set(bind_address="127.0.0.1")
+        self.assertRefuses("needs a wired network")
+
+    def test_wifi_address(self):
+        harness.run("docker", "exec", self.box.name, "sh", "-c",
+                    "ip link add wlan0 type veth peer name x0 &&"
+                    " ip addr add 198.51.100.7/24 dev wlan0 && ip link set wlan0 up")
+        self.set(bind_address="198.51.100.7")
+        self.assertRefuses("needs a wired network")
+
+    def test_bad_client_address(self):
+        self.set(bind_address=self.address, allowed_client="1.2.3.4,fork")
+        self.assertRefuses("is not an IPv4 address")
+
+    def test_serial_port_in_use(self):
+        self.box.background("exec sleep 100 3< /dev/ttyS0")
+        self.set(bind_address=self.address)
+        self.assertRefuses("an MCU port is in use by")
+
+    def test_tcp_port_in_use(self):
+        self.box.background("exec socat TCP4-LISTEN:7005 STDOUT")
+        self.set(bind_address=self.address)
+        self.assertRefuses("TCP port 7005 is in use")
+
+    def test_missing_device(self):
+        self.set(bind_address=self.address, nozzle_device="/dev/ttyS9")
+        self.assertRefuses("/dev/ttyS9 does not exist")
+
+    # Running
+
+    def test_start_status_stop(self):
+        self.box.sh("mkdir -p /tmp/rinkhals; echo > /tmp/rinkhals/gklib.log")
+        # Neither of these may be ended: one only has gklib in its arguments,
+        # the other is somebody else's socat
+        self.box.background("exec tail -f /tmp/rinkhals/gklib.log")
+        self.box.background("exec socat TCP4-LISTEN:7999 STDOUT")
+        self.assertIn("Status: stopped", self.app("status")[1])
+        before = self.box.changed_files()
+
+        self.start()
+        self.assertEqual([self.address + ":%d" % p for p in (7003, 7005, 7010)],
+                         [l for l in self.listeners() if not l.endswith(":7999")])
+        self.assertEqual([], self.pids("gklib"))
+        self.assertEqual("started", self.box.sh(
+            RINKHALS + "get_app_status 90-lan-tunnel-k3m").strip())
+        own = re.search("PIDs: (.*)", self.app("status")[1])[1].split()
+        self.assertEqual(4, len(own))
+
+        # A second start changes nothing
+        self.assertIn("already running", self.app("start")[1])
+        self.assertEqual(own, re.search("PIDs: (.*)", self.app("status")[1])[1].split())
+
+        # A connected client is a child process, and has to go as well
+        self.box.background("exec socat -u TCP4:%s:7003 STDOUT" % self.address)
+        self.wait(lambda: len(self.pids("socat")) == 6)
+        code, out = self.app("stop")
+        self.assertEqual(0, code, out)
+        self.assertEqual("stopped", self.box.sh(
+            RINKHALS + "get_app_status 90-lan-tunnel-k3m").strip())
+        self.wait(lambda: len(self.pids("socat")) == 1)
+        self.assertEqual(["0.0.0.0:7999"], self.listeners())
+        self.assertEqual(1, len(self.pids("tail")))
+
+        # GoKlipper runs again, started as Rinkhals does it
+        self.wait(lambda: len(self.pids("gklib")) == 1)
+        self.assertEqual(["gklib -a /tmp/unix_uds1 rinkhals_gklib.cfg USE_MUTABLE_CONFIG=1"],
+                         self.box.sh("cat /tmp/gklib.started").strip().split("\n")[1:])
+        gklib = self.pids("gklib")
+        self.app("stop")
+        time.sleep(1)
+        self.assertEqual(gklib, self.pids("gklib"), "stop twice started a second gklib")
+
+        # It wrote to /tmp only, apart from the settings that set_app_property saved
+        new = [f[2:] for f in self.box.changed_files() if f not in before]
+        self.assertEqual([], [f for f in new if not f.startswith("/tmp") and
+                              not f.startswith("/useremain/home/rinkhals/apps/90-lan-tunnel-k3m.config")
+                              and f not in ("/useremain", "/useremain/home", "/useremain/home/rinkhals",
+                                            "/useremain/home/rinkhals/apps")])
+
+    def test_start_returns_in_time_when_gklib_is_slow(self):
+        """Rinkhals gives an app 5 seconds, then it calls stop."""
+        self.set(bind_address=self.address)
+        out = self.box.sh(RINKHALS + "start_app 90-lan-tunnel-k3m 5")
+        self.assertNotIn("Timeout", out)
+        self.assertIn("Status: started", self.app("status")[1])
+        self.wait(lambda: len(self.listeners()) == 3, 15)
+        self.assertEqual([], self.pids("gklib"))
+
+    def test_kills_a_hanging_gklib(self):
+        self.set(bind_address=self.address)
+        self.app("start")
+        self.wait(lambda: len(self.listeners()) == 3, 25)
+        self.assertEqual([], self.pids("gklib"))
+
+    def test_stop_while_starting(self):
+        self.set(bind_address=self.address)
+        self.app("start")
+        self.app("stop")
+        self.wait(lambda: len(self.pids("gklib")) == 1)
+        time.sleep(4)
+        self.assertEqual([], self.listeners())
+
+    def test_dead_listener_closes_the_tunnel(self):
+        self.start()
+        self.box.sh("kill -9 $(ps | grep '[T]CP4-LISTEN:7005' | awk '{print $1}')")
+        self.wait(lambda: "Status: stopped" in self.app("status")[1])
+        self.assertEqual([], self.listeners())
+
+    def test_stop_leaves_gklib_off_when_a_port_is_in_use(self):
+        """Another Klipper has the MCUs: do not start a second one."""
+        self.box.sh("kill -9 %s" % self.gklib[0])
+        self.box.background("exec sleep 100 3< /dev/ttyS3")
+        self.assertIn("not starting gklib", self.app("stop")[1])
+        self.assertEqual([], self.pids("gklib"))
+
+    def test_allowed_client(self):
+        self.set(allowed_client="192.0.2.50")
+        self.start()
+        out = self.box.sh("socat -u TCP4:%s:7003 STDOUT; true" % self.address)
+        self.assertEqual("", out)
+        self.assertIn("refusing connection", self.box.sh("cat /tmp/90-lan-tunnel-k3m/tunnel.log"))
+
+    # Installing
+
+    def test_not_enabled_by_default(self):
+        self.assertEqual("0", self.box.sh(RINKHALS + "is_app_enabled 90-lan-tunnel-k3m").strip())
+        self.assertNotIn(".enabled", self.box.sh("ls -A " + APP))
+
+    def test_version_has_no_side_effect(self):
+        """The installer calls it."""
+        self.assertRegex(self.app("version")[1], r"^\d+\.\d+\.\d+\n$")
+        self.assertEqual(self.gklib, self.pids("gklib"))
+
+    def test_unknown_command(self):
+        self.assertEqual(1, self.app("restart")[0])
+        self.assertEqual(self.gklib, self.pids("gklib"))
+
+
+if __name__ == "__main__":
+    unittest.main()
