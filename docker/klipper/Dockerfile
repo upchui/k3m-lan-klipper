@@ -11,9 +11,10 @@ COPY docker/fetch.sh /usr/local/bin/
 RUN fetch.sh "$KLIPPER_REPO" "$KLIPPER_COMMIT" /src/klipper \
  && fetch.sh "$ACEPRO_REPO" "$ACEPRO_COMMIT" /src/acepro \
  && fetch.sh "$MAINSAIL_CONFIG_REPO" "$MAINSAIL_CONFIG_COMMIT" /src/mainsail-config
-# numpy: for SHAPER_CALIBRATE
+COPY docker/klipper/constraints.txt /src/
 RUN python -m venv /opt/venv \
- && /opt/venv/bin/pip install --no-cache-dir -r /src/klipper/scripts/klippy-requirements.txt numpy==2.3.5
+ && /opt/venv/bin/pip install --no-cache-dir -c /src/constraints.txt \
+        -r /src/klipper/scripts/klippy-requirements.txt numpy
 COPY ace/ /src/ace/
 RUN mkdir -p /opt/klipper \
  && cp -r /src/klipper/klippy /src/klipper/COPYING /opt/klipper/ \

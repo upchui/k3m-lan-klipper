@@ -1,0 +1,74 @@
+name: k3m-lan-klipper
+
+services:
+  # Klipper and the server ends of the tunnel, see klipper/entrypoint.sh
+  klipper:
+    image: k3m-lan-klipper/klipper
+    build:
+      context: ..
+      dockerfile: docker/klipper/Dockerfile
+      args:
+        PYTHON_BUILD_IMAGE: ${PYTHON_BUILD_IMAGE}
+        PYTHON_RUN_IMAGE: ${PYTHON_RUN_IMAGE}
+        KLIPPER_REPO: ${KLIPPER_REPO}
+        KLIPPER_COMMIT: ${KLIPPER_COMMIT}
+        KLIPPER_VERSION: ${KLIPPER_VERSION}
+        ACEPRO_REPO: ${ACEPRO_REPO}
+        ACEPRO_COMMIT: ${ACEPRO_COMMIT}
+        MAINSAIL_CONFIG_REPO: ${MAINSAIL_CONFIG_REPO}
+        MAINSAIL_CONFIG_COMMIT: ${MAINSAIL_CONFIG_COMMIT}
+    restart: unless-stopped
+    environment:
+      PRINTER_IP: ${PRINTER_IP:?copy .env.example to .env and set PRINTER_IP}
+      ACE_TUNNEL: ${ACE_TUNNEL:-0}
+    volumes:
+      - config:/opt/printer_data/config
+      - gcodes:/opt/printer_data/gcodes
+      - logs:/opt/printer_data/logs
+      - run:/opt/printer_data/run
+    # When the server is busy, Klipper goes first (the default is 1024)
+    cpu_shares: 4096
+
+  moonraker:
+    image: k3m-lan-klipper/moonraker
+    build:
+      context: ..
+      dockerfile: docker/moonraker/Dockerfile
+      args:
+        PYTHON_BUILD_IMAGE: ${PYTHON_BUILD_IMAGE}
+        PYTHON_RUN_IMAGE: ${PYTHON_RUN_IMAGE}
+        MOONRAKER_REPO: ${MOONRAKER_REPO}
+        MOONRAKER_COMMIT: ${MOONRAKER_COMMIT}
+        ACEPRO_REPO: ${ACEPRO_REPO}
+        ACEPRO_COMMIT: ${ACEPRO_COMMIT}
+    restart: unless-stopped
+    environment:
+      TRUSTED_CLIENTS: ${TRUSTED_CLIENTS:?set TRUSTED_CLIENTS in .env}
+    volumes:
+      - config:/opt/printer_data/config
+      - gcodes:/opt/printer_data/gcodes
+      - logs:/opt/printer_data/logs
+      - run:/opt/printer_data/run
+      - database:/opt/printer_data/database
+
+  # The only published port. Moonraker is reached through it.
+  mainsail:
+    image: k3m-lan-klipper/mainsail
+    build:
+      context: ..
+      dockerfile: docker/mainsail/Dockerfile
+      args:
+        PYTHON_BUILD_IMAGE: ${PYTHON_BUILD_IMAGE}
+        MAINSAIL_IMAGE: ${MAINSAIL_IMAGE}
+        ACEPRO_REPO: ${ACEPRO_REPO}
+        ACEPRO_COMMIT: ${ACEPRO_COMMIT}
+    restart: unless-stopped
+    ports:
+      - "${WEB_BIND:?set WEB_BIND in .env}:${WEB_PORT:-8080}:80"
+
+volumes:
+  config:
+  gcodes:
+  logs:
+  run:
+  database:

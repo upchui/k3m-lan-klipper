@@ -1,0 +1,7 @@
+# Start from this directory with "docker compose up -d --build", after copying
+# .env.example to .env and filling it in.
+#
+# The stack itself is in stack.yaml. This file only adds the pinned versions.
+include:
+  - path: stack.yaml
+    env_file: ../versions.env
