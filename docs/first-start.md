@@ -45,7 +45,8 @@ be exactly what has failed.
 | model id 20026 | stop, wrong printer |
 | `/dev/ttyS3` and `/dev/ttyS0` are open by `gklib`, both in its config with 576000 baud | set `main_device` and `nozzle_device` of the app |
 | the console is not `ttyS0` or `ttyS3` | stop and ask |
-| a wired interface with state up and carrier 1, on a network of its own | solve this first |
+| a wired interface with state up and carrier 1 | wrong adapter or cable, see question 2 |
+| no two interfaces in the same network | switch Wi-Fi off, see question 7 |
 | no `MISSING` under socat and commands | stop, the app has to be changed |
 
 - [ ] Measure the network from the server for a few minutes:

@@ -98,7 +98,8 @@ it for a moment. More than 0.2 s ends a print.
 
 ### 9. Does the printer's `socat` know all options?
 
-- **Known:** the simulation uses socat 1.7.4.4, taken to be the printer's version.
+- **Known:** Rinkhals is built with socat 1.7.4.4, and the simulation uses that
+  version as well.
 - **How to find out:** probe script, "socat".
 
 ### 10. Is the printer's CPU fast enough for the tunnel alone?

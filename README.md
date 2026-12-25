@@ -134,7 +134,8 @@ These are the macros of the K3M config, see ACEPRO's README for their options.
 Needs Docker with Compose and Python 3.9 or newer, no printer. It checks all
 scripts with `shellcheck`, builds every image, and runs the complete stack
 against a simulated printer. `tests/network_limits.py` repeats the network
-measurement.
+measurement. The same tests are set up as a GitHub workflow, which has not run
+yet.
 
 ## More
 
