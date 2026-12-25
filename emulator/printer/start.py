@@ -5,6 +5,7 @@ At the first start it gets Rinkhals and the app of this repo, both from an
 emulated USB stick, as on a real printer. In /run/k3m are:
   world         what the hardware does, see emulator/mcu/world.h
   printer.json  what the printer's computer does
+  ace.json      what the filament box does
   screen.sock   its screen, VNC
   control.sock  commands, one JSON object per line, see Printer.command()
 """
@@ -18,8 +19,10 @@ import subprocess
 import threading
 import time
 
+import ace
 import dhcp
 import firmware
+import world
 
 FILES = pathlib.Path("/firmware")        # made by firmware.py
 STATE = pathlib.Path("/state")           # what this printer has stored
@@ -110,13 +113,32 @@ class Printer:
 
     # Power
 
-    def start_boards(self):
+    async def start_boards(self):
+        (RUN / "world").unlink(missing_ok=True)
         self.boards = subprocess.Popen(
             [HERE / "mcu", FILES / "mcu.bin", RUN / "world",
              RUN / "main.sock", RUN / "nozzle.sock"])
+        for _ in range(100):
+            await asyncio.sleep(0.1)
+            try:
+                return world.attach(RUN / "world")
+            except (FileNotFoundError, ValueError, RuntimeError):
+                pass  # not written yet
+        raise SystemExit("the MCU emulator does not start")
+
+    async def show_ace(self):
+        """Tells the viewer, and passes on what goes wrong in the box."""
+        run = asyncio.create_task(self.ace.run())
+        part = RUN / "ace.json.part"
+        while not run.done():
+            part.write_text(json.dumps(dict(self.ace.box.view(), plugged=self.ace.plugged,
+                                            on_bus=self.ace.on_bus)))
+            part.rename(RUN / "ace.json")
+            await asyncio.sleep(0.2)
+        run.result()
 
     async def power_on(self):
-        for name in "main.sock", "nozzle.sock", "screen.sock", "qmp.sock":
+        for name in "main.sock", "nozzle.sock", "screen.sock", "qmp.sock", "ace.sock":
             (RUN / name).unlink(missing_ok=True)
         disk = STATE / "emmc.qcow2"
         if not disk.exists():
@@ -145,6 +167,8 @@ class Printer:
             "-device", "qemu-xhci,id=usb",
             "-netdev", "tap,id=net0,ifname=tap0,script=no,downscript=no",
             "-device", "usb-net,bus=usb.0,netdev=net0,mac=%s" % MAC,
+            "-chardev", "socket,id=ace,server=on,wait=off,path=%s" % (RUN / "ace.sock"),
+            "-device", "usb-redir,bus=usb.0,chardev=ace",
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
         self.qmp = Qmp(self.on_event)
         await self.qmp.connect(RUN / "qmp.sock")
@@ -239,6 +263,13 @@ class Printer:
             on = bool(arguments["on"])
             sh("ip", "link", "set", "tap0", *(["master", "br0"] if on else ["nomaster"]))
             self.update(cable=on)
+        elif name == "ace":
+            self.ace.plugged = bool(arguments["plugged"])
+        elif name == "slot":
+            slot = self.ace.box.slots[int(arguments["index"])]
+            slot.empty = bool(arguments.get("empty", slot.empty))
+            slot.kind = str(arguments.get("type", slot.kind))
+            slot.color = [int(c) & 255 for c in arguments.get("color", slot.color)][:3]
         else:
             raise ValueError("unknown command %s" % name)
 
@@ -257,15 +288,16 @@ class Printer:
         RUN.mkdir(parents=True, exist_ok=True)
         STATE.mkdir(parents=True, exist_ok=True)
         self.setup_network()
-        self.start_boards()
+        self.ace = ace.UsbDevice(ace.Box(await self.start_boards()), RUN / "ace.sock", log)
         (RUN / "control.sock").unlink(missing_ok=True)
         await asyncio.start_unix_server(self.serve, RUN / "control.sock")
         await self.power_on()
-        install = asyncio.create_task(self.install())
+        tasks = [asyncio.create_task(self.install()), asyncio.create_task(self.show_ace())]
         while True:
             await asyncio.sleep(1)
-            if install.done():
-                install.result()  # shows what went wrong
+            for task in tasks:
+                if task.done():
+                    task.result()  # shows what went wrong
             if self.boards.poll() is not None:
                 raise SystemExit("the MCU emulator has ended")
             if self.status["power"] and self.qemu.returncode is not None:

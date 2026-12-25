@@ -1,0 +1,380 @@
+"""The filament box, an ACE Pro of the first generation, as a USB device.
+
+Box is what it does: four spools, feeding, drying, the answers to its commands.
+UsbDevice puts it on the printer's USB bus with QEMU's usb-redir protocol, as a
+serial port (CDC ACM) like the real one.
+
+The commands are from PROTOCOL.md in the ACEPRO repo, observed there on a real
+box. The lengths of the tubes are assumptions.
+"""
+import asyncio
+import json
+import struct
+import time
+
+# Way of the filament, in mm from the box. Every slot has its own tube to a hub in
+# front of the head: only there two filaments can meet.
+HEAD = 2200
+HUB = HEAD - 80
+SPOOL = 330000
+
+IDLE_LIMIT = 3.0      # without a complete request it leaves the USB bus
+AWAY = 0.6            # and comes back
+
+SLOTS = (("PLA", (30, 30, 34)), ("PLA", (236, 236, 230)),
+         ("PLA", (214, 60, 40)), ("PETG", (38, 110, 200)))
+
+
+def crc16_mcrf4xx(data):
+    crc = 0xffff
+    for byte in data:
+        crc ^= byte
+        for _ in range(8):
+            crc = crc >> 1 ^ 0x8408 if crc & 1 else crc >> 1
+    return crc
+
+
+class Slot:
+    def __init__(self, kind, color):
+        self.kind, self.color, self.empty = kind, list(color), False
+        self.tip = 0.0          # where the filament ends
+        self.left = SPOOL       # on the spool
+
+
+class Box:
+    def __init__(self, world):
+        self.world = world
+        self.slots = [Slot(*s) for s in SLOTS]
+        self.move = None        # [slot, direction, mm to go, mm/s]
+        self.assist = None      # slot that follows the extruder
+        self.assists = 0
+        self.rfid = 1
+        self.fan = 0
+        self.temp = 25.0
+        self.dryer = None       # [target, minutes, end]
+        self.extruder = world.axis[4].pos
+        self.last = time.monotonic()
+
+    # Filament
+
+    def push(self, slot, mm):
+        """Move the filament of a slot. Returns how far it got."""
+        if mm > 0:
+            blocked = any(s is not slot and s.tip > HUB for s in self.slots)
+            mm = min(mm, slot.left, max(0, HUB - slot.tip) if blocked else mm)
+            if self.world.nozzle.temp < 170:  # cannot leave through a cold nozzle
+                mm = min(mm, max(0, HEAD + 60 - slot.tip))
+        else:
+            mm = max(mm, -slot.tip)
+        slot.tip += mm
+        slot.left -= mm
+        return mm
+
+    def tick(self):
+        now, extruder = time.monotonic(), self.world.axis[4].pos
+        dt, pulled = now - self.last, extruder - self.extruder
+        self.last, self.extruder = now, extruder
+        # The extruder has a grip on what is in the head
+        for slot in self.slots:
+            if slot.tip >= HEAD and pulled:
+                self.push(slot, pulled)
+        if self.move:
+            index, direction, left, speed = self.move
+            step = min(left, speed * dt)
+            self.push(self.slots[index], direction * step)
+            self.move[2] -= step
+            if self.move[2] <= 0:
+                self.move = None
+        for slot in self.slots:
+            # What went through the nozzle is gone
+            slot.tip = min(slot.tip, HEAD + 60)
+            slot.empty = slot.empty or slot.left <= 0
+        self.world.filament = any(s.tip >= HEAD for s in self.slots)
+        target = 25.0
+        if self.dryer:
+            target = self.dryer[0]
+            if now > self.dryer[2]:
+                self.dryer = None
+        self.temp += max(-0.05 * dt, min(0.2 * dt, target - self.temp))
+
+    # Commands
+
+    def slot_status(self, index):
+        slot = self.slots[index]
+        known = bool(self.rfid) and not slot.empty
+        return dict(index=index, status="empty" if slot.empty else "ready",
+                    sku="EMULATED-%d" % index if known else "", brand="AC" if known else "",
+                    type=slot.kind if known else "", color=slot.color if known else [0, 0, 0],
+                    rfid=2 if known else 0)
+
+    def status(self):
+        now = time.monotonic()
+        dryer = dict(status="stop", target_temp=0, duration=0, remain_time=0)
+        if self.dryer:
+            dryer = dict(status="drying", target_temp=self.dryer[0], duration=self.dryer[1],
+                         remain_time=max(0, int(self.dryer[2] - now)))
+        action = "" if not self.move else "feeding" if self.move[1] > 0 else "unwinding"
+        return dict(status="busy" if self.move else "ready", action=action,
+                    temp=round(self.temp), enable_rfid=self.rfid, fan_speed=self.fan,
+                    feed_assist_count=self.assists, cont_assist_time=0.0, dryer_status=dryer,
+                    slots=[self.slot_status(i) for i in range(len(self.slots))])
+
+    def start_move(self, params, direction):
+        if self.slots[params["index"]].empty:
+            return "FORBIDDEN"
+        self.move = [params["index"], direction, float(params["length"]),
+                     float(params.get("speed", 25))]
+
+    def stop_move(self):
+        self.move = None
+
+    def set_speed(self, params):
+        if self.move:
+            self.move[3] = float(params["speed"])
+
+    def set_assist(self, index):
+        self.assist = index
+        self.assists += index is not None
+
+    def set_dryer(self, params):
+        self.dryer = params and [params["temp"], params["duration"],
+                                 time.monotonic() + params["duration"] * 60]
+        self.fan = params.get("fan_speed", 7000) if params else 0
+
+    def set_rfid(self, on):
+        self.rfid = on
+
+    def filament_info(self, index):
+        slot, status = self.slots[index], self.slot_status(index)
+        hot = (220, 250) if slot.kind == "PETG" else (190, 230)
+        return dict(status, colors=[status["color"] + [255]], icon_type=0, diameter=1.75,
+                    extruder_temp=dict(min=hot[0], max=hot[1]),
+                    hotbed_temp=dict(min=50, max=70), total=SPOOL // 1000, current=0)
+
+    def execute(self, method, params):
+        """Returns (result, message). A message means that it did not work."""
+        actions = dict(
+            feed_filament=lambda: self.start_move(params, 1),
+            unwind_filament=lambda: self.start_move(params, -1),
+            stop_feed_filament=self.stop_move, stop_unwind_filament=self.stop_move,
+            update_feeding_speed=lambda: self.set_speed(params),
+            update_unwinding_speed=lambda: self.set_speed(params),
+            start_feed_assist=lambda: self.set_assist(params["index"]),
+            stop_feed_assist=lambda: self.set_assist(None),
+            drying=lambda: self.set_dryer(params), drying_stop=lambda: self.set_dryer(None),
+            enable_rfid=lambda: self.set_rfid(1), disable_rfid=lambda: self.set_rfid(0),
+            set_fan_speed=lambda: None)
+        if method == "get_info":
+            return dict(id=0, slots=4, model="Anycubic Color Engine Pro",
+                        firmware="V1.3.863", boot_firmware="V1.0.1"), None
+        if method == "get_status":
+            return self.status(), None
+        if method == "get_filament_info":
+            return self.filament_info(params["index"]), None
+        if method not in actions:
+            return {}, "unknown method"
+        return {}, actions[method]()
+
+    def answer(self, payload):
+        """The frame for the payload of a request."""
+        request = json.loads(payload)
+        self.tick()
+        try:
+            result, problem = self.execute(request["method"], request.get("params") or {})
+        except (KeyError, IndexError, TypeError, ValueError) as e:
+            result, problem = {}, "bad parameters: %r" % e
+        reply = json.dumps(dict(id=request.get("id", 0), code=1 if problem else 0,
+                                msg=problem or "success", result=result)).encode()
+        return (b"\xff\xaa" + struct.pack("<H", len(reply)) + reply
+                + struct.pack("<H", crc16_mcrf4xx(reply)) + b"\xfe")
+
+    def view(self):
+        """For the 3D view."""
+        return dict(self.status(), assist=self.assist, head=HEAD, hub=HUB, slots=[
+            dict(type=s.kind, color=s.color, empty=s.empty, tip=round(s.tip, 1),
+                 left=round(s.left / SPOOL, 4)) for s in self.slots])
+
+
+# usbredirproto.h
+HELLO, CONNECT, DISCONNECT, RESET, INTERFACES, ENDPOINTS, SET_CONFIG, GET_CONFIG, \
+    CONFIG_STATUS, SET_ALT, GET_ALT, ALT_STATUS = range(12)
+START_INTERRUPT, STOP_INTERRUPT, INTERRUPT_STATUS = 15, 16, 17
+CANCEL, DISCONNECT_ACK, CONTROL, BULK = 21, 24, 100, 101
+OK, CANCELLED, STALL = 0, 1, 4
+CAPABILITIES = 1 << 1 | 1 << 3 | 1 << 4  # device version, disconnect ack, packet size
+
+INTERRUPT_IN, BULK_IN, BULK_OUT = 0x82, 0x81, 0x03
+
+
+def descriptors():
+    device = struct.pack("<BBHBBBBHHHBBBB", 18, 1, 0x200, 2, 0, 0, 64,
+                         0x28e9, 0x018a, 0x100, 1, 2, 3, 1)
+    body = (struct.pack("<9B", 9, 4, 0, 0, 1, 2, 2, 1, 0)
+            + bytes((5, 0x24, 0, 0x10, 1, 5, 0x24, 1, 0, 1, 4, 0x24, 2, 2, 5, 0x24, 6, 0, 1))
+            + struct.pack("<BBBBHB", 7, 5, INTERRUPT_IN, 3, 8, 10)
+            + struct.pack("<9B", 9, 4, 1, 0, 2, 10, 0, 0, 0)
+            + struct.pack("<BBBBHB", 7, 5, BULK_OUT, 2, 64, 0)
+            + struct.pack("<BBBBHB", 7, 5, BULK_IN, 2, 64, 0))
+    config = struct.pack("<BBHBBBBB", 9, 2, 9 + len(body), 2, 1, 0, 0x80, 50) + body
+    result = {(1, 0): device, (2, 0): config, (3, 0): b"\x04\x03\x09\x04"}
+    for i, text in enumerate(("ANYCUBIC", "ACE", "1"), 1):
+        data = text.encode("utf-16-le")
+        result[3, i] = bytes((2 + len(data), 3)) + data
+    return result
+
+
+class UsbDevice:
+    def __init__(self, box, path, log):
+        self.box, self.path, self.log = box, path, log
+        self.descriptors = descriptors()
+        self.plugged = True     # the cable, for the viewer and the tests
+        self.on_bus = False
+        self.writer = None
+
+    def send(self, kind, body=b"", packet_id=0):
+        self.writer.write(struct.pack("<III", kind, len(body), packet_id) + body)
+
+    # Coming and going
+
+    def arrive(self):
+        self.config, self.line_coding = 0, struct.pack("<IBBB", 115200, 0, 0, 8)
+        self.received, self.to_send, self.readers = b"", b"", []
+        self.last_request = time.monotonic()
+        table = lambda default, **values: bytes(
+            values.get("e%d" % i, default) for i in range(32))
+        self.send(INTERFACES, struct.pack("<I", 2) + table(0, e1=1) + table(0, e0=2, e1=10)
+                  + table(0, e0=2) + table(0, e0=1))
+        # Endpoints: 0 to 15 are OUT, 16 to 31 IN
+        sizes = {0: 64, 16: 64, 3: 64, 17: 64, 18: 8}
+        self.send(ENDPOINTS, table(255, e0=0, e16=0, e3=2, e17=2, e18=3) + table(0, e18=10)
+                  + table(0, e3=1, e17=1)
+                  + struct.pack("<32H", *(sizes.get(i, 0) for i in range(32))))
+        self.send(CONNECT, struct.pack("<BBBBHHH", 1, 2, 0, 0, 0x28e9, 0x018a, 0x100))
+        self.on_bus = True
+
+    def leave(self, reason):
+        self.send(DISCONNECT)
+        self.on_bus = False
+        self.log("the ACE leaves the USB bus: %s" % reason)
+
+    async def supervise(self):
+        while True:
+            await asyncio.sleep(0.05)
+            self.box.tick()
+            if not self.on_bus:
+                continue
+            if not self.plugged:
+                self.leave("unplugged")
+            elif time.monotonic() - self.last_request > IDLE_LIMIT:
+                self.leave("no request")
+            else:
+                continue
+            await asyncio.sleep(AWAY)
+            while not self.plugged:
+                await asyncio.sleep(0.1)
+            self.arrive()
+
+    # Packets from QEMU
+
+    def control(self, packet_id, body):
+        endpoint, request, kind, _, value, index, length = struct.unpack("<BBBBHHH", body[:10])
+        data, status = b"", OK
+        if (kind, request) == (0x80, 6):
+            data = self.descriptors.get((value >> 8, value & 0xff), None)
+            if data is None:
+                data, status = b"", STALL
+        elif (kind, request) == (0xa1, 0x21):
+            data = self.line_coding
+        elif (kind, request) == (0x21, 0x20):
+            self.line_coding = body[10:]
+        elif kind & 0x80 and request == 0:
+            data = b"\0\0"
+        elif (kind, request) not in ((0x21, 0x22), (0x21, 0x23), (0x02, 1), (0x00, 1), (0x00, 3)):
+            status = STALL
+        data = data[:length]
+        done = len(data) if kind & 0x80 else length if status == OK else 0
+        self.send(CONTROL, struct.pack("<BBBBHHH", endpoint, request, kind, status,
+                                       value, index, done) + data, packet_id)
+
+    def bulk(self, packet_id, body):
+        endpoint, _, length, stream = struct.unpack("<BBHI", body[:8])
+        if endpoint == BULK_IN:
+            self.readers.append((packet_id, length))
+        else:
+            self.send(BULK, struct.pack("<BBHI", endpoint, OK, length, stream), packet_id)
+            self.received += body[8:]
+            self.handle_requests()
+        self.deliver()
+
+    def deliver(self):
+        while self.readers and self.to_send:
+            packet_id, length = self.readers.pop(0)
+            data, self.to_send = self.to_send[:length], self.to_send[length:]
+            self.send(BULK, struct.pack("<BBHI", BULK_IN, OK, len(data), 0) + data, packet_id)
+
+    def handle_requests(self):
+        while (start := self.received.find(b"\xff\xaa")) >= 0:
+            if len(self.received) < start + 4:
+                return
+            end = start + 7 + struct.unpack_from("<H", self.received, start + 2)[0]
+            if len(self.received) < end:
+                return
+            frame, self.received = self.received[start:end], self.received[end:]
+            self.last_request = time.monotonic()
+            if crc16_mcrf4xx(frame[4:-3]) == struct.unpack("<H", frame[-3:-1])[0]:
+                self.to_send += self.box.answer(frame[4:-3])
+
+    def packet(self, kind, packet_id, body):
+        if kind == CONTROL:
+            self.control(packet_id, body)
+        elif kind == BULK:
+            self.bulk(packet_id, body)
+        elif kind == SET_CONFIG:
+            self.config = body[0]
+            self.send(CONFIG_STATUS, bytes((OK, self.config)), packet_id)
+        elif kind == GET_CONFIG:
+            self.send(CONFIG_STATUS, bytes((OK, self.config)), packet_id)
+        elif kind == SET_ALT:
+            self.send(ALT_STATUS, bytes((OK, body[0], body[1])), packet_id)
+        elif kind == GET_ALT:
+            self.send(ALT_STATUS, bytes((OK, body[0], 0)), packet_id)
+        elif kind in (START_INTERRUPT, STOP_INTERRUPT):
+            self.send(INTERRUPT_STATUS, bytes((OK, body[0])), packet_id)
+        elif kind == CANCEL:
+            for reader in self.readers:
+                if reader[0] == packet_id:
+                    self.readers.remove(reader)
+                    self.send(BULK, struct.pack("<BBHI", BULK_IN, CANCELLED, 0, 0), packet_id)
+                    break
+
+    async def run(self):
+        """Stays with QEMU, also when that starts again. The box has its own power."""
+        while True:
+            try:
+                reader, self.writer = await asyncio.open_unix_connection(self.path)
+            except (FileNotFoundError, ConnectionRefusedError):
+                self.box.tick()
+                await asyncio.sleep(0.2)
+                continue
+            supervisor = None
+            try:
+                self.send(HELLO, b"k3m emulator".ljust(64, b"\0")
+                          + struct.pack("<I", CAPABILITIES))
+                while True:
+                    kind, length, packet_id = struct.unpack("<III", await reader.readexactly(12))
+                    body = await reader.readexactly(length)
+                    if kind == HELLO:
+                        theirs, = struct.unpack_from("<I", body, 64)
+                        if CAPABILITIES & ~theirs:
+                            raise RuntimeError("this QEMU has an older usb-redir")
+                        self.arrive()
+                        supervisor = asyncio.create_task(self.supervise())
+                    elif self.on_bus:
+                        self.packet(kind, packet_id, body)
+            except (asyncio.IncompleteReadError, ConnectionError):
+                pass
+            finally:
+                self.on_bus = False
+                if supervisor:
+                    supervisor.cancel()
+                self.writer.close()

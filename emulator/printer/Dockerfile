@@ -47,5 +47,5 @@ RUN apt-get update \
 COPY --from=kernel /zImage /emulator/
 COPY --from=mcu /mcu /emulator/
 COPY --from=app /app.swu /emulator/
-COPY emulator/printer/*.py /emulator/
+COPY emulator/printer/*.py emulator/viewer/world.py /emulator/
 ENTRYPOINT ["tini", "-g", "--", "python3", "-u", "/emulator/start.py"]
