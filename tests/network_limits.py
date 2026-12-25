@@ -126,15 +126,15 @@ def cases():
     def delays(load, *round_trips):
         return [("%g ms" % r, load, "delay %gms" % (r / 2), None) for r in round_trips]
     yield "Delay: print with much short infill", "Round trip", delays(
-        "infill", 2, 5, 10, 20, 30, 35, 40)
+        "infill", 2, 5, 10, 20, 40, 60, 80, 100, 120, 160)
     yield "Delay: print with long smooth walls", "Round trip", delays(
-        "walls", 40, 60, 70, 80)
+        "walls", 40, 80, 120, 160, 200)
     yield "Delay: homing X, Y and Z", "Round trip", delays(
         "homing", 20, 60, 100, 200, 300)
     yield "Jitter (infill)", "Round trip, standard deviation per direction", [
         ("%g ms, %g ms" % (r, j), "infill",
          "delay %gms %gms distribution normal" % (r / 2, j), None)
-        for r, j in ((4, 1), (10, 5), (20, 5), (20, 10), (40, 10))]
+        for r, j in ((4, 1), (10, 5), (20, 5), (20, 10), (40, 10), (60, 20))]
     yield "Random packet loss (infill, 1 ms round trip)", "Loss per direction", [
         ("%g %%" % l, "infill", "delay 0.5ms loss %g%%" % l, None)
         for l in (0.1, 1, 2, 5, 10)]
@@ -151,8 +151,8 @@ A simulated print of %d seconds runs through the complete tunnel while
 case ran %d times.
 
 What is real here: Klipper, both `socat` ends with the options that the app
-uses, TCP, and the limits that the Kobra firmware reports to Klipper (at most
-192 bytes in flight, 576000 baud). What is simulated: the MCUs, the prints and
+uses, TCP, and the limits that Anycubic's MCU firmware v1.4.41 reports to Klipper
+(a receive window of 4096 bytes, 576000 baud). What is simulated: the MCUs, the prints and
 the network. **Nothing here was measured on a printer.** Take the values as an
 upper limit: the real MCU and the printer's slow CPU can only make it worse.
 """

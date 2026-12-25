@@ -288,7 +288,7 @@ class Network(unittest.TestCase):
 
     def test_4_too_slow_a_network_is_noticed(self):
         """If this passed, the tests above would prove nothing."""
-        result = network_limits.measure(self.stack, "infill", "delay 25ms")
+        result = network_limits.measure(self.stack, "infill", "delay 100ms")
         self.assertFalse(result["ok"], result)
         self.assertIn("Timer too close", result["message"])
 

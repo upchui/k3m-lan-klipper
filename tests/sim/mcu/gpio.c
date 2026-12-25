@@ -36,10 +36,10 @@ DECL_ENUMERATION_RANGE("pin", "PF0", 5 * PORT_PINS, PORT_PINS);
 DECL_ENUMERATION_RANGE("pin", "PG0", 6 * PORT_PINS, PORT_PINS);
 
 DECL_CONSTANT("ADC_MAX", 4095);
-// The values the Kobra firmware reports. They make Klipper pace and window
-// its messages the way it does on the real serial line.
+// The values that Anycubic's MCU firmware v1.4.41 reports. They make Klipper pace
+// and window its messages the way it does on the real serial line.
 DECL_CONSTANT("SERIAL_BAUD", 576000);
-DECL_CONSTANT("RECEIVE_WINDOW", 192);
+DECL_CONSTANT("RECEIVE_WINDOW", 4096);
 
 struct axis {
     struct gpio_line *dir;
