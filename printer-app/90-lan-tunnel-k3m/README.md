@@ -45,7 +45,9 @@ set_app_property 90-lan-tunnel-k3m allowed_client ADDRESS_OF_SERVER
 
 ## Start and stop
 
-In the Rinkhals menu, or over SSH:
+In the Rinkhals menu, tap the app's **name** and use Start and Stop there. The
+checkbox in the list does more: it also enables the app, which then starts at
+every power-on. Or over SSH:
 
 ```sh
 cd /useremain/home/rinkhals/apps/90-lan-tunnel-k3m
@@ -80,8 +82,9 @@ It writes to `/tmp` only and changes no file of Anycubic or Rinkhals.
 
 ## Remove
 
+Go back to GoKlipper first, see [docs/rollback.md](../../docs/rollback.md). Then:
+
 ```sh
-/useremain/home/rinkhals/apps/90-lan-tunnel-k3m/app.sh stop
 rm -r /useremain/home/rinkhals/apps/90-lan-tunnel-k3m
-rm -f /useremain/home/rinkhals/apps/90-lan-tunnel-k3m.config
+rm -f /useremain/home/rinkhals/apps/90-lan-tunnel-k3m.*
 ```

@@ -106,6 +106,10 @@ These are the macros of the K3M config, see ACEPRO's README for their options.
   you act. Press "Firmware restart" in Mainsail **twice**: the first one only
   reconnects, the second one resets the MCUs. Then home again. If that does not
   help, switch the printer off and on and start the tunnel again.
+- **After every power-on** the printer runs GoKlipper, and you start the tunnel in the
+  Rinkhals menu. Once you trust it, you can enable the app there, and it starts by
+  itself. Then disable it before you go back to GoKlipper.
+- **Starting the tunnel ends a print that GoKlipper is running.**
 - **Your config** is in the volume `config`, edit it in Mainsail. An update never
   overwrites it. The defaults of a new version are in the image under
   `/opt/default-config`.
