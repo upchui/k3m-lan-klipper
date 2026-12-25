@@ -1,0 +1,43 @@
+"""Runs the test classes, called by run.sh. Those that depend on timing run
+alone, the others at the same time."""
+import concurrent.futures
+import io
+import os
+import sys
+import time
+import unittest
+
+import test_app
+import test_config
+import test_probe
+import test_stack
+
+load = unittest.defaultTestLoader.loadTestsFromTestCase
+# Every test of the app has a simulated printer of its own, so split them
+PARALLEL = [(test_stack.EndToEnd.__name__, load(test_stack.EndToEnd)),
+            (test_stack.Interruption.__name__, load(test_stack.Interruption)),
+            (test_stack.Ace.__name__, load(test_stack.Ace)),
+            (test_probe.Probe.__name__, load(test_probe.Probe)),
+            (test_config.Config.__name__, load(test_config.Config))]
+PARALLEL += [("App", unittest.TestSuite([test])) for test in load(test_app.App)]
+ALONE = [(test_stack.Network.__name__, load(test_stack.Network))]
+
+
+def run(name, suite):
+    out, start = io.StringIO(), time.monotonic()
+    result = unittest.TextTestRunner(out, verbosity=2).run(suite)
+    ok = result.wasSuccessful() and result.testsRun > 0
+    print("%s  %-13s %2d tests, %3d s" % (
+        "ok    " if ok else "FAILED", name, result.testsRun, time.monotonic() - start), flush=True)
+    if not ok:
+        print(out.getvalue(), flush=True)
+    return ok, result.testsRun
+
+
+jobs = max(2, min(8, os.cpu_count() // 2))
+with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
+    results = list(pool.map(lambda unit: run(*unit), PARALLEL))
+results += [run(*unit) for unit in ALONE]
+failed = sum(not ok for ok, _ in results)
+print("\n%d tests, %s" % (sum(n for _, n in results), "%d groups FAILED" % failed if failed else "all passed"))
+sys.exit(1 if failed else 0)
