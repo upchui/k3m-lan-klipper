@@ -65,7 +65,10 @@ class Probe(unittest.TestCase):
             self.assertEqual([], [l for l in lines if value in l], what)
 
     def test_changes_nothing(self):
-        self.assertEqual(self.before, self.after)
+        # The simulated ACE leaves and rejoins the USB bus in the meantime
+        before, after = ([f for f in files if "/tmp/usb-ttyACM" not in f]
+                         for files in (self.before, self.after))
+        self.assertEqual(before, after)
 
     def test_uses_no_writing_command(self):
         """The simulation cannot show writes to /sys or /proc, so check the text."""
