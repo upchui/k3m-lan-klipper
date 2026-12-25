@@ -1,0 +1,163 @@
+"""Runs the real stack against a simulated printer, for the tests.
+
+Every Stack is its own Compose project with its own subnet, so several can run
+at the same time. Nothing here talks to a real printer.
+"""
+import json
+import os
+import pathlib
+import subprocess
+import tempfile
+import time
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+# First two numbers of the subnets that the tests use
+NET = os.environ.get("K3M_TEST_NET", "172.31")
+
+# Runs inside the Klipper container: one request to Klipper's API socket
+API = r"""
+import json, socket, sys
+s = socket.socket(socket.AF_UNIX)
+s.settimeout(float(sys.argv[2]))
+s.connect("/opt/printer_data/run/klippy.sock")
+s.sendall(sys.argv[1].encode() + b"\x03")
+data = b""
+while b"\x03" not in data:
+    chunk = s.recv(65536)
+    if not chunk:
+        sys.exit("closed")
+    data += chunk
+sys.stdout.buffer.write(data.split(b"\x03")[0])
+"""
+
+
+def run(*args, check=True, **kwargs):
+    result = subprocess.run(args, text=True, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, **kwargs)
+    if check and result.returncode:
+        raise RuntimeError("%s\nexit code %d\n%s" % (
+            " ".join(args)[:300], result.returncode, result.stdout[-3000:]))
+    return result.stdout
+
+
+class Stack:
+    def __init__(self, name, subnet, **env):
+        self.project = "k3mtest-" + name
+        self.printer_ip = "%s.%d.10" % (NET, subnet)
+        settings = dict(PRINTER_IP=self.printer_ip,
+                        SUBNET="%s.%d.0/24" % (NET, subnet),
+                        WEB_BIND="127.0.0.1", WEB_PORT=0,
+                        TRUSTED_CLIENTS="%s.%d.0/24" % (NET, subnet),
+                        ACE_TUNNEL=0, START_APP=1)
+        settings.update(env)
+        self.env_file = tempfile.NamedTemporaryFile("w", suffix=".env")
+        self.configure(**settings)
+
+    def configure(self, **settings):
+        self.settings = dict(getattr(self, "settings", {}), **settings)
+        self.env_file.seek(0)
+        self.env_file.truncate()
+        self.env_file.writelines("%s=%s\n" % i for i in self.settings.items())
+        self.env_file.flush()
+
+    def compose(self, *args, **kwargs):
+        return run("docker", "compose", "--progress", "quiet",
+                   "-p", self.project,
+                   "--env-file", str(ROOT / "versions.env"),
+                   "--env-file", self.env_file.name,
+                   "-f", str(ROOT / "docker/stack.yaml"),
+                   "-f", str(ROOT / "tests/compose.yaml"), *args, **kwargs)
+
+    def up(self, *services):
+        self.down()
+        self.compose("up", "-d", "--no-build",
+                     *(services or ("printer", "klipper", "servernet")))
+
+    def down(self):
+        self.compose("down", "-v", "-t", "1")
+
+    def __enter__(self):
+        self.up()
+        return self
+
+    def __exit__(self, *exc):
+        self.down()
+
+    def exec(self, service, *args, **kwargs):
+        return run("docker", "exec",
+                   "%s-%s-1" % (self.project, service), *args, **kwargs)
+
+    def printer(self, script, **kwargs):
+        """Run a script in the simulated printer, with the printer's shell and
+        only the commands that the printer has."""
+        return self.exec("printer", "/printer/bin/sh", "-c",
+                         "export PATH=/printer/bin\n" + script, **kwargs)
+
+    # Klipper
+
+    def api(self, method, timeout=60, **params):
+        request = json.dumps(dict(id=1, method=method, params=params))
+        reply = json.loads(self.exec("klipper", "python", "-c", API,
+                                     request, str(timeout)))
+        if "error" in reply:
+            raise RuntimeError(reply["error"]["message"])
+        return reply["result"]
+
+    def gcode(self, script, timeout=120):
+        return self.api("gcode/script", timeout, script=script)
+
+    def query(self, name):
+        return self.api("objects/query", objects={name: None})["status"][name]
+
+    def info(self):
+        try:
+            return self.api("info", 5)
+        except RuntimeError as e:  # Klipper is restarting
+            return dict(state="unreachable", state_message=str(e))
+
+    def wait_state(self, *states, timeout=60):
+        """Returns the seconds until Klipper reached one of the states."""
+        start = time.monotonic()
+        while True:
+            info = self.info()
+            if info["state"] in states:
+                return time.monotonic() - start
+            if time.monotonic() - start > timeout:
+                raise RuntimeError("Klipper is not %s after %d s but %s: %s" % (
+                    "/".join(states), timeout, info["state"],
+                    info["state_message"]))
+            time.sleep(0.25)
+
+    def firmware_restart(self, timeout=30):
+        """As a user would: press it again if it did not work. Returns how
+        often it took."""
+        for count in 1, 2, 3:
+            self.gcode("FIRMWARE_RESTART")
+            time.sleep(1)
+            self.wait_state("ready", "error", "shutdown", timeout=timeout)
+            if self.info()["state"] == "ready":
+                return count
+        raise RuntimeError("not ready after 3 restarts: "
+                           + self.info()["state_message"])
+
+    def klippy_log(self):
+        return self.exec("klipper", "cat", "/opt/printer_data/logs/klippy.log")
+
+    # The simulated MCUs
+
+    def mcu(self, name="mcu"):
+        """State of the simulated chip: heater, temp, last_on, shutdown."""
+        text = self.exec("printer", "cat", "/tmp/%s.state" % name)
+        return {k: float(v) for k, v in
+                (item.split("=") for item in text.strip("\0\n ").split("\n")[0].split())}
+
+    # The network
+
+    def netem(self, spec):
+        """Apply a tc netem rule to both directions, or None to remove it."""
+        for service in "printer", "servernet":
+            self.exec(service, "tc", "qdisc", "del", "dev", "eth0", "root",
+                      check=False)
+            if spec:
+                self.exec(service, "tc", "qdisc", "add", "dev", "eth0", "root",
+                          "netem", "limit", "10000", *spec.split())

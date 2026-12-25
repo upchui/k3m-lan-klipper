@@ -1,0 +1,42 @@
+# The stack from docker/stack.yaml with a simulated printer next to it.
+# Used by harness.py, which gives every test its own project and subnet.
+services:
+  printer:
+    image: k3m-lan-klipper/sim
+    build:
+      context: ..
+      dockerfile: tests/sim/Dockerfile
+      args:
+        DEBIAN_SIM_IMAGE: ${DEBIAN_SIM_IMAGE}
+        BUSYBOX_SIM_IMAGE: ${BUSYBOX_SIM_IMAGE}
+        BUSYBOX_SH_IMAGE: ${BUSYBOX_SH_IMAGE}
+        KLIPPER_REPO: ${KLIPPER_REPO}
+        KLIPPER_COMMIT: ${KLIPPER_COMMIT}
+        RINKHALS_REPO: ${RINKHALS_REPO}
+        RINKHALS_COMMIT: ${RINKHALS_COMMIT}
+    environment:
+      START_APP: ${START_APP:-1}
+      FAKE_ACE: 1
+    # NET_ADMIN: tc and ip. SYS_NICE: "nice -n -20" as on the printer.
+    cap_add: [NET_ADMIN, SYS_NICE]
+    # For the USB ids of the fake ACE
+    tmpfs: /sys/class/tty
+    networks:
+      default:
+        ipv4_address: ${PRINTER_IP}
+
+  # Sits in Klipper's network to disturb the traffic that leaves the server
+  servernet:
+    image: k3m-lan-klipper/sim
+    pull_policy: never
+    entrypoint: ["sleep", "infinity"]
+    init: true
+    network_mode: service:klipper
+    cap_add: [NET_ADMIN]
+    depends_on: [klipper]
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${SUBNET}

@@ -2,6 +2,7 @@ Make Klipper's Linux host MCU behave like a chip on a serial port:
 - the port survives a reset of the MCU, and nothing needs to be connected to it
 - the port delivers bytes no faster than a 576000 baud line
 - it has the "reset" command that the Kobra firmware has
+- it steps with the same routine as the Kobra firmware (step on both edges)
 - the stand-ins for the Anycubic sensors are compiled in
 
 --- a/src/Kconfig
@@ -158,6 +159,16 @@ Make Klipper's Linux host MCU behave like a chip on a serial port:
      if (main_pfd[MP_TTY_IDX].revents)
          sched_wake_task(&console_wake);
  }
+--- a/src/linux/Kconfig
++++ b/src/linux/Kconfig
+@@ -11,6 +11,7 @@
+     select HAVE_GPIO_SPI
+     select HAVE_GPIO_I2C
+     select HAVE_GPIO_HARD_PWM
++    select HAVE_STEPPER_OPTIMIZED_BOTH_EDGE
+ 
+ config BOARD_DIRECTORY
+     string
 --- a/src/linux/main.c
 +++ b/src/linux/main.c
 @@ -58,6 +58,14 @@
