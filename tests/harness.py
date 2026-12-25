@@ -40,6 +40,40 @@ def run(*args, check=True, **kwargs):
     return result.stdout
 
 
+class Printer:
+    """The simulated printer alone, without starting the app."""
+
+    def __init__(self, name, *docker_args, **env):
+        self.name = "k3mtest-" + name
+        self.remove()
+        env = [a for k, v in env.items() for a in ("-e", "%s=%s" % (k, v))]
+        run("docker", "run", "-d", "--name", self.name, "--cap-add", "NET_ADMIN",
+            "--cap-add", "SYS_NICE", "--tmpfs", "/sys/class/tty", *env, *docker_args,
+            "k3m-lan-klipper/sim")
+        # Up when GoKlipper has the MCU ports
+        for _ in range(100):
+            if "gklib" in run("docker", "exec", self.name, "ls", "/tmp"):
+                return
+            time.sleep(0.1)
+        raise RuntimeError("the simulated printer does not start")
+
+    def sh(self, script, check=True):
+        """Run a script with the printer's shell and only its commands."""
+        return run("docker", "exec", self.name, "/printer/bin/sh", "-c",
+                   "export PATH=/printer/bin\n" + script, check=check)
+
+    def background(self, script):
+        run("docker", "exec", "-d", self.name, "/printer/bin/sh", "-c",
+            "export PATH=/printer/bin\n" + script)
+        time.sleep(0.3)
+
+    def changed_files(self):
+        return sorted(run("docker", "diff", self.name).split("\n"))
+
+    def remove(self):
+        run("docker", "rm", "-f", self.name, check=False)
+
+
 class Stack:
     def __init__(self, name, subnet, **env):
         self.project = "k3mtest-" + name
@@ -76,12 +110,11 @@ class Stack:
     def down(self):
         self.compose("down", "-v", "-t", "1")
 
-    def __enter__(self):
-        self.up()
-        return self
-
-    def __exit__(self, *exc):
-        self.down()
+    def restart_klipper(self):
+        """The container. servernet lives in its network, so it has to follow."""
+        self.compose("stop", "-t", "1", "servernet")
+        self.compose("restart", "klipper")
+        self.compose("start", "servernet")
 
     def exec(self, service, *args, **kwargs):
         return run("docker", "exec",
