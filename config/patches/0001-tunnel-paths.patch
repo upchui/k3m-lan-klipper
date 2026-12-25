@@ -1,0 +1,24 @@
+Point Klipper at the tunnel's devices and at the G-code volume.
+Nothing else in printer_K3M.cfg is changed.
+
+--- a/config/printer_K3M.cfg
++++ b/config/printer_K3M.cfg
+@@ -156,15 +156,15 @@
+ #For tunneled-klipper:#
+ #######################
+ [virtual_sdcard]
+-path: /home/k3mklipper/printer_data/gcodes
++path: /opt/printer_data/gcodes
+ 
+ [mcu]
+-serial : /dev/ttyGS0
++serial : /run/k3m/mcu
+ restart_method : command
+ baud : 576000
+ 
+ [mcu nozzle_mcu]
+-serial : /dev/ttyGS1
++serial : /run/k3m/nozzle_mcu
+ restart_method : command
+ baud : 576000
+ 

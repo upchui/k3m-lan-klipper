@@ -1,0 +1,62 @@
+Let the ACE driver use a serial port that is not a USB device.
+
+[ace]
+virtual_port: /run/k3m/ace
+
+Applies to Kobra-S1/ACEPRO, see versions.env for the commit. Without the
+option nothing changes.
+
+--- a/extras/ace/__init__.py
++++ b/extras/ace/__init__.py
+@@ -37,6 +37,7 @@
+ 
+ from .manager import AceManager
+ from .commands import register_all_commands
++from . import virtual_port
+ 
+ 
+ def load_config(config):
+@@ -45,6 +46,9 @@
+ 
+     """
+ 
++    # An ACE that is not a USB device of this computer, see virtual_port.py
++    virtual_port.install(config.get("virtual_port", None))
++
+     # Create ONE manager for ALL instances
+     ace_manager = AceManager(config)
+ 
+--- /dev/null
++++ b/extras/ace/virtual_port.py
+@@ -0,0 +1,31 @@
++"""Offer an ACE behind a serial port that is not a USB device.
++
++The driver finds its units in serial.tools.list_ports.comports(), which only
++lists real hardware. The ACE of a printer that is reached over the network
++sits behind a PTY, so that one path is added to the list, described the way
++the USB port of an ACE describes itself.
++"""
++import os
++
++from serial.tools import list_ports, list_ports_common
++
++
++def install(path):
++    """Add path to comports() while it exists. None removes it again:
++    Klipper keeps modules loaded over a RESTART with a changed config."""
++    listed = getattr(list_ports.comports, "without_virtual_port",
++                     list_ports.comports)
++    if path is None:
++        list_ports.comports = listed
++        return
++
++    def comports(*args, **kwargs):
++        ports = list(listed(*args, **kwargs))
++        if os.path.exists(path):
++            port = list_ports_common.ListPortInfo(path)
++            port.description = "ACE"
++            ports.append(port)
++        return ports
++
++    comports.without_virtual_port = listed
++    list_ports.comports = comports
