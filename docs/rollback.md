@@ -1,0 +1,61 @@
+# Back to GoKlipper
+
+Untested on hardware. It follows from how Rinkhals 20261214_01_test starts and
+from its release notes.
+
+**In short: switch the printer off and on at the power socket.** The app is not
+enabled, so after that the printer runs GoKlipper as before. The app changes no
+file of Anycubic or Rinkhals.
+
+## Switch off and on, do not reboot
+
+After Klipper has used the MCUs, GoKlipper cannot set them up again until they
+have lost power. A restart of the printer's computer alone does not do that:
+
+- **`reboot`, "Reboot printer" and updates that reboot can hang.** Rinkhals' release
+  notes say so for the Kobra 3 family while Klipper or a tunnel is running.
+- When GoKlipper does not come up during such a start, **Rinkhals switches itself
+  off** and stays off at every further start.
+
+## Steps
+
+1. Wait until nothing prints. In Mainsail, set all heaters to 0.
+2. Server, in `docker/`: `docker compose stop`
+3. Make sure that the app is disabled in the Rinkhals menu.
+4. Switch the printer off at the socket, wait 10 seconds, switch it on.
+5. Check on the touchscreen: temperatures are shown, and homing works.
+
+## If Rinkhals does not come back
+
+The printer starts with Anycubic's own software, without Rinkhals and without SSH.
+Rinkhals left the file `/useremain/rinkhals/.disable-rinkhals`.
+
+1. Put an empty file `.enable-rinkhals` into the top folder of a USB drive
+   (FAT32) and plug it into the printer.
+2. Switch the printer off and on at the socket.
+3. When Rinkhals is back, remove the drive.
+
+The Rinkhals installer shows the same problem in its diagnostics and offers to
+fix it.
+
+## Without a power cycle
+
+`./app.sh stop` closes the tunnel and starts GoKlipper. That is enough if no
+Klipper has connected since the printer was switched on. Otherwise expect
+GoKlipper to hang and do the steps above.
+
+## Remove everything
+
+Printer, after the steps above:
+
+```sh
+rm -r /useremain/home/rinkhals/apps/90-lan-tunnel-k3m
+rm -f /useremain/home/rinkhals/apps/90-lan-tunnel-k3m.*
+```
+
+Server, in `docker/`. This **deletes config, G-code files, logs and print
+history**, so download from Mainsail first what you want to keep:
+
+```sh
+docker compose down --volumes --rmi local
+```

@@ -1,0 +1,165 @@
+# First start on the printer
+
+A checklist for the first time. Nothing here has been done on a printer yet, so
+every step is a test. Do them in this order and **do not go on when a step
+fails**.
+
+> **Until step 6 is done, someone stands next to the printer with a hand on the
+> power switch.** Not at the desk, not on a camera. Step 4 decides whether this
+> project may be used at all.
+
+**Cut the power at once** when something moves that should not, grinds against an
+end, keeps heating, or smells. Asking the software to stop is not enough: it may
+be exactly what has failed.
+
+## 0. Before
+
+- [ ] The power socket switches the printer off and on remotely. Best is one that
+      shows the power drawn, steps 2 and 4 use it.
+- [ ] A thermometer that can touch the bed and the heater block, for step 4.
+- [ ] The way back is clear: [rollback.md](rollback.md) has been read, and a USB
+      drive with an empty file `.enable-rinkhals` is at hand.
+- [ ] The printer works with GoKlipper, is idle, cold, and nothing lies on the bed.
+- [ ] With GoKlipper, the head is moved to about Z 100 mm. Klipper will not know
+      where it is, so leave it room.
+- [ ] No other Klipper app ("Klipper (vanilla)", "tunneled-klipper") is running or
+      enabled in Rinkhals.
+- [ ] Your printer's own values are saved to your computer. The config of this
+      repo contains those of someone else's printer:
+      `ssh root@PRINTER_IP cat /userdata/app/gk/printer_mutable.cfg > printer_mutable.cfg`
+
+## 1. Look, without changing anything
+
+- [ ] Plug in the USB network adapter and the cable. Give the adapter a fixed
+      address in the router.
+- [ ] Turn Wi-Fi off on the printer. If both are in the same network, the printer
+      may send the tunnel's data over Wi-Fi, and the app refuses to start.
+- [ ] With GoKlipper running, on your computer, in this repo:
+
+      ssh root@PRINTER_IP sh -s < tools/probe-printer.sh > report.txt
+
+- [ ] Compare the report with [open-questions.md](open-questions.md):
+
+| The report has to say | Otherwise |
+|---|---|
+| model id 20026 | stop, wrong printer |
+| `/dev/ttyS3` and `/dev/ttyS0` are open by `gklib`, both in its config with 576000 baud | set `main_device` and `nozzle_device` of the app |
+| the console is not `ttyS0` or `ttyS3` | stop and ask |
+| a wired interface with state up and carrier 1, on a network of its own | solve this first |
+| no `MISSING` under socat and commands | stop, the app has to be changed |
+
+- [ ] Measure the network from the server for a few minutes:
+      `ping -i 0.05 -c 6000 PRINTER_IP`. No loss, average below 5 ms, maximum
+      below 20 ms.
+
+## 2. Connect. No heating, no movement
+
+- [ ] Server: fill in `docker/.env` with `ACE_TUNNEL=0`, then
+      `docker compose up -d --build` in `docker/`. Mainsail shows that Klipper is
+      waiting for the MCU.
+- [ ] Put your printer's own PID values into `printer.cfg` in Mainsail. They are
+      in `printer_mutable.cfg`, the ones to replace are at the end of the file
+      under `[extruder]` and `[heater_bed]`.
+- [ ] Printer: install the app and set `bind_address` and `allowed_client`, see
+      the [app's README](../printer-app/90-lan-tunnel-k3m/README.md). Leave it
+      disabled.
+- [ ] Start the app. Within a minute Klipper has to become "ready". If the MCUs
+      do not answer, press "Firmware restart" once or twice. If that does not
+      help, switch the printer off and on and start the app again.
+- [ ] Nothing heats: both targets are 0 and the power drawn stays low.
+- [ ] In `klippy.log`, both MCUs are listed with their firmware version. **Write it
+      down.** Search the log for `Unable to` and `error`.
+- [ ] Leave it connected for 30 minutes. It stays "ready", and in the `Stats` lines
+      of the log `bytes_retransmit` of both MCUs hardly grows.
+- [ ] On the printer, `top` shows how busy the CPU is without `gklib`. See question
+      3 in the open questions.
+
+## 3. Read the sensors
+
+Printer at room temperature. Everything has to be plausible:
+
+- [ ] Nozzle and bed show room temperature, a few degrees apart at most. A bed
+      sensor that is not connected shows a very low value. **Klipper does not stop
+      for it**, because the K3M config allows down to -200 °C.
+- [ ] Touch the bed with your hand: its value rises a little.
+- [ ] `QUERY_ENDSTOPS` in the console: X, Y and Z are open.
+- [ ] `QUERY_PROBE`: open.
+- [ ] `ACCELEROMETER_QUERY` for the nozzle, `ACCELEROMETER_QUERY CHIP=bed` for the
+      bed: three values, together about 9800 mm/s².
+- [ ] Filament sensor: note what it shows with and without filament. It is
+      experimental on this printer.
+
+## 4. Cut the network while heating
+
+**The most important test.** Klipper normally tells the MCU every few seconds that
+a heater may stay on. When that stops, standard MCU code switches the heater off
+after 3 seconds, and it did in the simulation. Whether Anycubic's firmware kept
+that is unknown.
+
+The bed hangs on the main MCU, the nozzle on the nozzle MCU, so **test both**.
+
+- [ ] Bed: set 50 °C. While it is still heating, at about 35 °C, **pull the network
+      cable** out of the printer.
+- [ ] The power drawn has to fall within 10 seconds, and the thermometer must not
+      rise further after a minute.
+- [ ] Plug the cable in. Press "Firmware restart" twice. Klipper is ready, both
+      targets are 0, nothing heats.
+- [ ] Let it cool, then the same with the nozzle: set 100 °C, pull at about 50 °C.
+- [ ] Once more with the bed, this time end Klipper on the server instead of
+      pulling the cable: `docker compose kill klipper`. Then
+      `docker compose up -d`.
+
+> **If a heater stays on: cut the power, and stop the project here.** Without this
+> protection, a broken cable can start a fire.
+
+## 5. Move, one axis at a time
+
+Hand on the power switch. Homing uses the motors' resistance as endstop, so
+listen.
+
+- [ ] The nozzle is well above the bed (step 0). With the motors off, push head and
+      bed by hand to about the middle.
+- [ ] `STEPPER_BUZZ STEPPER=stepper_x`, then the same for `stepper_y`,
+      `stepper_y1`, `stepper_z` and `extruder`: the right motor moves 1 mm forth
+      and back, ten times. The two Y motors move the same bed, so each one alone
+      may sound rough.
+- [ ] Home X. The head first rises by 15 mm, then runs to its end, stops there, and
+      does not grind.
+- [ ] Home Y, the same.
+- [ ] Before the nozzle may come near the bed, test its sensor in the air: start
+      `G28 Z` and, while it comes down, push the cold nozzle upwards with a piece
+      of wood. It has to stop at once. If it does not, cut the power.
+- [ ] Home Z. The nozzle comes down slowly and stops at the first touch.
+- [ ] Repeat `G28` five times. Every time without an error.
+
+"Communication timeout during homing" means that the network is too slow.
+
+## 6. Probe, set the offset, print something small
+
+- [ ] `PROBE_ACCURACY` in the middle of the bed: standard deviation below 0.01 mm.
+      Compare with GoKlipper if you can.
+- [ ] `BED_MESH_CALIBRATE`: the shape looks like your bed, without single peaks.
+- [ ] Set the Z offset. The one in the config belongs to another printer, so start
+      too high and come closer during the first layer.
+- [ ] The skew correction in the config is another printer's as well. It is
+      small, but remove or measure it before you print parts that have to fit.
+- [ ] Check `nozzle_diameter` in `[extruder]`: the K3M config says 0.6.
+- [ ] Print a small part from a plain spool, ACE off. Stay with it to the end.
+- [ ] After the print: no `Timer too close` in `klippy.log`, and
+      `bytes_retransmit` has hardly grown.
+
+From here on nobody has to stand next to it, but the socket has to be in reach.
+
+## 7. ACE Pro
+
+- [ ] Switch it on as described in [ace/README.md](../ace/README.md).
+- [ ] The dashboard shows the slots and the right state.
+- [ ] Load and unload every slot once, with the nozzle hot.
+- [ ] Unplug the ACE while idle and plug it in again: it comes back by itself, and
+      Klipper keeps running.
+- [ ] Print something small in two colours.
+
+## 8. The large print
+
+- [ ] Print the file that failed with GoKlipper.
+- [ ] Keep `klippy.log`, whatever happens. It answers most questions.

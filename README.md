@@ -1,1 +1,162 @@
 # k3m-lan-klipper
+
+Run Klipper for an **Anycubic Kobra 3 Max** in Docker on a server. A small
+[Rinkhals](https://github.com/rinkhals-community/Rinkhals) app on the printer
+passes the serial lines of its two MCUs, and of the ACE Pro, over wired LAN.
+
+> **Experimental. This has never run on a printer.** Everything here was tested
+> in simulation only. It moves motors and switches heaters, so the first start
+> has to follow [docs/first-start.md](docs/first-start.md), with someone next to
+> the printer and a hand on the power switch.
+
+```
+Printer (Rinkhals)                      Docker host, same wired LAN
+ main MCU    /dev/ttyS3 -- socat --TCP 7003-- socat -- PTY --+
+ nozzle MCU  /dev/ttyS0 -- socat --TCP 7005-- socat -- PTY --+-- Klipper -- Moonraker -- Mainsail
+ ACE Pro     ttyACM*    -- relay --TCP 7010-- socat -- PTY --+
+```
+
+Why: the printer's own computer has one slow core and about 213 MB of memory.
+When it cannot keep up, a print stops with "Timer too close".
+
+## What is tested, and what is not
+
+| | State |
+|---|---|
+| Klipper with the K3M config, Moonraker, Mainsail, the tunnel, ACE driver | the real programs, **tested in simulation** |
+| Printer app and probe script | the real scripts, **tested in simulation** under BusyBox `ash` with Rinkhals' own `tools.sh` |
+| Main MCU, nozzle MCU | **simulated**: Klipper's Linux MCU with made-up sensors and endstops |
+| `gklib`, ACE Pro | **simulated**: small stand-ins |
+| Network delay, jitter, loss, interruptions | **simulated** with `tc netem` |
+| Serial ports, MCU firmware, heaters, motors, homing, leveling sensor, filament sensor, real ACE Pro, USB network adapter | **untested on hardware** |
+
+The K3M config comes from [ACEPRO](https://github.com/Kobra-S1/ACEPRO), which
+calls it beta. Its filament detection is experimental. What only the printer can
+answer is in [docs/open-questions.md](docs/open-questions.md).
+
+## What changes when you use it
+
+- You control the printer in Mainsail on the server. The touchscreen mostly
+  stops being useful, and the printer's own Mainsail shows Klipper as
+  disconnected.
+- Anycubic's app, cloud and "Remote Print" are not supported. Slicers upload to
+  Moonraker.
+- A print depends on the server and the network. If either fails for more than a
+  moment, the print stops and cannot be resumed.
+- Going back to GoKlipper takes a power cycle, see
+  [docs/rollback.md](docs/rollback.md).
+
+## Requirements
+
+- Kobra 3 Max with Rinkhals. The app was tested against the scripts of
+  Rinkhals 20261214_01_test.
+- **Wired LAN from printer to server**, both in the same network. No Wi-Fi, no
+  VPN. The printer needs a USB network adapter, see
+  [open questions](docs/open-questions.md#2-which-usb-network-adapters-work).
+- **Network quality: round trip below 5 ms, no interruption longer than 0.1 s.**
+  In simulation, prints stopped from a round trip of 35 ms and from an
+  interruption of 0.3 s. The margin is there because a real MCU and the
+  printer's slow CPU can only make it worse. All values:
+  [docs/network-limits.md](docs/network-limits.md).
+- **A power socket for the printer that you can switch remotely**, best with a
+  power reading. There is no known way to reset the MCUs by software, so some
+  errors need a power cycle. Do not run this without one.
+- A server that is always on, with Docker and Compose 2.20 or newer. Tested on
+  x86-64 only.
+
+> **The tunnel has no login.** Whoever reaches ports 7003 and 7005 of the printer
+> controls its motors and heaters. Only use it in a network where you trust
+> every device, never forward these ports, and set `allowed_client`.
+
+## Setup
+
+For the very first time, follow [docs/first-start.md](docs/first-start.md)
+instead. It contains these steps, in a safe order.
+
+**Server**
+
+```sh
+git clone https://github.com/upchui/k3m-lan-klipper.git
+cd k3m-lan-klipper/docker
+cp .env.example .env      # then fill it in, the file explains each setting
+docker compose up -d --build
+```
+
+Open Mainsail at the address and port you have set. Klipper waits until the
+printer appears.
+
+**Printer**
+
+Build the package on your computer with `./printer-app/build-swu.sh`, then
+install and configure it as described in the
+[app's README](printer-app/90-lan-tunnel-k3m/README.md). Installing does not
+start it.
+
+**Slicer**
+
+- Upload: host type "OctoPrint/Klipper", with Mainsail's address and port.
+- Start G-code: `G9111 bedTemp=[first_layer_bed_temperature] extruderTemp=[first_layer_temperature[initial_tool]] tool=[initial_tool]`
+- End G-code: `PRINT_END CUT_TIP=1`, or `CUT_TIP=0` to keep the filament in.
+
+These are the macros of the K3M config, see ACEPRO's README for their options.
+
+## Everyday use
+
+- **After the connection was lost**, Klipper stays stopped with heaters off until
+  you act. Press "Firmware restart" in Mainsail **twice**: the first one only
+  reconnects, the second one resets the MCUs. Then home again. If that does not
+  help, switch the printer off and on and start the tunnel again.
+- **Your config** is in the volume `config`, edit it in Mainsail. An update never
+  overwrites it. The defaults of a new version are in the image under
+  `/opt/default-config`.
+- **Moonraker settings** go into `moonraker-custom.conf`.
+- **A client is asked to log in** if its address is not in `TRUSTED_CLIENTS`. That
+  includes a browser on the server itself, and every client with rootless Docker
+  or Docker Desktop: Docker then hides the real address.
+- **ACE Pro**: off by default. How to switch it on, and the alternative with a
+  cable: [ace/README.md](ace/README.md).
+- **Update**: `git pull`, then `docker compose up -d --build` in `docker/`, while
+  nothing is printing.
+
+## Uninstall
+
+1. Go back to GoKlipper: [docs/rollback.md](docs/rollback.md). It also covers
+   removing the app from the printer.
+2. On the server, in `docker/`: `docker compose down`. With `--volumes` this also
+   **deletes your config, G-code files, logs and print history**.
+
+## Tests
+
+```sh
+./tests/run.sh
+```
+
+Needs Docker with Compose and Python 3.9 or newer, no printer. It checks all
+scripts with `shellcheck`, builds every image, and runs the complete stack
+against a simulated printer. `tests/network_limits.py` repeats the network
+measurement.
+
+## More
+
+- [docs/architecture.md](docs/architecture.md): how it works and why
+- [docs/first-start.md](docs/first-start.md): checklist for the first time
+- [docs/rollback.md](docs/rollback.md): back to GoKlipper
+- [docs/open-questions.md](docs/open-questions.md): what is not known yet
+- [docs/network-limits.md](docs/network-limits.md): the measured limits
+
+## Credits
+
+Built on the work of others. The exact versions are in [versions.env](versions.env).
+
+| Project | Used for | License |
+|---|---|---|
+| [Kobra-S1/klipper-kobra-s1](https://github.com/Kobra-S1/klipper-kobra-s1) | Klipper with the Kobra modules | GPL-3.0 |
+| [Kobra-S1/ACEPRO](https://github.com/Kobra-S1/ACEPRO) | ACE driver, dashboard, K3M config | GPL-3.0 |
+| [Klipper](https://github.com/Klipper3d/klipper), [Moonraker](https://github.com/Arksine/moonraker), [Mainsail](https://github.com/mainsail-crew/mainsail) and [mainsail-config](https://github.com/mainsail-crew/mainsail-config) | the stack | GPL-3.0 |
+| [rinkhals-community/Rinkhals](https://github.com/rinkhals-community/Rinkhals) | the firmware layer the app runs in | MIT |
+| [rinkhals-community/Rinkhals.Apps](https://github.com/rinkhals-community/Rinkhals.Apps) | `lan-tunneled-klipper`, `tunneled-klipper` as models, app packaging | MIT |
+| [moosbewohner/Kobra-S1-Lan-Tunnel](https://github.com/moosbewohner/Kobra-S1-Lan-Tunnel) | the host side of the tunnel, as a model, no code taken | none stated |
+| [mkuf/prind](https://github.com/mkuf/prind) | Klipper in Docker, as a model | GPL-3.0 |
+
+This repo is licensed under the [GPL-3.0](LICENSE). It is not affiliated with
+Anycubic.
