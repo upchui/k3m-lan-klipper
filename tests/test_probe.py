@@ -47,7 +47,8 @@ class Probe(unittest.TestCase):
         lines = self.report.split("\n")
         for line in ("model id: 20026 (K3M", "firmware: 2.5.3.4", "rinkhals: 20261214_01_test",
                      "socat version 1.7.4.4", "range: yes", "setsockopt-listen: yes",
-                     "eth0: wired", "[mcu nozzle_mcu]", "serial: /dev/ttyS0", "(done)"):
+                     "eth0: wired", "no two interfaces in the same network",
+                     "[mcu nozzle_mcu]", "serial: /dev/ttyS0", "(done)"):
             self.assertTrue(any(line in l for l in lines), line)
         self.assertEqual([], [l for l in lines if "step_pin" in l or "MISSING" in l])
 

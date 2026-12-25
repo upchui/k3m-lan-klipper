@@ -101,6 +101,15 @@ class App(unittest.TestCase):
         self.set(bind_address="198.51.100.7")
         self.assertRefuses("needs a wired network")
 
+    def test_wifi_in_the_same_network(self):
+        """Listening on the cable's address does not keep the data off Wi-Fi."""
+        harness.run("docker", "exec", self.box.name, "sh", "-c",
+                    "ip link add wlan0 type veth peer name x0 && ip link set wlan0 up &&"
+                    " ip route add $(ip -4 route show dev eth0 scope link | cut -d ' ' -f 1)"
+                    " dev wlan0 metric 600")
+        self.set(bind_address=self.address)
+        self.assertRefuses("wlan0 is in the same network as eth0")
+
     def test_bad_client_address(self):
         self.set(bind_address=self.address, allowed_client="1.2.3.4,fork")
         self.assertRefuses("is not an IPv4 address")

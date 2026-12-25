@@ -120,6 +120,10 @@ report() {
         driver=$(readlink "$dir/device/driver")
         echo "${dir##*/}: $kind, driver ${driver##*/}, state $(cat "$dir/operstate"), carrier $(cat "$dir/carrier")"
     done
+    # Fields of /proc/net/route: interface, network, ..., 8 is the mask
+    awk 'NR != 1 && $8 != "00000000" { n[$2 $8]++; names[$2 $8] = names[$2 $8] " " $1 }
+        END { for (i in n) if (n[i] != 1) { print "SAME NETWORK on" names[i]; same = 1 }
+              if (!same) print "no two interfaces in the same network" }' /proc/net/route
     ifconfig
 
     title "Drivers for USB network adapters in the kernel"

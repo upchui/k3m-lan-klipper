@@ -100,6 +100,13 @@ check_settings() {
     if [ -e "/sys/class/net/$interface/wireless" ] || [ -e "/sys/class/net/$interface/phy80211" ]; then
         fail "bind_address $BIND_ADDRESS is on Wi-Fi ($interface), the tunnel needs a wired network"
     fi
+    # Linux may then use the other interface, although the tunnel listens on
+    # the address of this one. Fields: interface, network, ..., 8 is the mask
+    other=$(awk -v wired="$interface" '
+        NR > 1 && $8 != "00000000" { if ($1 == wired) own[$2 $8]; else net[$2 $8] = $1 }
+        END { for (n in own) if (n in net) { print net[n]; exit } }' /proc/net/route)
+    [ -z "$other" ] ||
+        fail "$other is in the same network as $interface, the tunnel could end up on $other. Switch $other off"
     case $ALLOWED_CLIENT in
         *[!0-9.]*) fail "allowed_client $ALLOWED_CLIENT is not an IPv4 address, not starting" ;;
     esac
