@@ -1,0 +1,6 @@
+#!/bin/sh
+# Fake GoKlipper: holds both MCU ports and takes its time to stop
+exec 3<> /dev/ttyS3 4<> /dev/ttyS0
+trap 'sleep "${GKLIB_STOP_SECONDS:-2}"; exit 0' TERM
+echo "gklib $* USE_MUTABLE_CONFIG=$USE_MUTABLE_CONFIG" >> /tmp/gklib.started
+while :; do sleep 1; done

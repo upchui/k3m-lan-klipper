@@ -1,0 +1,193 @@
+Make Klipper's Linux host MCU behave like a chip on a serial port:
+- the port survives a reset of the MCU, and nothing needs to be connected to it
+- the port delivers bytes no faster than a 576000 baud line
+- it has the "reset" command that the Kobra firmware has
+- the stand-ins for the Anycubic sensors are compiled in
+
+--- a/src/Kconfig
++++ b/src/Kconfig
+@@ -193,12 +193,12 @@
+     default y
+ config WANT_SENSOR_CS1237
+     bool
+-    depends on MACH_STM32 && HAVE_GPIO
++    depends on HAVE_GPIO
+     default y
+ config WANT_SENSOR_LIS2DW12
+     bool
+     depends on WANT_SPI
+-    default y if MACH_STM32
++    default y
+     default n
+ config NEED_SENSOR_BULK
+     bool
+@@ -299,7 +299,7 @@
+     depends on MACH_STM32
+ config WANT_SENSOR_CS1237
+     bool "Support CS1237 ADC sensor"
+-    depends on MACH_STM32 && HAVE_GPIO
++    depends on HAVE_GPIO
+ config WANT_SENSOR_LIS2DW12
+     bool "Support LIS2DW12 accelerometer (Anycubic)"
+     depends on WANT_SPI
+--- a/src/linux/console.c
++++ b/src/linux/console.c
+@@ -10,6 +10,7 @@
+ #include <poll.h> // ppoll
+ #include <pty.h> // openpty
+ #include <stdio.h> // fprintf
++#include <stdlib.h> // getenv
+ #include <string.h> // memmove
+ #include <sys/stat.h> // chmod
+ #include <time.h> // struct timespec
+@@ -66,6 +67,14 @@
+ int
+ console_setup(char *name)
+ {
++    // Keep the port that an earlier life of this process has opened
++    char *old = getenv("SIM_PTY_FD");
++    if (old) {
++        main_pfd[MP_TTY_IDX].fd = atoi(old);
++        main_pfd[MP_TTY_IDX].events = POLLIN;
++        return set_non_blocking(STDERR_FILENO);
++    }
++
+     // Open pseudo-tty
+     struct termios ti;
+     memset(&ti, 0, sizeof(ti));
+@@ -77,12 +86,9 @@
+     ret = set_non_blocking(mfd);
+     if (ret)
+         return -1;
+-    ret = set_close_on_exec(mfd);
+-    if (ret)
+-        return -1;
+-    ret = set_close_on_exec(sfd);
+-    if (ret)
+-        return -1;
++    char fdnum[16];
++    snprintf(fdnum, sizeof(fdnum), "%d", mfd);
++    setenv("SIM_PTY_FD", fdnum, 1);
+     main_pfd[MP_TTY_IDX].fd = mfd;
+     main_pfd[MP_TTY_IDX].events = POLLIN;
+ 
+@@ -103,6 +109,7 @@
+         report_errno("chmod", ret);
+         return -1;
+     }
++    close(sfd);
+ 
+     // Make sure stderr is non-blocking
+     ret = set_non_blocking(STDERR_FILENO);
+@@ -121,6 +128,24 @@
+ static uint8_t receive_buf[4096];
+ static int receive_pos;
+ 
++// Nobody has the port open / the line has not delivered the next bytes yet
++static uint8_t unplugged, line_busy;
++
++// How many bytes a 576000 baud line has delivered since the last call
++static int
++line_received(void)
++{
++    static struct timespec last;
++    struct timespec ts;
++    clock_gettime(CLOCK_MONOTONIC, &ts);
++    double us = (ts.tv_sec - last.tv_sec) * 1e6
++                + (ts.tv_nsec - last.tv_nsec) * 1e-3;
++    int count = us > 1000. ? 32 : us * .0576;
++    if (count)
++        last = ts;
++    return count > 32 ? 32 : count;
++}
++
+ void *
+ console_receive_buffer(void)
+ {
+@@ -135,10 +160,17 @@
+         return;
+ 
+     // Read data
++    int max = sizeof(receive_buf) - receive_pos, count = line_received();
++    line_busy = 1;
++    if (!count)
++        return;
+     int ret = read(main_pfd[MP_TTY_IDX].fd, &receive_buf[receive_pos]
+-                   , sizeof(receive_buf) - receive_pos);
++                   , count < max ? count : max);
++    if (ret <= 0)
++        line_busy = 0;
+     if (ret < 0) {
+-        if (errno == EWOULDBLOCK) {
++        // EIO: nobody has the port open
++        if (errno == EWOULDBLOCK || errno == EIO) {
+             ret = 0;
+         } else {
+             report_errno("read", ret);
+@@ -176,7 +208,7 @@
+ 
+     // Transmit message
+     int ret = write(main_pfd[MP_TTY_IDX].fd, buf, msglen);
+-    if (ret < 0)
++    if (ret < 0 && errno != EIO && errno != EWOULDBLOCK)
+         report_errno("write", ret);
+ }
+ 
+@@ -184,12 +216,24 @@
+ void
+ console_sleep(sigset_t *sigset)
+ {
++    if (unplugged || line_busy) {
++        struct timespec ts = { 0, line_busy ? 200000 : 10000000 };
++        ppoll(NULL, 0, &ts, sigset);
++        if (line_busy) {
++            sched_wake_task(&console_wake);
++            return;
++        }
++        poll(main_pfd, ARRAY_SIZE(main_pfd), 0);
++        unplugged = !!(main_pfd[MP_TTY_IDX].revents & POLLHUP);
++        return;
++    }
+     int ret = ppoll(main_pfd, ARRAY_SIZE(main_pfd), NULL, sigset);
+     if (ret <= 0) {
+         if (errno != EINTR)
+             report_errno("ppoll main_pfd", ret);
+         return;
+     }
++    unplugged = !!(main_pfd[MP_TTY_IDX].revents & POLLHUP);
+     if (main_pfd[MP_TTY_IDX].revents)
+         sched_wake_task(&console_wake);
+ }
+--- a/src/linux/main.c
++++ b/src/linux/main.c
+@@ -58,6 +58,14 @@
+ }
+ DECL_COMMAND_FLAGS(command_config_reset, HF_IN_SHUTDOWN, "config_reset");
+ 
++void
++command_reset(uint32_t *args)
++{
++    int ret = execv(orig_argv[0], orig_argv);
++    report_errno("execv", ret);
++}
++DECL_COMMAND_FLAGS(command_reset, HF_IN_SHUTDOWN, "reset");
++
+ 
+ /****************************************************************
+  * Startup
+--- a/src/linux/Makefile
++++ b/src/linux/Makefile
+@@ -3,11 +3,11 @@
+ dirs-y += src/linux src/generic
+ 
+ src-y += linux/main.c linux/timer.c linux/console.c linux/watchdog.c
+-src-y += linux/pca9685.c linux/spidev.c linux/analog.c linux/hard_pwm.c
++src-y += linux/pca9685.c linux/spidev.c linux/hard_pwm.c
+ src-y += linux/i2c.c linux/gpio.c generic/crc16_ccitt.c generic/alloc.c
+ src-y += linux/sensor_ds18b20.c
+ 
+-CFLAGS_klipper.elf += -lutil -lrt -lpthread
++CFLAGS_klipper.elf += -lutil -lrt -lpthread -lm
+ 
+ flash: $(OUT)klipper.elf
+ 	@echo "  Flashing"

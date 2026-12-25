@@ -1,0 +1,23 @@
+#!/bin/bash
+# Power on: MCUs, fake ACE and GoKlipper. With START_APP=1 also start the
+# tunnel app the way Rinkhals does.
+set -eu
+
+# Pins from ACEPRO's printer_K3M.cfg: the bed heater, and a home position 20 mm
+# away on X (sensorless), Y (sensorless) and Z (probe).
+SIM_HEATER=PA0:PC0 SIM_STATE=/tmp/mcu.state \
+    SIM_AXES=PA5:PA4:0:PA6:2000,PC4:PA7:0:PC5:1333,PC9:PB1:0:PB15:8000 \
+    /sim/mcu -I /dev/ttyS3 &
+SIM_HEATER=PB8:PA0 SIM_STATE=/tmp/nozzle_mcu.state /sim/mcu -I /dev/ttyS0 &
+until [ -e /dev/ttyS3 ] && [ -e /dev/ttyS0 ]; do sleep 0.1; done
+
+if [ "${FAKE_ACE:-0}" = 1 ]; then
+    python3 /sim/fake_ace.py &
+fi
+
+export PATH=/printer/bin
+cd /userdata/app/gk
+./gklib -a /tmp/unix_uds1 rinkhals_gklib.cfg &
+
+[ "${START_APP:-0}" = 0 ] || /sim/start-app.sh
+while :; do sleep 3600; done
