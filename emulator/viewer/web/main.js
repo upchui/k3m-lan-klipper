@@ -1,0 +1,245 @@
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { Model } from "./model.js";
+import { Screen } from "./screen.js";
+
+const TEXTS = {
+  en: {
+    heaters: "Heaters", motion: "Motion", box: "Filament box", look: "View", do: "Hardware",
+    view_printer: "Printer", view_nozzle: "Nozzle", view_screen: "Screen", view_box: "Filament box",
+    bed: "Bed", nozzle: "Nozzle", heating: "on", off_for: s => `off for ${s} s`, never: "never on",
+    position: "Position", stop: "Endstop", probe: "Probe", touched: "touches the bed",
+    motors: "Motors", motors_on: "on", motors_off: "off", lag: "MCU delay",
+    unplug: "Pull the network cable", plug: "Plug in the network cable",
+    power_cycle: "Power cycle", usb_out: "Unplug the box", usb_in: "Plug in the box",
+    confirm: "Switch the printer off and on again? A running print is lost.",
+    waiting: "Waiting for the printer …", off: "Off", starting: "The printer is starting …",
+    installing: n => `Installs ${n} from a USB stick …`, running: "Running",
+    unplugged: "Running, network cable is pulled", empty: "empty", drying: t => `Drying, ${t} °C`,
+    lost: "No connection to the emulator", box_off: "not connected",
+  },
+  de: {
+    heaters: "Heizungen", motion: "Bewegung", box: "Filamentbox", look: "Ansicht", do: "Hardware",
+    view_printer: "Drucker", view_nozzle: "Düse", view_screen: "Bildschirm", view_box: "Filamentbox",
+    bed: "Bett", nozzle: "Düse", heating: "an", off_for: s => `seit ${s} s aus`, never: "noch nie an",
+    position: "Position", stop: "Endschalter", probe: "Taster", touched: "berührt das Bett",
+    motors: "Motoren", motors_on: "an", motors_off: "aus", lag: "Verzug der Platinen",
+    unplug: "Netzwerkkabel ziehen", plug: "Netzwerkkabel einstecken",
+    power_cycle: "Aus- und einschalten", usb_out: "Box abziehen", usb_in: "Box einstecken",
+    confirm: "Drucker aus- und wieder einschalten? Ein laufender Druck geht verloren.",
+    waiting: "Warte auf den Drucker …", off: "Aus", starting: "Der Drucker startet …",
+    installing: n => `Installiert ${n} vom USB-Stick …`, running: "Läuft",
+    unplugged: "Läuft, Netzwerkkabel gezogen", empty: "leer", drying: t => `Trocknet, ${t} °C`,
+    lost: "Keine Verbindung zum Emulator", box_off: "nicht verbunden",
+  },
+};
+const german = navigator.language.startsWith("de");
+const T = TEXTS[german ? "de" : "en"];
+document.documentElement.lang = german ? "de" : "en";
+for (const e of document.querySelectorAll("[data-text]")) e.textContent = T[e.dataset.text];
+const $ = id => document.getElementById(id);
+const number = (value, digits) => value.toLocaleString(german ? "de" : "en",
+  { minimumFractionDigits: digits, maximumFractionDigits: digits });
+
+// Scene
+
+const renderer = new THREE.WebGLRenderer({ canvas: $("view"), antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x1d2128);
+const camera = new THREE.PerspectiveCamera(40, 1, 5, 8000);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.maxPolarAngle = Math.PI * 0.52;
+scene.add(new THREE.HemisphereLight(0xffffff, 0x5a6472, 2.2));
+const sun = new THREE.DirectionalLight(0xffffff, 2);
+sun.position.set(600, 1200, 900);
+scene.add(sun);
+const floor = new THREE.GridHelper(3000, 30, 0x2c333c, 0x232930);
+floor.position.set(300, -121, 0);
+scene.add(floor);
+
+let dirty = true;
+const touched = () => { dirty = true; };
+const socketUrl = path => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${path}`;
+const screen = new Screen(socketUrl("/screen"), resized => {
+  if (resized) model.newScreenTexture();
+  model.screenTexture.needsUpdate = true;
+  touched();
+});
+const model = new Model(screen.canvas);
+scene.add(model.root);
+
+const VIEWS = {
+  printer: () => [new THREE.Vector3(300, 190, 0), new THREE.Vector3(400, 640, 1800)],
+  nozzle: () => {
+    const p = model.tip.getWorldPosition(new THREE.Vector3());
+    return [p, p.clone().add(new THREE.Vector3(60, 90, 240))];
+  },
+  screen: () => {
+    const p = model.screen.getWorldPosition(new THREE.Vector3());
+    const out = new THREE.Vector3(0, 0, 215).applyQuaternion(
+      model.screen.getWorldQuaternion(new THREE.Quaternion()));
+    return [p, p.clone().add(out)];
+  },
+  box: () => [new THREE.Vector3(760, 10, 40), new THREE.Vector3(850, 420, 800)],
+};
+
+function look(name) {
+  const [target, position] = VIEWS[name]();
+  controls.target.copy(target);
+  camera.position.copy(position);
+  controls.update();
+  touched();
+}
+for (const b of document.querySelectorAll("[data-view]")) b.onclick = () => look(b.dataset.view);
+controls.addEventListener("change", touched);
+
+function resize() {
+  renderer.setSize(innerWidth, innerHeight, false);
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  touched();
+}
+addEventListener("resize", resize);
+
+// Touching the printer's screen
+
+const ray = new THREE.Raycaster();
+let touching = null; // the pixel under the finger
+function screenPixel(event) {
+  ray.setFromCamera(new THREE.Vector2(event.clientX / innerWidth * 2 - 1,
+    1 - event.clientY / innerHeight * 2), camera);
+  const hit = ray.intersectObject(model.root, true)[0];
+  return hit?.object === model.screen ? model.pixel(hit.uv) : null;
+}
+// Before OrbitControls gets it, which would turn the view
+addEventListener("pointerdown", event => {
+  if (event.target !== renderer.domElement || event.button) return;
+  const pixel = screenPixel(event);
+  if (!pixel) return;
+  event.stopPropagation();
+  touching = pixel;
+  screen.touch(true, ...pixel);
+}, true);
+addEventListener("pointermove", event => {
+  if (event.target !== renderer.domElement && !touching) return;
+  const pixel = event.buttons && !touching ? null : screenPixel(event);
+  renderer.domElement.style.cursor = pixel ? "pointer" : "";
+  if (!touching) return;
+  event.stopPropagation();
+  if (pixel) screen.touch(true, ...(touching = pixel));
+}, true);
+addEventListener("pointerup", () => {
+  if (!touching) return;
+  screen.touch(false, ...touching);
+  touching = null;
+}, true);
+
+// State
+
+let state = { world: null, printer: null, ace: null }, socket;
+
+function message(text) {
+  $("message").textContent = text;
+  $("message").hidden = !text;
+}
+
+function connect() {
+  socket = new WebSocket(socketUrl("/state"));
+  socket.binaryType = "arraybuffer";
+  socket.onopen = () => { model.path.clear(); message(""); };
+  socket.onmessage = event => {
+    if (event.data instanceof ArrayBuffer) {
+      model.path.add(event.data, model.color(state.ace));
+    } else {
+      const data = JSON.parse(event.data);
+      if (data.reply) message(data.reply.ok ? "" : data.reply.error);
+      else { state = data; showState(); }
+    }
+    touched();
+  };
+  socket.onclose = () => { message(T.lost); setTimeout(connect, 2000); };
+}
+const order = (command, more) => socket.send(JSON.stringify({ command, ...more }));
+
+function rows(id, entries) {
+  $(id).replaceChildren(...entries.flatMap(([name, value, kind]) => {
+    const dt = document.createElement("dt"), dd = document.createElement("dd");
+    dt.textContent = name;
+    dd.textContent = value;
+    if (kind) dd.className = kind;
+    return [dt, dd];
+  }));
+}
+
+function status({ printer }) {
+  if (!printer) return T.waiting;
+  if (!printer.power) return T.off;
+  if (printer.stick) return T.installing(printer.installed.length ? "LAN Tunnel" : "Rinkhals");
+  if (!printer.booted) return T.starting;
+  return printer.cable ? T.running : T.unplugged;
+}
+
+function showState() {
+  const { world, printer, ace } = state;
+  $("status").textContent = status(state);
+  const heater = (name, h) => [T[name], `${number(h.temp, 1)} °C, ${
+    h.on || h.duty > 0.01 ? T.heating : h.off_for === null ? T.never
+      : T.off_for(number(h.off_for, h.off_for < 10 ? 1 : 0))}`, h.on || h.duty > 0.01 ? "on" : ""];
+  if (world) {
+    rows("heaters", [heater("nozzle", world.nozzle), heater("bed", world.bed)]);
+    const [x, y, y1, z] = world.axis;
+    const stops = [["X", x], ["Y", y], ["Y1", y1], ["Z", z]].filter(a => a[1].stalled)
+      .map(a => a[0]).join(" ");
+    const lag = Math.max(...world.mcu.map(m => m.lag)) * 1000;
+    rows("motion", [
+      ["X", `${number(x.pos, 2)} mm`], ["Y", `${number(y.pos, 2)} mm`],
+      ["Z", `${number(z.pos, 2)} mm`],
+      [T.motors, world.axis.some(a => a.enabled) ? T.motors_on : T.motors_off],
+      [T.stop, stops || "–", stops && "on"],
+      [T.probe, world.strain > 0 ? T.touched : "–", world.strain > 0 && "on"],
+      [T.lag, `${number(Math.max(0, lag), 1)} ms`, lag > 20 && "bad"],
+    ]);
+  }
+  if (ace) {
+    const lines = ace.slots.map((slot, i) => {
+      const line = document.createElement("div"), dot = document.createElement("i");
+      const name = document.createElement("span"), value = document.createElement("span");
+      line.className = "slot";
+      dot.style.background = slot.empty ? "none" : `rgb(${slot.color})`;
+      name.textContent = `${i + 1}  ${slot.empty ? T.empty : slot.type}`;
+      value.textContent = slot.empty ? "" : `${number(slot.tip, 0)} mm`;
+      line.append(dot, name, value);
+      return line;
+    });
+    const note = !ace.plugged || !ace.on_bus ? T.box_off
+      : ace.dryer_status.status === "drying" ? T.drying(ace.temp) : "";
+    $("box").replaceChildren(...lines, note);
+  }
+  $("cable").textContent = printer?.cable === false ? T.plug : T.unplug;
+  $("usb").textContent = ace?.plugged === false ? T.usb_in : T.usb_out;
+  $("mainsail").hidden = !state.mainsail;
+  if (state.mainsail) $("mainsail").href = `http://${location.hostname}:${state.mainsail}/`;
+}
+$("cable").onclick = () => order("cable", { on: state.printer?.cable === false });
+$("usb").onclick = () => order("ace", { plugged: state.ace?.plugged === false });
+$("power").onclick = () => { if (confirm(T.confirm)) order("power_cycle"); };
+
+// Draws only when something has changed, and not more than 30 times per second
+
+let last = 0;
+function draw(now) {
+  requestAnimationFrame(draw);
+  if (now - last < 32) return;
+  const seconds = Math.min(0.1, (now - last) / 1000);
+  last = now;
+  if (!dirty) return;
+  dirty = model.update(state, seconds); // fans turn on their own
+  renderer.render(scene, camera);
+}
+
+resize();
+look("printer");
+showState();
+connect();
+requestAnimationFrame(draw);

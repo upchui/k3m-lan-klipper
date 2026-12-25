@@ -51,7 +51,29 @@ services:
       - run:/run/k3m
     networks: [lan]
 
+  viewer:
+    image: k3m-lan-klipper/emulator-viewer
+    build:
+      context: viewer
+      args:
+        PYTHON_RUN_IMAGE: ${PYTHON_RUN_IMAGE}
+        EMULATOR_AIOHTTP_VERSION: ${EMULATOR_AIOHTTP_VERSION}
+        EMULATOR_THREE_URL: ${EMULATOR_THREE_URL}
+        EMULATOR_THREE_SHA256: ${EMULATOR_THREE_SHA256}
+    cpus: 0.25
+    cpu_shares: 64
+    mem_limit: 128m
+    # It has no login and controls the emulated printer: only for this computer
+    ports:
+      - "127.0.0.1:${EMULATOR_PORT:-8090}:8090"
+    read_only: true
+    cap_drop: [ALL]
+    volumes:
+      - run:/run/k3m
+    networks: [web]
+
 networks:
+  web:
   # No way to the internet: Anycubic's programs must not reach its cloud
   lan:
     internal: true
