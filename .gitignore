@@ -1,0 +1,7 @@
+# Local settings hold addresses: never commit them
+docker/.env
+# Build and test output
+/dist/
+/build/
+/tests/output/
+__pycache__/
