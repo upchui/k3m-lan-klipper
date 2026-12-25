@@ -156,6 +156,7 @@ start_gklib() {
 # level 6), 8000 ms as raw bytes, covers that.
 listen() {
     nice -n -20 socat -d "TCP4-LISTEN:$1,bind=$BIND_ADDRESS$RANGE,reuseaddr,fork,max-children=1,nodelay,keepalive,keepidle=5,keepintvl=1,keepcnt=3,setsockopt-listen=6:18:x401f0000" "$2" &
+    listeners="$listeners $!"
 }
 
 run() {
@@ -165,6 +166,7 @@ run() {
         start_gklib
         exit 1
     fi
+    listeners=
     RANGE=
     [ -z "$ALLOWED_CLIENT" ] || RANGE=",range=$ALLOWED_CLIENT/32"
     serial=rawer,b576000,clocal,crtscts=0
@@ -172,8 +174,13 @@ run() {
     listen 7005 "FILE:$NOZZLE_DEVICE,$serial"
     listen 7010 "EXEC:$APP_ROOT/ace-relay.sh,nofork"
     log "$APP_NAME: tunnel is open on $BIND_ADDRESS"
-    wait
-    log "$APP_NAME: tunnel has ended"
+    # All or nothing: with a listener missing, "status" would be a lie
+    # shellcheck disable=SC2086
+    while kill -0 $listeners 2> /dev/null; do
+        sleep 5
+    done
+    log "/!\\ $APP_NAME: a listener has died, closing the tunnel"
+    kill 0
 }
 
 start() {
