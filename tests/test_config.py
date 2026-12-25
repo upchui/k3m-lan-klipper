@@ -1,0 +1,51 @@
+"""The Klipper config: what differs from upstream, and whether Klipper accepts
+it for a Kobra MCU."""
+import difflib
+import unittest
+
+import harness
+
+SIM, KLIPPER = "k3m-lan-klipper/sim", "k3m-lan-klipper/klipper"
+
+
+def cat(image, path):
+    return harness.run("docker", "run", "--rm", "--entrypoint", "cat", image, path)
+
+
+class Config(unittest.TestCase):
+    def changes(self, upstream, ours):
+        diff = difflib.unified_diff(
+            cat(SIM, "/sim/reference/" + upstream).split("\n"),
+            cat(KLIPPER, "/opt/default-config/" + ours).split("\n"), n=0, lineterm="")
+        return [line for line in diff if line[:3] not in ("---", "+++") and line[:2] != "@@"]
+
+    def test_only_paths_and_the_ace_switch_differ_from_upstream(self):
+        self.assertEqual([
+            "-path: /home/k3mklipper/printer_data/gcodes", "+path: /opt/printer_data/gcodes",
+            "-serial : /dev/ttyGS0", "+serial : /run/k3m/mcu",
+            "-serial : /dev/ttyGS1", "+serial : /run/k3m/nozzle_mcu",
+        ], self.changes("printer_K3M.cfg", "printer.cfg"))
+        self.assertEqual(
+            ["-value: 1", "+value: 0", "+protocol: ace1_json", "+virtual_port: /run/k3m/ace"],
+            [line.split(" #")[0].rstrip() for line in self.changes("ace_K3M.cfg", "ace_K3M.cfg")])
+        for name in "ace_macros_generic.cfg", "printer_generic_macros.cfg":
+            self.assertEqual([], self.changes(name, name))
+
+    def test_loads_for_a_kobra_mcu(self):
+        """Klipper's file mode with the dictionary of a Kobra firmware: every
+        pin and command in the config has to exist there. No MCU answers, so
+        this says nothing about how the hardware behaves."""
+        out = harness.run(
+            "docker", "run", "--rm", "-i", "--entrypoint", "sh", KLIPPER, "-c", """
+                cp /opt/default-config/*.cfg /opt/printer_data/config/
+                cd /tmp && cat > kobra.dict && echo G28 > t.gcode && echo G1 X100 Y100 F9000 >> t.gcode
+                timeout 100 /opt/venv/bin/python /opt/klipper/klippy/klippy.py \
+                    /opt/printer_data/config/printer.cfg -i t.gcode -o out \
+                    -d kobra.dict -d nozzle_mcu=kobra.dict 2>&1
+                echo "exit $?" """, input=cat(SIM, "/sim/reference/kobra.dict"))
+        self.assertIn("\nexit 0", out[-3000:], out[-3000:])
+        self.assertIn("CLOCK_FREQ=120000000", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

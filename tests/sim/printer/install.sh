@@ -9,13 +9,13 @@ mkdir -p /printer/bin
 cd /printer/bin
 for tool in awk basename cat chmod chrt cp cut date df dirname dmesg find grep head \
     ifconfig kill ln ls md5sum mkdir mv nice nohup printf ps readlink realpath rm sed \
-    setsid sleep sort stty sync tail timeout touch tr umount uname usleep wc wget; do
+    setsid sleep sort stty sync tail tar timeout touch tr umount uname usleep wc wget; do
     /sim/busybox --list | grep -qx "$tool" || { echo "BusyBox has no $tool"; exit 1; }
     ln -s /sim/busybox "$tool"
 done
 ln -s /sim/busybox-sh ash
 ln -s /sim/busybox-sh sh
-ln -s "$(command -v jq)" "$(command -v socat)" "$(command -v python3)" .
+ln -s "$(command -v jq)" "$(command -v socat)" "$(command -v python3)" "$(command -v unzip)" .
 
 ln -s test /useremain/rinkhals/.current
 echo 20261214_01_test > /useremain/rinkhals/test/.version

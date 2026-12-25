@@ -14,6 +14,8 @@ services:
         KLIPPER_COMMIT: ${KLIPPER_COMMIT}
         RINKHALS_REPO: ${RINKHALS_REPO}
         RINKHALS_COMMIT: ${RINKHALS_COMMIT}
+        ACEPRO_REPO: ${ACEPRO_REPO}
+        ACEPRO_COMMIT: ${ACEPRO_COMMIT}
     environment:
       START_APP: ${START_APP:-1}
       FAKE_ACE: 1
