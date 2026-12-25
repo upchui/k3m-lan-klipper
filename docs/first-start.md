@@ -65,9 +65,10 @@ be exactly what has failed.
       the [app's README](../printer-app/90-lan-tunnel-k3m/README.md). Leave it
       disabled.
 - [ ] Start the app, over SSH or by tapping its name in the Rinkhals menu. Not with
-      the checkbox in the list, that also enables it. Within a minute Klipper has to become "ready". If the MCUs
-      do not answer, press "Firmware restart" once or twice. If that does not
-      help, switch the printer off and on and start the app again.
+      the checkbox in the list, that also enables it.
+- [ ] Within a minute Klipper is "ready". If the MCUs do not answer, press "Firmware
+      restart" once or twice. If that does not help, switch the printer off and on
+      and start the app again.
 - [ ] Nothing heats: both targets are 0 and the power drawn stays low.
 - [ ] In `klippy.log`, both MCUs are listed with their firmware version. **Write it
       down.** Search the log for `Unable to` and `error`.
