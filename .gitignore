@@ -1,5 +1,6 @@
 # Local settings hold addresses: never commit them
 docker/.env
+docker/compose.override.yaml
 # Build and test output
 /dist/
 /build/
