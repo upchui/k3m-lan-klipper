@@ -368,6 +368,20 @@ class Screen(unittest.TestCase):
         self.stack.gcode("SET_PIN PIN=ACE_Pro VALUE=0")
         self.screen.wait("the spool holder", lambda s: s["filament_hub"]["filament_hubs"] is None)
 
+    def test_8_a_stop_while_a_print_prepares(self):
+        """The simulated nozzle heats for minutes here. Neither that nor the rest of G9111
+        is waited for."""
+        self.stack.gcode("SET_PIN PIN=ACE_Pro VALUE=0")
+        self.write("klipper", SERVER + "start.gcode", "G9111 BEDTEMP=60 EXTRUDERTEMP=220\nG1 X1\n")
+        self.stack.gcode("SDCARD_PRINT_FILE FILENAME=start.gcode")
+        self.screen.wait("the nozzle to heat", lambda s: s["extruder"]["target"] == 170, 90)
+        start = time.monotonic()
+        self.screen.ask("pause_resume/cancel")
+        self.assertLess(time.monotonic() - start, 40)
+        self.screen.wait("the end", lambda s: s["print_stats"]["state"] == "cancelled")
+        self.assertEqual([0, 0], [self.stack.query(name)["target"] for name in ("extruder", "heater_bed")])
+        self.assertEqual(0, self.stack.query("gcode_macro _ACE_STATE")["startup_toolchange"])
+
 
 if __name__ == "__main__":
     unittest.main()

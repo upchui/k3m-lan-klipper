@@ -16,7 +16,8 @@ RUN python -m venv /opt/venv \
  && /opt/venv/bin/pip install --no-cache-dir -c /src/constraints.txt \
         -r /src/klipper/scripts/klippy-requirements.txt numpy
 COPY ace/ /src/ace/
-COPY docker/klipper/print_first_tool.py docker/klipper/wait-for-printer.patch /src/
+COPY docker/klipper/print_first_tool.py docker/klipper/wait-for-printer.patch \
+     docker/klipper/cancel-while-preparing.patch /src/
 RUN mkdir -p /opt/klipper \
  && cp -r /src/klipper/klippy /src/klipper/COPYING /opt/klipper/ \
  && echo "$KLIPPER_VERSION" > /opt/klipper/klippy/.version \
@@ -24,6 +25,7 @@ RUN mkdir -p /opt/klipper \
  && cp /src/print_first_tool.py /opt/klipper/klippy/extras/ \
  && patch -d /opt/klipper/klippy/extras -p2 < /src/ace/virtual-port.patch \
  && patch -d /opt/klipper -p1 < /src/wait-for-printer.patch \
+ && patch -d /opt/klipper -p1 < /src/cancel-while-preparing.patch \
  && /opt/venv/bin/python /opt/klipper/klippy/chelper/__init__.py \
  && /opt/venv/bin/python -m compileall -q /opt/klipper/klippy
 COPY config/ /src/config/

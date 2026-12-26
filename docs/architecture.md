@@ -112,6 +112,15 @@ back for 3 seconds.
 A print cannot survive this. The MCU plans only a fraction of a second ahead, and
 its position is lost.
 
+## Stopping a print while it prepares
+
+`G9111`, the start command of Anycubic's slicer, heats, homes, wipes, measures the bed and
+loads filament. For Klipper this is one macro, and it only cancels a print between two
+commands of the file, so minutes later. `docker/klipper/cancel-while-preparing.patch` ends
+the macro after its current step, and at once where it only waits for a temperature. No
+movement and no change of the filament is cut short. If a print is to end at this very
+moment, only the emergency stop does it.
+
 ## Network
 
 Klipper sends commands ahead of time, but at most 12 blocks of 64 bytes before the

@@ -1,0 +1,84 @@
+Cancel a print while it prepares, not only after that.
+
+The macro G9111 heats, homes, wipes, measures the bed and loads filament. That
+takes minutes, and Klipper runs CANCEL_PRINT only when a macro has ended. Now
+G9111 ends after the step that it is at, and a step that only waits for a
+temperature ends at once. No movement and no change of the filament is cut short.
+
+Applies to Klipper3d/klipper, see versions.env for the commit.
+
+--- a/klippy/extras/heaters.py
++++ b/klippy/extras/heaters.py
+@@ -345,6 +345,10 @@
+         did_ack = gcmd.ack(msg)
+         if not did_ack:
+             gcmd.respond_raw(msg)
++    def _is_wait_over(self):
++        # The print was cancelled, see pause_resume.py
++        pause_resume = self.printer.lookup_object('pause_resume', None)
++        return pause_resume is not None and pause_resume.is_wait_over()
+     def _wait_for_temperature(self, heater):
+         # Helper to wait on heater.check_busy() and report M105 temperatures
+         if self.printer.get_start_args().get('debugoutput') is not None:
+@@ -353,7 +357,8 @@
+         gcode = self.printer.lookup_object("gcode")
+         reactor = self.printer.get_reactor()
+         eventtime = reactor.monotonic()
+-        while not self.printer.is_shutdown() and heater.check_busy(eventtime):
++        while (not self.printer.is_shutdown() and heater.check_busy(eventtime)
++               and not self._is_wait_over()):
+             print_time = toolhead.get_last_move_time()
+             gcode.respond_raw(self._get_temp(eventtime))
+             eventtime = reactor.pause(eventtime + 1.)
+@@ -380,7 +385,7 @@
+         toolhead = self.printer.lookup_object("toolhead")
+         reactor = self.printer.get_reactor()
+         eventtime = reactor.monotonic()
+-        while not self.printer.is_shutdown():
++        while not self.printer.is_shutdown() and not self._is_wait_over():
+             temp, target = sensor.get_temp(eventtime)
+             if temp >= min_temp and temp <= max_temp:
+                 return
+--- a/klippy/extras/pause_resume.py
++++ b/klippy/extras/pause_resume.py
+@@ -13,6 +13,7 @@
+         self.is_paused = False
+         self.sd_paused = False
+         self.pause_command_sent = False
++        self.cancel_requested = self.start_waits = False
+         self.printer.register_event_handler("klippy:connect",
+                                             self.handle_connect)
+         self.gcode.register_command("PAUSE", self.cmd_PAUSE,
+@@ -32,8 +33,31 @@
+                                    self._handle_resume_request)
+     def handle_connect(self):
+         self.v_sd = self.printer.lookup_object('virtual_sdcard', None)
++        start = self.printer.lookup_object('gcode_macro G9111', None)
++        if start is not None:
++            template = start.template
++            template.run_gcode_from_command = (
++                lambda context: self._run_start(template.render(context)))
++    def _run_start(self, script):
++        # Once the print is cancelled, only variables are still set
++        for line in script.split('\n'):
++            command = line.split(None, 1)[:1]
++            if self.cancel_requested and command != ['SET_GCODE_VARIABLE']:
++                continue
++            self.start_waits = command in (['M109'], ['M190'],
++                                           ['TEMPERATURE_WAIT'])
++            try:
++                self.gcode.run_script_from_command(line)
++            finally:
++                self.start_waits = False
++    def is_wait_over(self):
++        return self.cancel_requested and self.start_waits
+     def _handle_cancel_request(self, web_request):
+-        self.gcode.run_script("CANCEL_PRINT")
++        self.cancel_requested = True
++        try:
++            self.gcode.run_script("CANCEL_PRINT")
++        finally:
++            self.cancel_requested = False
+     def _handle_pause_request(self, web_request):
+         self.gcode.run_script("PAUSE")
+     def _handle_resume_request(self, web_request):
