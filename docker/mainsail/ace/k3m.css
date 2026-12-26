@@ -70,6 +70,43 @@
     cursor: pointer;
 }
 
+.k3m-purge {
+    margin-top: 16px;
+}
+
+.k3m-purge input {
+    display: block;
+    width: 100%;
+    max-width: 420px;
+    margin: 8px 0;
+    cursor: pointer;
+}
+
+.k3m-purge p,
+.k3m-purge caption {
+    color: #9aa4b2;
+    text-align: left;
+}
+
+.k3m-purge caption {
+    padding-left: 14px;
+}
+
+.k3m-purge table {
+    margin-top: 10px;
+    border-spacing: 14px 4px;
+    margin-left: -14px;
+    text-align: right;
+}
+
+.k3m-purge i {
+    display: inline-block;
+    width: 12px;
+    height: 12px;
+    border: 1px solid #6b7280;
+    border-radius: 50%;
+}
+
 .spool-svg {
     height: 100px;
 }

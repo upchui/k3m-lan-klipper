@@ -54,6 +54,12 @@ hint while Klipper is not ready. What is changed on the printer's screen shows h
 - **Filament backup**: when a spool runs out, the print goes on with another one of the same
   material and color. It is ACEPRO's "endless spool" and the same as "Filament Backup" on the
   printer's screen.
+- **Purge amount**: how much filament is pushed through the nozzle when the color changes. 1 is
+  what Anycubic's slicer calculates for each pair of colors, and the table shows the length
+  for your spools. Raise it if the old color still shows in the print, lower it to save
+  filament and time. It is kept, counts from the next change on, and is the same as "Purge
+  Volume" on the printer's screen. The same color again always gets 10 mm. Another material gets at least
+  the length for unknown spools, 50 mm. Untested on hardware so far.
 - **Load** homes, heats and purges, and takes some minutes.
 
 It opens in Mainsail because of `.theme/navi.json` among the config files. Delete the

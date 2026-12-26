@@ -117,7 +117,32 @@
                                          </select>
                                      </div>
                                      <div class="info-item">
-@@ -309,6 +333,7 @@
+@@ -246,6 +270,24 @@
+                         </div>
+                     </div>
+                 </div>
++                <div v-if="purge.multiplier" class="k3m-purge">
++                    <label>
++                        <b>{{ t('k3m.purge') }}: {{ (purgeWish || purge.multiplier).toLocaleString(currentLanguage, { minimumFractionDigits: 1 }) }}</b>
++                        <input type="range" min="0.1" max="3" step="0.1" :value="purgeWish || purge.multiplier" @input="purgeWish = Number($event.target.value)" @change="setPurge">
++                    </label>
++                    <p>{{ t('k3m.purgeHint') }}</p>
++                    <table v-if="Object.keys(purge.lengths).length > 1">
++                        <caption>{{ t('k3m.purgeTable') }}</caption>
++                        <tr>
++                            <td></td>
++                            <th v-for="(_, to) in purge.lengths" :key="to">→ T{{ to }} <i :style="{ background: colorOfTool(to) }"></i></th>
++                        </tr>
++                        <tr v-for="(lengths, from) in purge.lengths" :key="from">
++                            <th>T{{ from }} <i :style="{ background: colorOfTool(from) }"></i></th>
++                            <td v-for="(_, to) in purge.lengths" :key="to">{{ lengths[to] }}</td>
++                        </tr>
++                    </table>
++                </div>
+             </div>
+ 
+             <!-- Quick Actions -->
+@@ -309,6 +351,7 @@
          </div>
      </div>
  

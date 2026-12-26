@@ -14,7 +14,7 @@ line of 40 mm anyway.
 +# A multiplier below 1 saves filament. Too low, and the old color shows in the print
 +[color_purge]
 +file: ~/printer_data/config/color_purge.json
-+multiplier: 1.0
++multiplier: 1.0                 # until it is changed in Mainsail or on the screen
 +
 +[gcode_macro _ACE_PURGE]
 +gcode:

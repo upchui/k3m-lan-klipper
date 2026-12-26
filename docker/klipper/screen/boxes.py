@@ -55,20 +55,25 @@ class Boxes:
             material, degrees or temperature(material)))
         return {}
 
-    async def refills(self):
-        """Asked anew: the screen wants to know right after it has changed this."""
-        answer = await self.klipper.call("objects/query", {"objects": {"ace": ["endless_spool_enabled"]}})
-        return int(bool((answer["status"].get("ace") or {}).get("endless_spool_enabled")))
-
     async def settings(self, params):
-        return {"auto_refill": await self.refills(), "runout_detect": 1,
-                "flush_multiplier": 1.0, "flush_multiplier_editable": 0,
+        """Asked anew: the screen wants to know right after it has changed something."""
+        answer = await self.klipper.call("objects/query", {"objects": {
+            "ace": ["endless_spool_enabled"], "color_purge": ["multiplier"]}})
+        ace, purge = (answer["status"].get(name) or {} for name in ("ace", "color_purge"))
+        return {"auto_refill": int(bool(ace.get("endless_spool_enabled"))), "runout_detect": 1,
+                "flush_multiplier": purge.get("multiplier", 1.0),
+                "flush_multiplier_editable": int("multiplier" in purge),
                 "flush_volume_max": 800, "flush_volume_min": 107}
 
     async def set_settings(self, params):
-        if "auto_refill" in params and int(bool(params["auto_refill"])) != await self.refills():
+        now = await self.settings({})
+        if "auto_refill" in params and int(bool(params["auto_refill"])) != now["auto_refill"]:
             await self.klipper.run(
                 "ACE_%s_ENDLESS_SPOOL" % ("ENABLE" if params["auto_refill"] else "DISABLE"))
+        multiplier = round(params.get("flush_multiplier") or now["flush_multiplier"], 1)
+        # The screen shows one digit and sends it with every change on this page
+        if now["flush_multiplier_editable"] and multiplier != round(now["flush_multiplier"], 1):
+            await self.klipper.run("SET_COLOR_PURGE MULTIPLIER=%.1f" % multiplier)
         return {}
 
     async def start_drying(self, params):

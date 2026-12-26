@@ -16,6 +16,9 @@ const EN = {
     changing: 'Changing to T{tool}, not confirmed yet',
     rfidSync: 'Take material and color from the spool\'s tag. Untick it to change tagged spools by hand.',
     backup: 'Filament backup: when a spool runs out, go on with another one of the same material and color.',
+    purge: 'Purge amount',
+    purgeHint: '1 is what Anycubic\'s slicer calculates for each pair of colors. Less saves filament and time, more helps if the old color still shows. It counts from the next change on.',
+    purgeTable: 'mm of filament per change',
     otherMaterial: 'Other…',
     materialName: 'Name of the material:',
     presetStart: 'Dry with these values now',
@@ -139,6 +142,9 @@ const DE = {
         changing: 'Wechselt zu T{tool}, noch nicht bestätigt',
         rfidSync: 'Material und Farbe vom Chip der Spule nehmen. Ohne Haken lassen sich auch Spulen mit Chip von Hand ändern.',
         backup: 'Filament-Backup: Ist eine Spule leer, mit einer anderen mit gleichem Material und gleicher Farbe weiterdrucken.',
+        purge: 'Spülmenge',
+        purgeHint: '1 ist, was Anycubics Slicer für jedes Farbpaar berechnet. Weniger spart Filament und Zeit, mehr hilft, wenn die alte Farbe noch zu sehen ist. Gilt ab dem nächsten Wechsel.',
+        purgeTable: 'mm Filament pro Wechsel',
         otherMaterial: 'Anderes …',
         materialName: 'Name des Materials:',
         presetStart: 'Jetzt mit diesen Werten trocknen',
@@ -187,10 +193,11 @@ const methods = {
                 throw new Error(info.state_message);
             }
             const box = `ace_instance_${this.selectedInstance}`;
-            const { status } = await this.request(`/printer/objects/query?print_stats&ace&${box}=dryer_status`);
+            const { status } = await this.request(`/printer/objects/query?print_stats&ace&color_purge&${box}=dryer_status`);
             this.printing = ['printing', 'paused'].includes(status.print_stats.state);
             this.aceEnabled = status.ace.ace_pro_enabled;
             this.backup = status.ace.endless_spool_enabled;
+            this.purge = status.color_purge || {};
             this.dryerSeconds = status[box]?.dryer_status?.remain_time || 0;
             this.hint = this.aceEnabled ? '' : this.t('k3m.isOff');
         } catch (error) {
@@ -220,6 +227,21 @@ const methods = {
 
     async switchBackup(on) {
         await this.executeCommand(on ? 'ACE_ENABLE_ENDLESS_SPOOL' : 'ACE_DISABLE_ENDLESS_SPOOL');
+    },
+
+    async setPurge() {
+        try {
+            await this.request('/printer/gcode/script', { script: `SET_COLOR_PURGE MULTIPLIER=${this.purgeWish}` });
+        } catch (error) {
+            this.showNotification(this.t('notifications.commandError', { error: error.message }), 'error');
+        }
+        await this.loadPrinter();
+        this.purgeWish = null;
+    },
+
+    colorOfTool(tool) {
+        const slots = this.instancesPanels.flatMap(panel => panel.slots);
+        return this.getColorHex(slots.find(slot => slot.tool === Number(tool))?.color);
     },
 
     async loadPresets() {
@@ -279,7 +301,7 @@ Vue.createApp = component => {
         // What was changed elsewhere, as on the printer's screen, shows at once and not only
         // with the next question. Klipper forgets who listens when it starts again
         subscribeToStatus() {
-            const objects = { ace: null };
+            const objects = { ace: null, color_purge: null };
             for (const index of [0, 1, 2, 3]) {     // what is not there is never reported
                 objects[`ace_instance_${index}`] = ['connection_state', 'dryer_status', 'feed_assist_slot', 'rfid_sync_enabled', 'slots', 'status'];
             }
@@ -322,7 +344,7 @@ Vue.createApp = component => {
             values.translations.en.k3m = EN;
             values.translations.de = DE;
             values.currentLanguage = navigator.language.startsWith('de') ? 'de' : 'en';
-            return { ...values, dryerPresets: PRESETS, aceEnabled: null, backup: false, dryerSeconds: 0, loadingSoon: null, printing: false, waiting: false, hint: '' };
+            return { ...values, dryerPresets: PRESETS, aceEnabled: null, backup: false, purge: {}, purgeWish: null, dryerSeconds: 0, loadingSoon: null, printing: false, waiting: false, hint: '' };
         },
         mounted() {
             mounted.call(this);
