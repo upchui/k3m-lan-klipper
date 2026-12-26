@@ -134,6 +134,11 @@ heater or sensor, or an error in the config, until a person acts.
 
 Unchanged, Klipper gives up after 90 seconds without a printer, and does not touch an MCU
 that is in shutdown. `docker/klipper/wait-for-printer.patch` changes both.
+
+On a real printer the nozzle MCU was silent after every stop, also after an emergency stop. G-code that
+waited for its answer then blocked every restart. `docker/klipper/restart-after-stop.patch`
+restarts without waiting, and always with a reset of the main MCU, after which the nozzle MCU
+answered again.
 And if the connection ends again while Klipper connects, it waits forever for an
 answer. `reconnect.py` notices that too, and restarts it once the connection has been
 back for 3 seconds.
@@ -168,7 +173,9 @@ Wi-Fi often stays far below that on average and still breaks prints, because a p
 `config/patches/`. These patches are the complete list of changes: the two serial
 devices, the G-code folder, the path and protocol of the ACE, the ACE switched off,
 and the first tool of a print, which `docker/klipper/print_first_tool.py` reads from the
-file when the start G-code does not name it. A test compares the result with upstream
+file when the start G-code does not name it. Purged filament is thrown off with the
+positions and speeds of Anycubic's own config, because upstream's left it at the nozzle on a
+real printer. A test compares the result with upstream
 line by line.
 
 `restart_method: command` is upstream's setting and the only one possible: there is

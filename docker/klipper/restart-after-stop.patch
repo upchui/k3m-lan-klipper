@@ -1,0 +1,28 @@
+Restart after a stop, also when an MCU does not answer any more.
+
+After an emergency stop and after every fault, the controller in the head of the
+Kobra 3 Max was silent. G-code that was waiting for its answer at that moment, for
+example the measurement of the bed, waited on, and every restart waited for the end
+of that G-code. So now a restart in the state "shutdown" does not wait.
+
+A plain restart is not enough then either: it resets nothing, and the silent
+controller stays silent. It came back right after a reset of the main controller, one
+of whose pins is called "power_pin" in the maker's config. So a restart in the state
+"shutdown" is always one of the firmware.
+
+Applies to Klipper3d/klipper, see versions.env for the commit.
+
+--- a/klippy/gcode.py
++++ b/klippy/gcode.py
+@@ -237,6 +237,11 @@
+     def run_script_from_command(self, script):
+         self._process_commands(script.split('\n'), need_ack=False)
+     def run_script(self, script):
++        if (self.printer.is_shutdown() and script.strip().upper()
++                in ('RESTART', 'FIRMWARE_RESTART')):
++            # The G-code that holds the mutex may wait for an MCU forever
++            self.printer.request_exit('firmware_restart')
++            return
+         with self.mutex:
+             self._process_commands(script.split('\n'), need_ack=False)
+     def get_mutex(self):
