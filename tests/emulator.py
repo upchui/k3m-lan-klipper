@@ -68,6 +68,12 @@ async def main():
             assert await reply.read() == b"# from the stick\\n"
 asyncio.run(main())
 """
+# What the printer's own Moonraker says about GoKlipper
+GOKLIPPER = """
+import json, urllib.request
+with urllib.request.urlopen("http://printer:7125/printer/info", timeout=20) as reply:
+    print(json.load(reply)["result"]["state"])
+"""
 CONTROL = """
 import socket, sys
 s = socket.socket(socket.AF_UNIX)
@@ -143,13 +149,14 @@ def step(text, start):
     print("ok  %4d s  %s" % (time.monotonic() - start, text), flush=True)
 
 
+def server():
+    """The addresses that Docker has given to Klipper."""
+    return run("docker", "inspect", PROJECT + "-klipper-1", "--format",
+               "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}").split()
+
+
 def ready():
-    """Presses "Firmware restart" until Klipper is ready, as a person would."""
-    state = klipper("info")["state"]
-    if state in ("shutdown", "error"):
-        klipper("gcode/firmware_restart")
-        time.sleep(3)
-    return state == "ready"
+    return klipper("info")["state"] == "ready"
 
 
 def main():
@@ -167,7 +174,7 @@ def main():
     assert "the ACE gets requests" in run("docker", "logs", PROJECT + "-printer-1")
     step("it talks to the filament box", start)
 
-    wait("the server's address in the app", lambda: settings()["allowed_client"], 240)
+    wait("the server's address in the app", lambda: settings()["allowed_client"] in server(), 240)
     step("the tunnel app knows the server's address", start)
     wait("Rinkhals' web page", lambda: python("viewer", SWITCH % True) == "", 180)
     wait("Klipper", ready, 60)
@@ -181,7 +188,7 @@ def main():
     assert all(abs(a - b) < 0.5 for a, b in zip(axis, (100, 120, 120, 20))), axis
     step("homed, and the motors have moved to where Klipper wants them", start)
 
-    gcode("M140 S50\nM104 S210\nSET_PIN PIN=ACE_Pro VALUE=1")
+    gcode("M140 S50\nM104 S210")
     wait("the filament box", lambda: query("ace_instance_0")["status"] == "ready", 30)
     wait("the nozzle to get hot", lambda: hardware()["nozzle"]["temp"] > 200, 120)
     gcode("T2", 240)
@@ -198,7 +205,8 @@ def main():
 
     control("cable", on=False)
     pulled = hardware()["now"]
-    time.sleep(8)
+    time.sleep(12)
+    assert klipper("info")["state"] == "startup", klipper("info")
     after = hardware()
     seconds = {name: after[name]["last_on"] - pulled for name in ("bed", "nozzle")}
     assert all(s < 5 for s in seconds.values()) and not (
@@ -208,7 +216,13 @@ def main():
 
     control("cable", on=True)
     wait("Klipper after the cable is back", ready, 60)
-    step("Klipper works again after \"Firmware restart\"", start)
+    assert not hardware()["bed"]["on"] and not hardware()["nozzle"]["on"]
+    step("Klipper has connected again by itself, with the heaters off", start)
+
+    wait("the tunnel's end", lambda: python("viewer", SWITCH % False) == "", 120)
+    wait("GoKlipper without a power cycle",
+         lambda: python("viewer", GOKLIPPER).strip() == "ready", 180)
+    step("the tunnel is switched off: the printer's own software is back", start)
 
     control("power_cycle")
     wait("the printer after the power cycle", lambda: printer()["booted"], 180)
@@ -230,7 +244,9 @@ def main():
     assert box()["slots"] == spools and after["printed"] == before["printed"], (box(), after)
     assert all(abs(after["axis"][i]["pos"] - before["axis"][i]["pos"]) < 0.01 for i in range(4))
     wait("the file in the printer", lambda: python("viewer", FILE, "read") == "", 240)
-    assert settings() == kept, settings()
+    # Docker has given out new addresses, and the emulator enters the server's
+    wait("the server's new address", lambda: settings()["allowed_client"] in server(), 60)
+    assert dict(settings(), allowed_client="") == dict(kept, allowed_client=""), settings()
     step("\"down\" and \"up\": files, settings, spools and the print on the bed are still there",
          start)
     wait("the file from the USB stick", lambda: python("viewer", STICK, "read") == "", 60)
