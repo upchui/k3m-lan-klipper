@@ -1,11 +1,24 @@
+<div align="center">
+
+<img src="docs/images/banner.png" alt="k3m-lan-klipper: Klipper on your own server for the Anycubic Kobra 3 Max. The original touchscreen keeps working.">
+
+<br><br>
+
+<a href="https://github.com/upchui/k3m-lan-klipper/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/upchui/k3m-lan-klipper/ci.yml?branch=main&style=flat-square&label=tests" alt="Tests"></a>
+<a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-3f8cff?style=flat-square" alt="License: GPL-3.0"></a>
+<a href="#requirements"><img src="https://img.shields.io/badge/printer-Kobra%203%20Max-19a37f?style=flat-square" alt="Printer: Kobra 3 Max"></a>
+<a href="https://github.com/rinkhals-community/Rinkhals"><img src="https://img.shields.io/badge/firmware-Rinkhals-e0762f?style=flat-square" alt="Needs Rinkhals"></a>
+<a href="#setup"><img src="https://img.shields.io/badge/docker-compose-2496ed?style=flat-square&logo=docker&logoColor=white" alt="Docker Compose"></a>
+
+**[Setup](#setup)** · **[Try it without a printer](#try-it-without-a-printer)** · **[What is tested](#what-is-tested)** · **[Requirements](#requirements)** · **[Everyday use](#everyday-use)** · **[Documentation](#more)**
+
+</div>
+
 # k3m-lan-klipper
 
-**Klipper for the Anycubic Kobra 3 Max, on your own server. The printer's original
-touchscreen keeps working.**
-
-A small [Rinkhals](https://github.com/rinkhals-community/Rinkhals) app on the printer passes
-the serial lines of its two MCUs, and of the ACE Pro, over wired LAN. Klipper, Moonraker and
-Mainsail run in Docker on the server.
+Run Klipper for the **Anycubic Kobra 3 Max** in Docker on your own server. A small
+[Rinkhals](https://github.com/rinkhals-community/Rinkhals) app on the printer passes the serial
+lines of its two MCUs, and of the ACE Pro, over wired LAN.
 
 ![Mainsail during a print, with the entries "ACE Pro" and "Setup" in the menu](docs/images/mainsail.png)
 *The pictures were taken with a simulated and with the emulated printer.*
@@ -27,11 +40,8 @@ Mainsail run in Docker on the server.
 |---|---|
 | <img src="docs/images/ace-pro.png" width="620" alt="Page &quot;ACE Pro&quot; with four spools"> | <img src="docs/images/touchscreen.png" width="236" alt="Home page of Anycubic's touchscreen"> |
 
-**Contents:** [Try it](#try-it-without-a-printer) · [What is tested](#what-is-tested) ·
-[What changes](#what-changes-when-you-use-it) · [Requirements](#requirements) · [Setup](#setup) ·
-[Everyday use](#everyday-use) · [Uninstall](#uninstall) · [More](#more)
-
-> **Read this first.** It moves motors and switches heaters. The first start has to follow
+> [!IMPORTANT]
+> It moves motors and switches heaters. The first start has to follow
 > [docs/first-start.md](docs/first-start.md), with someone next to the printer and a hand on the
 > power switch.
 
@@ -114,6 +124,7 @@ answer is in [docs/open-questions.md](docs/open-questions.md).
 - A server that is always on, with Docker and Compose 2.20 or newer. Tested on
   x86-64 only.
 
+> [!WARNING]
 > **The tunnel has no login.** Whoever reaches ports 7003 and 7005 of the printer
 > controls its motors and heaters. Only use it in a network where you trust
 > every device, never forward these ports, and set `allowed_client`.
@@ -265,5 +276,5 @@ Built on the work of others. The exact versions are in [versions.env](versions.e
 | [moosbewohner/Kobra-S1-Lan-Tunnel](https://github.com/moosbewohner/Kobra-S1-Lan-Tunnel) | the host side of the tunnel, as a model, no code taken | none stated |
 | [mkuf/prind](https://github.com/mkuf/prind) | Klipper in Docker, as a model | GPL-3.0 |
 
-This repo is licensed under the [GPL-3.0](LICENSE). It is not affiliated with
-Anycubic.
+This repo is licensed under the [GPL-3.0](LICENSE). It is a private project and not
+affiliated with Anycubic, Klipper, Mainsail or Rinkhals.
