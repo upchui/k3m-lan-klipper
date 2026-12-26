@@ -330,6 +330,8 @@ run() {
     listen 7020 "UNIX-LISTEN:$GKLIB_SOCKET,unlink-early,accept-timeout=10" 0
     show_server_files
     listen 7021 "EXEC:$APP_ROOT/files.py $SERVER_FILES,nofork" 10
+    # Not one of the listeners: the tunnel works without it
+    nice -n 10 "$APP_ROOT/icon.py" &
     log "$APP_NAME: tunnel is open on $BIND_ADDRESS"
     # All or nothing: with a listener missing, "status" would be a lie
     # shellcheck disable=SC2086
@@ -356,7 +358,7 @@ start() {
     check_settings
     # While an earlier "stop" is still at work, only "run" can tell
     [ -z "$BIND_ADDRESS" ] || live_group "$RESTORE_FILE" > /dev/null || check_ports
-    chmod +x "$APP_ROOT/ace-relay.sh" "$APP_ROOT/files.py"
+    chmod +x "$APP_ROOT/ace-relay.sh" "$APP_ROOT/files.py" "$APP_ROOT/icon.py"
     mkdir -p "$STATE_DIR"
     # Rinkhals gives an app 5 seconds to start and gklib may need longer to stop
     setsid "$APP_ROOT/app.sh" run "$BIND_ADDRESS" < /dev/null > "$LOG_FILE" 2>&1 &

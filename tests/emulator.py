@@ -205,6 +205,12 @@ def pause_button():
     return stop_button() and int(python("viewer", DOT, "40", "447").split()[2]) > 200
 
 
+def bridge():
+    """The tunnel app's symbol in the bar on top."""
+    return {(70, 215, 110): "green", (255, 150, 30): "orange", (0, 0, 0): None}[
+        tuple(map(int, python("viewer", DOT, "196", "13").split()))]
+
+
 def ready():
     return klipper("info")["state"] == "ready"
 
@@ -230,6 +236,7 @@ def main():
     wait("Klipper", ready, 60)
     version = re.search(r"Loaded MCU 'mcu' \d+ commands \((\S+)", run(
         "docker", "exec", PROJECT + "-klipper-1", "cat", "/opt/printer_data/logs/klippy.log"))[1]
+    wait("the symbol of the bridge", lambda: bridge() == "green", 5)
     step("Klipper on the server has taken over, MCU firmware %s" % version, start)
 
     gcode("G28")
@@ -267,6 +274,7 @@ def main():
     pulled = hardware()["now"]
     time.sleep(12)
     assert klipper("info")["state"] == "startup", klipper("info")
+    assert bridge() == "orange"
     after = hardware()
     seconds = {name: after[name]["last_on"] - pulled for name in ("bed", "nozzle")}
     assert all(s < 5 for s in seconds.values()) and not (
@@ -280,6 +288,7 @@ def main():
     step("Klipper has connected again by itself, with the heaters off", start)
 
     wait("the tunnel's end", lambda: python("viewer", SWITCH % False) == "", 120)
+    assert bridge() is None
     wait("GoKlipper without a power cycle",
          lambda: python("viewer", GOKLIPPER).strip() == "ready", 180)
     step("the tunnel is switched off: the printer's own software is back", start)

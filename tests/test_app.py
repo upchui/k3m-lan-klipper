@@ -1,8 +1,11 @@
 """The printer app under BusyBox ash, with Rinkhals' own tools.sh."""
+import importlib.util
 import json
 import re
+import sys
 import time
 import unittest
+import unittest.mock
 
 import harness
 
@@ -390,3 +393,88 @@ echo 'sleep 4; touch /tmp/moonraker' > /tmp/moonraker.sh""" % (app, app))
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Icon(unittest.TestCase):
+    """The symbol in the status bar, on a screen that is only a piece of memory."""
+    TEXT, SYMBOL = b"\xf0\xf1\xf2\xff", b"\xff\xfe\xfd\xff"
+
+    def setUp(self):
+        path = harness.ROOT / "printer-app/90-lan-tunnel-k3m/icon.py"
+        spec = importlib.util.spec_from_file_location("icon", path)
+        self.module = importlib.util.module_from_spec(spec)
+        with unittest.mock.patch.object(sys, "dont_write_bytecode", True):
+            spec.loader.exec_module(self.module)
+        self.screen = bytearray(b"\0\0\0\xff" * (480 * 272))
+        self.icon = self.module.Icon(self.screen)
+        self.paint(100, 171, self.TEXT)     # 250/250 degrees
+        self.paint(210, 262, self.SYMBOL)
+
+    def paint(self, first, last, dot):
+        for x in range(first, last + 1):
+            for y in range(6, 18):
+                i = self.module.place(x, y)
+                self.screen[i:i + 4] = dot
+
+    def columns(self, colour):
+        """First and last column with dots that have exactly this colour."""
+        red, green, blue = colour
+        dot = bytes((blue, green, red, 255))
+        found = [x for x in range(272) if any(
+            self.screen[i:i + 4] == dot for i in range(self.module.place(x, 0),
+                                                       self.module.place(x, 24), 4))]
+        return (found[0], found[-1]) if found else None
+
+    def show(self, colour):
+        """Shows it, and checks that everything else is as before."""
+        self.icon.erase()
+        before = bytes(self.screen)
+        self.icon.show(colour)
+        after = bytes(self.screen)
+        self.icon.erase()
+        self.assertEqual(before, bytes(self.screen), "it left something behind")
+        self.icon.show(colour)
+        self.assertEqual(after, bytes(self.screen))
+        return self.columns(colour)
+
+    def test_next_to_the_symbols(self):
+        green, orange = self.module.GREEN, self.module.ORANGE
+        self.assertEqual((190, 203), self.show(green))
+        self.icon.show(orange)
+        self.assertEqual((None, (190, 203)), (self.columns(green), self.columns(orange)))
+        # A USB stick is plugged in and pulled out
+        self.paint(188, 203, self.SYMBOL)
+        self.icon.show(green)
+        self.assertEqual((173, 186), self.columns(green))
+        self.assertIsNone(self.columns(orange))
+        self.assertEqual(self.SYMBOL, self.screen[self.module.place(190, 13):][:4])
+        self.paint(188, 203, b"\0\0\0\xff")
+        self.icon.show(green)
+        self.assertEqual((190, 203), self.show(green))
+
+    def test_comes_back_when_the_screen_was_painted_anew(self):
+        green = self.module.GREEN
+        self.icon.show(green)
+        shown = bytes(self.screen)
+        for first, last in (172, 209), (195, 199):
+            self.paint(first, last, b"\0\0\0\xff")
+            self.assertFalse(self.icon.whole())
+            self.icon.show(green)
+            self.assertEqual(shown, bytes(self.screen))
+            self.assertTrue(self.icon.whole())
+
+    def test_is_darkened_with_the_bar(self):
+        """Behind a message."""
+        self.paint(210, 262, b"\x33\x33\x33\xff")
+        self.icon.show(self.module.GREEN)
+        self.assertIsNone(self.columns(self.module.GREEN))
+        self.assertEqual((190, 203), self.columns([c // 5 for c in self.module.GREEN]))
+
+    def test_paints_nothing_without_room(self):
+        green = self.module.GREEN
+        self.icon.show(green)
+        for first, last in (186, 209), (160, 175), (0, 271):    # symbols, text, a picture
+            self.paint(first, last, self.SYMBOL)
+            self.assertIsNone(self.show(green))
+        self.paint(0, 271, b"\0\0\0\xff")                      # no bar at all
+        self.assertIsNone(self.show(green))

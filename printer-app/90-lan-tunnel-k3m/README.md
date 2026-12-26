@@ -88,6 +88,9 @@ are in the Rinkhals log.
 It is Anycubic's own program. The server answers it in GoKlipper's place, see
 [docs/architecture.md](../../docs/architecture.md#the-printers-screen).
 
+The app adds one thing, a **small bridge** in the bar on top: green while the server is
+connected, orange while it is not. Without the tunnel it is not there.
+
 - A print shows its name, picture, progress and time, wherever it was started. Pause,
   resume, stop, temperatures, speed and fan work. While a print prepares (heating, wiping,
   measuring the bed, loading), "Stop" works after the current one of these steps, and
@@ -96,7 +99,8 @@ It is Anycubic's own program. The server answers it in GoKlipper's place, see
 - "Print" shows the printer's own files, the USB stick and a folder "Mainsail" with the
   100 newest files of the server. A file from the printer is copied to the server
   first, into the folder `from-printer`.
-- Moving the axes, homing, and the spools and the dryer of the ACE work.
+- Moving the axes, homing, and the spools, the dryer and the "Filament Backup" of the ACE
+  work. What is changed here shows in Mainsail and the other way round.
 - "Auto-leveling" measures the bed. The result is not kept, because the K3M config
   measures it again for each print.
 - The PID calibration and the vibration compensation are refused. The screen can only
@@ -118,8 +122,8 @@ It is Anycubic's own program. The server answers it in GoKlipper's place, see
 - one of the TCP ports is taken
 
 It changes no file of Anycubic or Rinkhals. It writes to `/tmp`, and while the tunnel is
-on there is a link `Mainsail` in the folder of the print files. `reset-mcu.py` and
-`files.py` run in Rinkhals' own Python.
+on there is a link `Mainsail` in the folder of the print files. `reset-mcu.py`,
+`files.py` and `icon.py` run in Rinkhals' own Python.
 
 ## Remove
 

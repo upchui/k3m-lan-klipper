@@ -80,6 +80,10 @@ beside Moonraker: prints do not depend on it, and Klipper cannot tell who has pr
   The page of the print opens at the state "leveling", so the server reports this first. It
   also locks the buttons of the page, until "heating". So this comes before "printing".
 
+- **Bridge symbol:** the app paints it, `icon.py`, straight into the memory of the screen
+  `/dev/fb0`, because `K3SysUi` has no place for something new. It only paints where the bar
+  is black, beside the other symbols, and repairs it when `K3SysUi` has painted over it.
+
 The protocol is not documented. It was read from what the programs of firmware 2.5.3.4
 say to each other in the [emulated printer](../emulator/README.md). Another version may
 need changes here.
