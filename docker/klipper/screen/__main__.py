@@ -24,6 +24,21 @@ SCREEN_PORT, FILES_PORT = 7020, 7021
 OBJECTS = ("webhooks", "print_stats", "virtual_sdcard", "gcode_move", "toolhead", "extruder",
            "heater_bed", "fan", "exclude_object")
 EVERY = .25         # seconds between two reports, as GoKlipper does it
+# The three steps of "Auto-leveling", with the macros and temperatures of G9111 in the
+# K3M config. The mesh is not saved: G9111 makes a new one for each print
+LEVELING = {
+    "LEVIQ_AUTO_ZOFFSET_ON_OFF": (),
+    "LEVIQ_PREHEATING": ("M140 S60", "M104 S140", "M106 S255", "TEMPERATURE_WAIT SENSOR=extruder MAXIMUM=142",
+                         "M106 S0", "G28", "M104 S170", "MOVE_HEAT_POS", "M109 S170", "M190 S60"),
+    "LEVIQ_WIPING": ("NOZZLE_WIPE_SEQUENCE", "MOVE_HEAT_POS", "M104 S140", "M106 S255",
+                     "TEMPERATURE_WAIT SENSOR=extruder MAXIMUM=142", "M106 S0", "G90", "G28 Z"),
+    "LEVIQ_PROBE": ("BED_MESH_CALIBRATE PROFILE=screen", "M104 S0", "M140 S0", "MOVE_HEAT_POS")}
+# The screen only shows errors with words of GoKlipper, and waits forever after others.
+# So one of these comes first if the command or Klipper's message contains the left side
+ERRORS = (("LEVIQ_", "automatic leveling failed"), ("HEATER=extruder", "pid_calibrate extruder interrupted"),
+          ("HEATER=heater_bed", "pid_calibrate heater_bed interrupted"),
+          ("AXIS=x", "cali_x:Invalid lis2dw12 id"), ("AXIS=y", "cali_y:Invalid lis2dw12 id"),
+          ("Extrude below minimum temp", "Extruder must heat up first"))
 # These would need more of GoKlipper than the command
 REFUSED = "PID_CALIBRATE", "SHAPER_CALIBRATE", "TEST_RESONANCES"
 AWAY = {"webhooks": {"state": "startup", "state_message": "Klipper is not running"}}
@@ -142,6 +157,7 @@ class Screen:
         self.wanted, self.sent = {}, {}
         self.speed_mode, self.config = 1, {}
         self.active = self.known = False    # there is a print, the screen knows its file
+        self.over = None        # how the last print ended, if that was before a new connection
 
     # What GoKlipper would do for each request of gkapi
 
@@ -162,6 +178,8 @@ class Screen:
         # gkapi does not pass this answer on if it had asked before. So everything
         # is sent once more as a change, or the screen keeps what GoKlipper had said
         self.wanted, self.sent = params["objects"], {}
+        state = (self.klipper.status.get("print_stats") or {}).get("state")
+        self.over = state if state in status.FINISHED else None
         return await self.query(params)
 
     async def nothing(self, params):
@@ -172,6 +190,10 @@ class Screen:
         name = script.split(maxsplit=1)[0].upper() if script.strip() else ""
         if name in self.commands:
             await self.commands[name](self, script)
+            return {}
+        if name in LEVELING:
+            if LEVELING[name]:
+                await self.klipper.run(*LEVELING[name])
             return {}
         # Klipper does not call an unknown command an error, and the screen would wait
         for command in (line.split()[0].upper() for line in script.splitlines() if line.strip()):
@@ -277,14 +299,21 @@ class Screen:
             answer["result"] = await self.requests[method](request.get("params") or {})
         except (KlipperError, store.PrinterError, OSError, ValueError, TimeoutError, LookupError) as error:
             text = str(error) or type(error).__name__
-            log("%s %s: %s" % (method, json.dumps(request.get("params"))[:200], text))
+            command = json.dumps(request.get("params"))[:200]
+            log("%s %s: %s" % (method, command, text))
+            text = next((known + ": " for part, known in ERRORS if part in command + text), "") + text
             answer["error"] = {"error": "WebRequestError", "message": text}
         if self.link:
             self.link.send(answer)
 
     def now(self):
-        return status.translate(self.klipper.status, self.print.file, self.print.path,
-                                self.speed_mode, self.klipper.instances, self.klipper.nozzle)
+        now = status.translate(self.klipper.status, self.print.file, self.print.path,
+                               self.speed_mode, self.klipper.instances, self.klipper.nozzle)
+        if now["print_stats"]["state"] != self.over:
+            self.over = None
+        else:       # or the screen would open the window of its end again
+            now["print_stats"]["state"] = "standby"
+        return now
 
     async def report(self):
         while True:

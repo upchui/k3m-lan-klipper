@@ -38,7 +38,8 @@ Both pages have no login and are only reachable from this computer.
 - **Hand the printer over**: "Klipper takes over" starts the tunnel app on Rinkhals'
   web page, as its owner would. The Rinkhals menu on the printer's screen can do it too.
   The addresses are already set, also when Docker has given out others. Klipper on the
-  server connects by itself. Home, heat, upload a G-code file and print.
+  server connects by itself. Home, heat, upload a G-code file and print. The printer's own
+  screen keeps working: it shows and controls the print on the server.
 - **Pull the network cable** while it heats or prints, and watch how long the heaters
   stay on. Plug it in again, and Klipper connects by itself.
 - **Unplug the filament box**, or switch the printer **off and on**.
@@ -47,6 +48,9 @@ Both pages have no login and are only reachable from this computer.
   [ace/README.md](../ace/README.md). Other than on a real printer, the ACE is switched on from the
   start. Without Klipper, load a spool by hand with the button next to it. Nothing is
   printed without filament.
+- **Update the tunnel app** after a change to this repo: `./printer-app/build-swu.sh`, drag
+  `dist/lan-tunnel-k3m.swu` onto the page, then switch the tunnel off and on. A printer that
+  is already installed keeps its version otherwise.
 - **Print from a USB stick**: drag a G-code file onto the page. It is copied to an emulated
   stick, and the stick is plugged in. On the printer's screen: "Print", then the USB symbol.
   Leave "Leveling" on for the first print of a new printer. An update package (`.swu`) goes

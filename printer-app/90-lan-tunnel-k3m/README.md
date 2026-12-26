@@ -94,8 +94,12 @@ It is Anycubic's own program. The server answers it in GoKlipper's place, see
   100 newest files of the server. A file from the printer is copied to the server
   first, into the folder `from-printer`.
 - Moving the axes, homing, and the spools and the dryer of the ACE work.
-- What only GoKlipper can do is refused with a message: updates of the firmware,
-  calibrations, power loss recovery, time-lapse.
+- "Auto-leveling" measures the bed. The result is not kept, because the K3M config
+  measures it again for each print.
+- The PID calibration and the vibration compensation are refused. The screen can only
+  show its own messages, so it says "failed" or "inspect the accelerometer", although
+  nothing is broken. Do them in Mainsail, where the result can be saved.
+- Firmware updates, power loss recovery and time-lapse need GoKlipper.
 
 ## It refuses to start when
 

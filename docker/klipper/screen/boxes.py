@@ -52,15 +52,18 @@ class Boxes:
             material, degrees or TEMPERATURES.get(kind, 210)))
         return {}
 
+    async def refills(self):
+        """Asked anew: the screen wants to know right after it has changed this."""
+        answer = await self.klipper.call("objects/query", {"objects": {"ace": ["endless_spool_enabled"]}})
+        return int(bool((answer["status"].get("ace") or {}).get("endless_spool_enabled")))
+
     async def settings(self, params):
-        ace = self.klipper.status.get("ace") or {}
-        return {"auto_refill": int(bool(ace.get("endless_spool_enabled"))), "runout_detect": 1,
+        return {"auto_refill": await self.refills(), "runout_detect": 1,
                 "flush_multiplier": 1.0, "flush_multiplier_editable": 0,
                 "flush_volume_max": 800, "flush_volume_min": 107}
 
     async def set_settings(self, params):
-        ace = self.klipper.status.get("ace") or {}
-        if "auto_refill" in params and bool(params["auto_refill"]) != bool(ace.get("endless_spool_enabled")):
+        if "auto_refill" in params and int(bool(params["auto_refill"])) != await self.refills():
             await self.klipper.run(
                 "ACE_%s_ENDLESS_SPOOL" % ("ENABLE" if params["auto_refill"] else "DISABLE"))
         return {}

@@ -1,8 +1,8 @@
 {
     "$version": "1",
     "name": "LAN Tunnel K3M",
-    "description": "Kobra 3 Max only. Stops GoKlipper and hands the printer's MCUs to Klipper on another computer, over wired LAN. Experimental.",
-    "version": "0.2.0",
+    "description": "Kobra 3 Max only. Stops GoKlipper and hands the printer's MCUs and its screen to Klipper on another computer, over wired LAN. Experimental.",
+    "version": "0.3.0",
     "properties": {
         "bind_address": {
             "display": "Printer's wired IPv4 address (empty: automatic)",

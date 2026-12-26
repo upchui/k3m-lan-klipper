@@ -74,6 +74,46 @@ import json, urllib.request
 with urllib.request.urlopen("http://printer:7125/printer/info", timeout=20) as reply:
     print(json.load(reply)["result"]["state"])
 """
+# A dot of the touchscreen, which is 480 x 272 and stands upright. Over VNC, as the web page
+DOT = """
+import socket, struct, sys
+s = socket.socket(socket.AF_UNIX)
+s.connect("/run/k3m/screen.sock")
+s = s.makefile("rwb", 0)
+def read(size):
+    data = b""
+    while len(data) < size:
+        data += s.read(size - len(data))
+    return data
+def send(data, size):
+    s.write(data)
+    return read(size)
+send(read(12), 0)
+send(b"\\1", read(1)[0] + 4)
+width, height, _, name = struct.unpack(">HH16sI", send(b"\\1", 24))
+read(name)
+s.write(struct.pack(">BBHi", 2, 0, 1, 0))
+s.write(struct.pack(">BBHHHH", 3, 0, 0, 0, width, height))
+u, v = map(int, sys.argv[1:])
+left = width * height
+while left:
+    for _ in range(struct.unpack(">2xH", read(4))[0]):
+        x, y, w, h, _ = struct.unpack(">HHHHi", read(12))
+        part = read(w * h * 4)
+        left -= w * h
+        if x <= v < x + w and y <= height - 1 - u < y + h:
+            print(*part[((height - 1 - u - y) * w + v - x) * 4:][2::-1])
+"""
+# Long enough to look at the screen. First the preparation, then two layers
+PRINT = """; estimated printing time (normal mode) = 1m 0s
+G1 X100 Y100 Z20 F9000
+G4 P20000
+;LAYER_CHANGE
+G1 X120
+G4 P9000
+;LAYER_CHANGE
+G1 X100
+"""
 CONTROL = """
 import socket, sys
 s = socket.socket(socket.AF_UNIX)
@@ -155,6 +195,11 @@ def server():
                "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}").split()
 
 
+def stop_button():
+    red, green, blue = map(int, python("viewer", DOT, "160", "447").split())
+    return red > 200 and green < 100 and blue < 100
+
+
 def ready():
     return klipper("info")["state"] == "ready"
 
@@ -187,6 +232,15 @@ def main():
     axis = [a["pos"] for a in hardware()["axis"]]
     assert all(abs(a - b) < 0.5 for a, b in zip(axis, (100, 120, 120, 20))), axis
     step("homed, and the motors have moved to where Klipper wants them", start)
+
+    run("docker", "exec", "-i", PROJECT + "-klipper-1", "sh", "-c",
+        "cat > /opt/printer_data/gcodes/screen.gcode", input=PRINT)
+    # The red button that stops a print. Without a print, this is the bar with the pages
+    assert not stop_button(), "the screen shows a print"
+    gcode("SDCARD_PRINT_FILE FILENAME=screen.gcode")
+    wait("the page of the print on the printer's own screen", stop_button, 25)
+    wait("the end of the print", lambda: query("print_stats")["state"] == "complete", 60)
+    step("the printer's own screen shows a print that was started on the server", start)
 
     gcode("M140 S50\nM104 S210")
     wait("the filament box", lambda: query("ace_instance_0")["status"] == "ready", 30)

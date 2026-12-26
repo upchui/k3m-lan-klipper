@@ -50,8 +50,8 @@ answer is in [docs/open-questions.md](docs/open-questions.md).
 ## What changes when you use it
 
 - You control the printer in Mainsail on the server, and on the printer's touchscreen as
-  before: it shows every print, and starts, pauses and stops them. Calibrations and
-  firmware updates on the screen need GoKlipper. See the
+  before: it shows every print, and starts, pauses and stops them. Some calibrations and
+  the firmware update need GoKlipper. See the
   [app's README](printer-app/90-lan-tunnel-k3m/README.md#the-screen-while-the-tunnel-is-on).
 - The printer's own Mainsail is switched off.
 - Anycubic's app, cloud and "Remote Print" are not supported. Slicers upload to
