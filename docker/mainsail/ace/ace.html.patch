@@ -27,7 +27,7 @@
                      </div>
                  </div>
              </header>
-+            <div v-if="hint" class="k3m-hint">{{ hint }}</div>
++            <div v-if="hint" class="k3m-hint" :class="{ 'k3m-waiting': waiting }">{{ hint }}</div>
  
              <!-- Device Status Card -->
              <div class="card-row">

@@ -7,6 +7,7 @@ const EN = {
     switchOff: 'Switch the ACE off',
     isOff: 'The ACE is switched off: Klipper ignores tool changes and prints from the spool holder.',
     notReady: 'Klipper is not ready.',
+    waiting: 'Waiting for the printer. Klipper connects by itself as soon as it is there.',
     humidity: 'Humidity',
     loaded: 'Loaded',
     loadedBadge: 'LOADED',
@@ -128,6 +129,7 @@ const DE = {
         switchOff: 'ACE ausschalten',
         isOff: 'Der ACE ist ausgeschaltet: Klipper lässt Filamentwechsel aus und druckt von der Spule am Halter.',
         notReady: 'Klipper ist nicht bereit.',
+        waiting: 'Warte auf den Drucker. Klipper verbindet sich von selbst, sobald er da ist.',
         humidity: 'Luftfeuchte',
         loaded: 'Geladen',
         loadedBadge: 'GELADEN',
@@ -173,6 +175,12 @@ const methods = {
     async loadPrinter() {
         try {
             const info = await this.request('/printer/info');
+            this.waiting = info.state === 'startup';
+            if (this.waiting) {
+                this.aceEnabled = null;
+                this.hint = this.t('k3m.waiting');
+                return;
+            }
             if (info.state !== 'ready') {
                 throw new Error(info.state_message);
             }
@@ -181,6 +189,7 @@ const methods = {
             this.aceEnabled = status.ace.ace_pro_enabled;
             this.hint = this.aceEnabled ? '' : this.t('k3m.isOff');
         } catch (error) {
+            this.waiting = false;
             this.aceEnabled = null;
             this.hint = `${this.t('k3m.notReady')}\n${error.message}`;
         }
@@ -250,7 +259,11 @@ Vue.createApp = component => {
     const { executeCommand, loadStatus, setSlotMaterial } = component.methods;
     Object.assign(component.methods, methods, {
         async loadStatus() {
-            await Promise.all([loadStatus.call(this), this.loadPrinter()]);
+            await this.loadPrinter();
+            // Without Klipper there is no answer, only an error message every few seconds
+            if (this.aceEnabled !== null) {
+                await loadStatus.call(this);
+            }
         },
         // Loading a spool takes minutes, and Klipper only answers when it is done
         executeCommand(command, params) {
@@ -277,7 +290,7 @@ Vue.createApp = component => {
             values.translations.en.k3m = EN;
             values.translations.de = DE;
             values.currentLanguage = navigator.language.startsWith('de') ? 'de' : 'en';
-            return { ...values, dryerPresets: PRESETS, aceEnabled: null, printing: false, hint: '' };
+            return { ...values, dryerPresets: PRESETS, aceEnabled: null, printing: false, waiting: false, hint: '' };
         },
         mounted() {
             mounted.call(this);

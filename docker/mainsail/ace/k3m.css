@@ -30,6 +30,11 @@
     white-space: pre-line;
 }
 
+.k3m-waiting {
+    background: #12263a;
+    border-color: #1f6fa6;
+}
+
 .k3m-presets {
     display: flex;
     flex-wrap: wrap;
