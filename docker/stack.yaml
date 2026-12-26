@@ -49,6 +49,7 @@ services:
     restart: always
     environment:
       TRUSTED_CLIENTS: ${TRUSTED_CLIENTS:-10.0.0.0/8 172.16.0.0/12 192.168.0.0/16}
+      WEB_NAMES: ${WEB_NAMES:-}
     volumes:
       - config:/opt/printer_data/config
       - gcodes:/opt/printer_data/gcodes

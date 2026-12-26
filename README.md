@@ -182,6 +182,9 @@ These are the macros of the K3M config, see ACEPRO's README for their options.
   when the color changes, and switch the filament backup on or off: with it, a print goes on with another spool of the same material
   and color when one runs out. The ACE is off by default. How to switch it on, and the alternative with a cable:
   [ace/README.md](ace/README.md).
+- **"Unauthorized" under a name of your own**: Mainsail answers under the address of the
+  server and under the usual names of a home network, like `printer.lan` or `printer`. Put any
+  other name into `WEB_NAMES` in `.env`, then `docker compose up -d`.
 - **Update**: `git pull`, then `docker compose up -d`, while nothing is printing. What is
   new in the default config has to be copied into yours by hand. This shows the differences:
   `docker compose exec klipper diff /opt/printer_data/config/printer.cfg /opt/default-config/printer.cfg`

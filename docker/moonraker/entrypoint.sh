@@ -8,7 +8,8 @@ if [ "$(id -u)" = 0 ]; then
 fi
 config=/opt/printer_data/config
 
-awk -v clients="$TRUSTED_CLIENTS" '
+awk -v clients="$TRUSTED_CLIENTS" -v names="${WEB_NAMES:-}" '
+    /@WEB_NAMES@/ { n = split(names, c, /[ ,]+/); for (i = 1; i <= n; i++) if (c[i] != "") print "    *://" c[i] "\n    *://" c[i] ":*"; next }
     /@TRUSTED_CLIENTS@/ { n = split(clients, c, /[ ,]+/); for (i = 1; i <= n; i++) if (c[i] != "") print "    " c[i]; next }
     { print }' /opt/default-config/moonraker.conf > "$config/moonraker.conf"
 [ -e "$config/moonraker-custom.conf" ] ||

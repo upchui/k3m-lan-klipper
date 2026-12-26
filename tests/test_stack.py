@@ -119,7 +119,20 @@ print(json.dumps([problems(dict(info, model="K3M", wired=["192.0.2.10"], free_kb
             self.assertEqual((material, expected, 230), (lane["material"], lane["color"], lane["nozzle_temp"]))
         self.assertNotIn("lane sync unavailable", self.stack.klippy_log())
 
-    def test_7_untrusted_clients_are_refused(self):
+    def test_7_names_of_the_home_network_work_and_others_do_not(self):
+        """Another website could point its name to the server, and then control the printer."""
+        for name in "3d.lan", "3d", "server.fritz.box", "3d.lan:8080", "3d:8080":
+            origin = {"Host": name, "Origin": "http://" + name}
+            for headers in {"Host": name}, origin:
+                self.assertEqual("ready", self.http("/server/info", **headers)["klippy_state"], name)
+        for name in "example.com", "3d.lan.example.com", "lan.example.com:80":
+            for headers in {"Host": name}, {"Host": name, "Origin": "http://" + name}:
+                with self.assertRaises(urllib.error.HTTPError) as refused:
+                    self.http("/server/info", **headers)
+                refused.exception.close()
+                self.assertEqual(401, refused.exception.code, name)
+
+    def test_8_untrusted_clients_are_refused(self):
         self.stack.configure(TRUSTED_CLIENTS="203.0.113.0/24")
         self.stack.compose("up", "-d", "--no-build", "moonraker")
         # A client cannot talk its way in by claiming a trusted address
