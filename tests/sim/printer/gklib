@@ -1,11 +1,11 @@
 #!/bin/sh
 # Fake GoKlipper: holds both MCU ports, has a socket and takes its time to stop
-python3 -c 'import socket, sys, time
+[ -n "$GKLIB_WITHOUT_SOCKET" ] || python3 -c 'import socket, sys, time
 s = socket.socket(socket.AF_UNIX)
 s.bind(sys.argv[1])
 s.listen()
 time.sleep(1e6)' "$2" &
 exec 3<> /dev/ttyS3 4<> /dev/ttyS0
-trap 'kill $!; sleep "${GKLIB_STOP_SECONDS:-2}"; exit 0' TERM
+trap 'kill $! 2> /dev/null; sleep "${GKLIB_STOP_SECONDS:-2}"; exit 0' TERM
 echo "gklib $* USE_MUTABLE_CONFIG=$USE_MUTABLE_CONFIG" >> /tmp/gklib.started
 while :; do sleep 1; done

@@ -23,6 +23,7 @@ APP_NAME=$(basename "$APP_ROOT")
 GK=/userdata/app/gk
 STATE_DIR=/tmp/$APP_NAME
 PID_FILE=$STATE_DIR/pid
+RESTORE_FILE=$STATE_DIR/restore # as PID_FILE, of the background part of "stop"
 LOG_FILE=$STATE_DIR/tunnel.log
 USED=$STATE_DIR/used            # exists when a Klipper may have set up the MCUs
 MOONRAKER=40-moonraker          # the app of Rinkhals
@@ -43,14 +44,27 @@ start_time() {
 
 # "start" puts everything it runs into one process group, so "stop" can end all
 # of it and nothing else. Prints the group's id while any of it is alive.
-tunnel_group() {
-    [ -r "$PID_FILE" ] || return 1
-    read -r group started < "$PID_FILE"
+live_group() {
+    [ -r "$1" ] || return 1
+    read -r group started < "$1"
     # Another process may have got the number since
     now=$(start_time "$group")
     [ -z "$now" ] || [ "$now" = "$started" ] || return 1
     kill -0 "-$group" 2> /dev/null || return 1
     echo "$group"
+}
+tunnel_group() {
+    live_group "$PID_FILE"
+}
+end_group() {
+    kill -15 "-$1" 2> /dev/null
+    waited=0
+    while kill -0 "-$1" 2> /dev/null; do
+        [ $waited -lt 3 ] || kill -9 "-$1" 2> /dev/null
+        [ $waited -lt 6 ] || fail "processes of the app do not end"
+        sleep 1
+        waited=$((waited + 1))
+    done
 }
 group_pids() {
     awk -v group="$1" '{ pid = $1; sub(/^.*\) /, ""); if ($3 == group) print pid }' \
@@ -216,28 +230,31 @@ stop_moonraker() {
 start_moonraker() {
     [ -e "$STATE_DIR/moonraker" ] || return 0
     log "$APP_NAME: starting the printer's Moonraker"
-    rm "$STATE_DIR/moonraker"
     (start_app $MOONRAKER 20)
 }
 
 # The rest of "stop", in the background. As in Rinkhals' start.sh, GoKlipper gets a
-# second try, and Moonraker comes after it: both need the processor to start.
+# second try, and Moonraker comes after it: both need the processor to start. The next
+# "start" or "stop" may end this anywhere, so what is still to do has to stay on record.
 restore() {
     read_settings
     for try in 1 2; do
         ! wait_for_socket $GKLIB_SOCKET 30000 return || break
-        # The tunnel may be open again
-        ! tunnel_group > /dev/null || return 0
         if [ $try = 2 ]; then
             log "/!\\ $APP_NAME: GoKlipper does not start, switch the printer off and on"
             break
         fi
         log "$APP_NAME: GoKlipper does not start, trying again"
-        stop_gklib
         touch "$USED"
+        stop_gklib
         start_gklib
     done
-    tunnel_group > /dev/null || start_moonraker
+    start_moonraker
+    rm -f "$STATE_DIR/moonraker" "$RESTORE_FILE"
+}
+# It uses the MCU ports and starts GoKlipper
+end_restore() {
+    ! group=$(live_group "$RESTORE_FILE") || end_group "$group"
 }
 
 # GoKlipper hangs when another Klipper has set up the MCUs
@@ -291,11 +308,12 @@ run() {
     read_settings
     BIND_ADDRESS=$1
     [ -n "$BIND_ADDRESS" ] || wait_for_network
+    end_restore
     stop_moonraker
     stop_gklib
     if ! (check_ports); then
+        mv "$PID_FILE" "$RESTORE_FILE"
         start_gklib
-        rm -f "$PID_FILE"
         restore
         exit 1
     fi
@@ -336,7 +354,8 @@ start() {
     fi
     read_settings
     check_settings
-    [ -z "$BIND_ADDRESS" ] || check_ports
+    # While an earlier "stop" is still at work, only "run" can tell
+    [ -z "$BIND_ADDRESS" ] || live_group "$RESTORE_FILE" > /dev/null || check_ports
     chmod +x "$APP_ROOT/ace-relay.sh" "$APP_ROOT/files.py"
     mkdir -p "$STATE_DIR"
     # Rinkhals gives an app 5 seconds to start and gklib may need longer to stop
@@ -349,20 +368,16 @@ stop() {
     [ "$KOBRA_MODEL_CODE" = K3M ] || return 0
     if group=$(tunnel_group); then
         log "$APP_NAME: stopping"
-        kill -15 "-$group"
-        waited=0
-        while kill -0 "-$group" 2> /dev/null; do
-            [ $waited -lt 3 ] || kill -9 "-$group" 2> /dev/null
-            [ $waited -lt 6 ] || fail "tunnel processes do not end"
-            sleep 1
-            waited=$((waited + 1))
-        done
+        end_group "$group"
     fi
+    end_restore
     rm -f "$PID_FILE"
     hide_server_files
     read_settings
     start_gklib
-    [ ! -e "$STATE_DIR" ] || setsid "$APP_ROOT/app.sh" restore < /dev/null > /dev/null 2>&1 &
+    [ -e "$STATE_DIR" ] || return 0
+    setsid "$APP_ROOT/app.sh" restore < /dev/null > /dev/null 2>&1 &
+    echo "$! $(start_time $!)" > "$RESTORE_FILE"
 }
 
 status() {

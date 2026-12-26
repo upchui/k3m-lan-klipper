@@ -26,6 +26,7 @@ class App(unittest.TestCase):
 
     env["test_start_returns_in_time_when_gklib_is_slow"] = dict(GKLIB_STOP_SECONDS=8)
     env["test_kills_a_hanging_gklib"] = dict(GKLIB_STOP_SECONDS=60)
+    env["test_start_and_stop_while_goklipper_comes_back"] = dict(GKLIB_WITHOUT_SOCKET=1)
 
     # Helpers
 
@@ -284,6 +285,26 @@ echo 'sleep 4; touch /tmp/moonraker' > /tmp/moonraker.sh""" % (app, app))
         self.wait(lambda: len(self.pids("gklib")) == 1)
         time.sleep(4)
         self.assertEqual([], self.listeners())
+
+    def test_start_and_stop_while_goklipper_comes_back(self):
+        """The background part of "stop" has the MCU ports open while it resets them."""
+        hold = """
+            until pid=$(ps | grep '[r]eset-mcu.py' | awk '{print $1}'); [ -n "$pid" ]; do
+                sleep 0.05
+            done
+            kill -STOP $pid"""
+        for command, gklibs in ("start", 0), ("stop", 1):
+            self.start()
+            self.app("stop")
+            self.box.sh(hold)  # in the second try, after 30 seconds
+            code, out = self.app(command)
+            self.assertEqual(0, code, out)
+            self.wait(lambda: len(self.pids("gklib")) == gklibs
+                      and len(self.listeners()) == len(PORTS) * (command == "start"))
+            self.assertEqual("", self.box.sh("ps | grep '[r]eset-mcu.py'; true"))
+            time.sleep(3)
+            self.assertEqual(gklibs, len(self.pids("gklib")))
+            self.app("stop")
 
     def test_dead_listener_closes_the_tunnel(self):
         self.start()
