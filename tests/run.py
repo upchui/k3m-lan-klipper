@@ -11,6 +11,7 @@ import test_app
 import test_config
 import test_probe
 import test_screen
+import test_setup
 import test_stack
 
 load = unittest.defaultTestLoader.loadTestsFromTestCase
@@ -20,6 +21,7 @@ PARALLEL = [(test_stack.EndToEnd.__name__, load(test_stack.EndToEnd)),
             (test_stack.Restart.__name__, load(test_stack.Restart)),
             (test_stack.Ace.__name__, load(test_stack.Ace)),
             (test_probe.Probe.__name__, load(test_probe.Probe)),
+            (test_setup.Setup.__name__, load(test_setup.Setup)),
             (test_screen.Screen.__name__, load(test_screen.Screen)),
             (test_screen.Files.__name__, load(test_screen.Files)),
             (test_app.Icon.__name__, load(test_app.Icon)),

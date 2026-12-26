@@ -1,0 +1,186 @@
+"""The page "Setup": from a printer without the app to one that Klipper uses, and back."""
+import json
+import time
+import unittest
+import urllib.error
+import urllib.request
+
+import harness
+
+SOURCE = harness.ROOT / "printer-app/90-lan-tunnel-k3m"
+APPS = "/useremain/home/rinkhals/apps/"
+APP = APPS + SOURCE.name
+CONFIG = "/opt/printer_data/config/"
+PASSWORD = "rockchip"   # the default of Rinkhals, see tests/sim/printer/install.sh
+
+
+class Setup(unittest.TestCase):
+    """One printer for all tests: each goes on from where the one before has stopped."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.stack = harness.Stack("setup", 227, START_APP=0, KNOWN_PRINTER="")
+        cls.addClassCleanup(cls.stack.down)
+        cls.stack.up("printer", "klipper", "moonraker", "mainsail")
+        cls.stack.printer("rm -r %s*" % APP)
+        cls.before = cls.files()
+        port = harness.run("docker", "port", cls.stack.project + "-mainsail-1", "80")
+        cls.url = "http://" + port.split("\n")[0]
+        for _ in range(120):
+            try:
+                if "settings" in cls.ask():
+                    return
+            except (OSError, ValueError) as error:     # they are still starting
+                if isinstance(error, urllib.error.HTTPError):
+                    error.close()
+            time.sleep(0.5)
+        raise RuntimeError("the page has no answers")
+
+    @classmethod
+    def files(cls):
+        """What is stored on the printer."""
+        return cls.stack.printer("find /useremain /userdata | sort;"
+                                 " find /useremain /userdata -type f | sort | while read -r f; do md5sum \"$f\"; done")
+
+    @classmethod
+    def ask(cls, **request):
+        request = urllib.request.Request(
+            cls.url + "/server/k3m/setup", json.dumps(request).encode() if request else None,
+            {"Content-Type": "application/json"})
+        with urllib.request.urlopen(request, timeout=60) as reply:
+            return json.load(reply)["result"]
+
+    def do(self, action, **changes):
+        """Presses a button and waits for the end of the job."""
+        reply = self.ask(**dict(dict(action=action, host=self.stack.printer_ip, user="root",
+                                     password=PASSWORD, port=22), **changes))
+        if "error" in reply:
+            return reply
+        end = time.monotonic() + 200
+        while (job := self.ask()["job"])["running"]:
+            self.assertLess(time.monotonic(), end, job)
+            time.sleep(0.3)
+        self.assertNotIn(PASSWORD, json.dumps(job))
+        return job
+
+    def assertDone(self, job, *steps):
+        self.assertIsNone(job["error"], job)
+        self.assertEqual(list(steps), [step["name"] for step in job["steps"]])
+        self.assertEqual([], [note for step in job["steps"] for note in step["notes"]])
+
+    def enabled(self):
+        """Does Rinkhals start the app when the printer is switched on?"""
+        return self.stack.printer(". /useremain/rinkhals/.current/tools.sh; is_app_enabled " + SOURCE.name).strip()
+
+    def server(self, script):
+        return self.stack.exec("klipper", "sh", "-c", script)
+
+    def test_1_nothing_is_set_up(self):
+        state = self.ask()
+        self.assertEqual("", state["settings"]["PRINTER_IP"])
+        self.assertEqual("startup", state["klipper"]["state"])
+        self.assertIn("no printer is set up", self.stack.compose("logs", "klipper"))
+
+    def test_2_a_check_finds_the_printer_and_changes_nothing(self):
+        job = self.do("check")
+        self.assertDone(job, "connect")
+        info = job["info"]
+        self.assertEqual(
+            dict(server=self.server("hostname -i").strip(), wired=[self.stack.printer_ip],
+                 reached=self.stack.printer_ip, print_state="standby", problems=[], untested={}, pid_foreign=True),
+            {name: info[name] for name in ("server", "wired", "reached", "print_state", "problems",
+                                           "untested", "pid_foreign")})
+        self.assertNotIn("app", info)
+        # The printer's own calibration goes before Anycubic's values
+        self.assertEqual(["21.5", "1.9", "55.25"], info["pid"]["extruder"]["printer"])
+        self.assertEqual(["53.444", "0.563", "1268.631"], info["pid"]["heater_bed"]["printer"])
+        self.assertEqual(self.before, self.files())
+
+    def test_3_what_cannot_work_changes_nothing(self):
+        for code, changes in (("password", dict(password="wrong")), ("refused", dict(port=23)),
+                              ("unreachable", dict(host="no-such-printer"))):
+            with self.subTest(code):
+                self.assertEqual(code, self.do("install", **changes)["error"]["code"])
+        # "heating" is what GoKlipper says while it prepares a print
+        for state in "printing", "paused", "heating":
+            with self.subTest(state):
+                self.stack.printer("echo %s > /tmp/gklib.state" % state)
+                self.assertEqual([["printing", ""]], self.do("check")["info"]["problems"])
+                self.assertEqual("problems", self.do("install")["error"]["code"])
+                self.assertEqual("printing", self.do("remove")["error"]["code"])
+        self.stack.printer("rm /tmp/gklib.state; sed -i s/20026/20025/ /userdata/app/gk/config/api.cfg")
+        self.assertEqual("model", self.do("check")["info"]["problems"][0][0])
+        self.assertEqual("problems", self.do("install")["error"]["code"])
+        self.stack.printer("sed -i s/20025/20026/ /userdata/app/gk/config/api.cfg")
+        self.assertEqual(self.before, self.files())
+        self.assertEqual("", self.ask()["settings"]["PRINTER_IP"])
+
+    def test_4_install(self):
+        job = self.do("install", options=dict(start=True, screen=True, pid=True))
+        self.assertDone(job, "connect", "copy", "files", "settings", "start", "server", "klipper")
+        self.assertEqual("ready", self.stack.info()["state"])
+        self.assertEqual(self.stack.printer_ip, self.ask()["settings"]["PRINTER_IP"])
+        self.assertEqual(dict(allowed_client=job["info"]["server"], bind_address=""),
+                         json.loads(self.stack.printer("cat %s.config" % APP)))
+        self.assertEqual(sorted(path.name for path in SOURCE.iterdir() if path.is_file()),
+                         sorted(self.stack.printer("ls " + APP).split()))
+        self.assertEqual("0", self.enabled())
+        # The heaters' values are the printer's, and nothing else in the config is different
+        settings = self.stack.query("configfile")["settings"]
+        self.assertEqual([21.5, 1.9, 55.25], [settings["extruder"]["pid_k" + part] for part in "pid"])
+        self.assertEqual(1268.631, settings["heater_bed"]["pid_kd"])
+        changes = self.server("cd %s; diff printer-*_*.cfg printer.cfg || true" % CONFIG).split("\n")
+        self.assertEqual(6, len([line for line in changes if line.startswith("> #*# pid_k")]))
+        self.assertEqual(6, len([line for line in changes if line.startswith(">")]))
+        # The password is nowhere
+        self.assertEqual("", self.server("grep -rl %s /opt/printer_data /tmp || true" % PASSWORD))
+
+    def test_5_not_while_the_server_prints(self):
+        self.server("yes 'G4 P500' | head -n 200 > /opt/printer_data/gcodes/wait.gcode")
+        self.stack.gcode("SDCARD_PRINT_FILE FILENAME=wait.gcode")
+        for action in "check", "install", "remove", "forget":
+            self.assertEqual("printing", self.do(action)["error"]["code"])
+        self.assertEqual("printing", self.stack.query("print_stats")["state"])
+        self.stack.gcode("CANCEL_PRINT")
+
+    def test_6_install_again_with_other_settings(self):
+        job = self.do("install", options=dict(start=True, autostart=True, screen=False, ace=True))
+        self.assertDone(job, "connect", "copy", "stop", "files", "settings", "start", "server", "klipper")
+        self.assertEqual("1", self.enabled())
+
+        def assertSet():
+            for _ in range(100):
+                if "ace" in self.server("ls /run/k3m").split():
+                    break
+                time.sleep(0.1)
+            else:
+                self.fail("the ACE is not connected")
+            self.assertNotIn("/opt/screen", self.server("cat /proc/[0-9]*/cmdline | tr '\\0' ' '"))
+        assertSet()
+        # They are kept, although docker/.env says something else
+        self.stack.compose("restart", "klipper")
+        self.stack.wait_state("ready")
+        assertSet()
+
+    def test_7_another_key(self):
+        """As after a new installation of Rinkhals, or because another device has the address."""
+        self.stack.exec("printer", "bash", "-c",
+                        "rm /sim/ssh_key; dropbearkey -t ed25519 -f /sim/ssh_key; kill $(cat /run/dropbear.pid)")
+        self.stack.exec("printer", "dropbear", "-r", "/sim/ssh_key")
+        self.assertEqual("hostkey", self.do("check")["error"]["code"])
+        self.assertIsNone(self.do("check", new_key=True)["error"])
+        self.assertIsNone(self.do("check")["error"])
+
+    def test_8_remove(self):
+        self.assertDone(self.do("remove"), "connect", "stop", "goklipper", "delete", "server")
+        self.assertEqual("", self.ask()["settings"]["PRINTER_IP"])
+        running = self.stack.printer("ps")
+        self.assertIn("gklib", running)
+        self.assertNotIn("socat", running)
+        self.assertEqual(self.before, self.files())
+        self.stack.wait_state("startup", stays=2)
+        self.assertEqual("", self.server("ls /run/k3m"))
+
+
+if __name__ == "__main__":
+    unittest.main()

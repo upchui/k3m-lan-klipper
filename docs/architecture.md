@@ -190,8 +190,8 @@ pinned image, in the version that is current when you build.
 ## Tests
 
 The simulated printer is a container with BusyBox `ash`, Rinkhals' `tools.sh`, the
-real app, a stand-in for `gklib`, a simulated ACE, and two Klipper MCUs built for
-Linux. Those have stand-ins for the parts a Kobra has: temperature sensors that
+real app, SSH with Rinkhals' default password, a stand-in for `gklib`, a simulated ACE, and
+two Klipper MCUs built for Linux. Those have stand-ins for the parts a Kobra has: temperature sensors that
 follow the heater, endstops, motor drivers and the strain gauge.
 
 What this cannot show: timing of the real MCU, anything about Anycubic's MCU

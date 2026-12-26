@@ -1,10 +1,18 @@
 #!/bin/sh
-# Fake GoKlipper: holds both MCU ports, has a socket and takes its time to stop
-[ -n "$GKLIB_WITHOUT_SOCKET" ] || python3 -c 'import socket, sys, time
+# Fake GoKlipper: holds both MCU ports, takes its time to stop, and says whether it prints:
+# what is in /tmp/gklib.state, else "standby"
+[ -n "$GKLIB_WITHOUT_SOCKET" ] || python3 -c 'import json, pathlib, socket, sys, threading
+state = pathlib.Path("/tmp/gklib.state")
+def answer(line):
+    if line.recv(65536):
+        stats = {"state": state.read_text().strip() if state.exists() else "standby"}
+        line.sendall(json.dumps({"id": 1, "result": {"status": {"print_stats": stats}}}).encode() + b"\3")
+    line.close()
 s = socket.socket(socket.AF_UNIX)
 s.bind(sys.argv[1])
 s.listen()
-time.sleep(1e6)' "$2" &
+while True:
+    threading.Thread(target=answer, args=s.accept()[:1], daemon=True).start()' "$2" &
 exec 3<> /dev/ttyS3 4<> /dev/ttyS0
 trap 'kill $! 2> /dev/null; sleep "${GKLIB_STOP_SECONDS:-2}"; exit 0' TERM
 echo "gklib $* USE_MUTABLE_CONFIG=$USE_MUTABLE_CONFIG" >> /tmp/gklib.started

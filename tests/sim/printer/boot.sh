@@ -20,6 +20,8 @@ if [ "${FAKE_ACE:-0}" = 1 ]; then
     python3 /sim/fake_ace.py &
 fi
 
+dropbear -F -E -P /run/dropbear.pid -r /sim/ssh_key &
+
 export PATH=/printer/bin
 cd /userdata/app/gk
 ./gklib -a /tmp/unix_uds1 rinkhals_gklib.cfg &

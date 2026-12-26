@@ -27,6 +27,11 @@ services:
       default:
         ipv4_address: ${PRINTER_IP}
 
+  # Without the printer's address if KNOWN_PRINTER is empty: test_setup.py sets it on the page
+  klipper:
+    environment:
+      PRINTER_IP: ${KNOWN_PRINTER-${PRINTER_IP}}
+
   # Sits in Klipper's network to disturb the traffic that leaves the server
   servernet:
     image: k3m-lan-klipper/sim

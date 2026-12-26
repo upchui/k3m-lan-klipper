@@ -33,7 +33,7 @@ RUN cd /src/klipper \
 
 FROM ${DEBIAN_SIM_IMAGE}
 RUN apt-get update \
- && apt-get install -y --no-install-recommends iproute2 jq python3 socat tini unzip \
+ && apt-get install -y --no-install-recommends dropbear-bin iproute2 jq python3 socat tini unzip \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=build /src/klipper/out/klipper.elf /sim/mcu
 COPY --from=build /src/rinkhals/files/3-rinkhals/tools.sh /useremain/rinkhals/test/tools.sh
