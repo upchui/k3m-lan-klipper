@@ -31,6 +31,11 @@ def blkdevparts():
     return "mmcblk0:" + ",".join("%dK(%s)" % (size, name) for name, size in PARTITIONS)
 
 
+def offset(partition):
+    names = [name for name, _ in PARTITIONS]
+    return sum(size for _, size in PARTITIONS[:names.index(partition)]) << 10
+
+
 def checksum(path):
     with open(path, "rb") as f:
         return hashlib.file_digest(f, "sha256").hexdigest()
@@ -58,15 +63,10 @@ def password():
 
 
 def write(image, name, source):
-    offset = 0
-    for partition, size in PARTITIONS:
-        if partition == name:
-            break
-        offset += size
-    if os.path.getsize(source) > size << 10:
+    if os.path.getsize(source) > dict(PARTITIONS)[name] << 10:
         sys.exit("%s is too large for its partition" % source)
     subprocess.run(["dd", "if=%s" % source, "of=%s" % image, "bs=1M", "conv=notrunc,sparse",
-                    "oflag=seek_bytes", "seek=%d" % (offset << 10), "status=none"], check=True)
+                    "oflag=seek_bytes", "seek=%d" % offset(name), "status=none"], check=True)
 
 
 def filesystem(path, name, tree):

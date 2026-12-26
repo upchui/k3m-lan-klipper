@@ -15,8 +15,8 @@ services:
       args:
         DEBIAN_SIM_IMAGE: ${DEBIAN_SIM_IMAGE}
         PYTHON_RUN_IMAGE: ${PYTHON_RUN_IMAGE}
-        EMULATOR_KERNEL_URL: ${EMULATOR_KERNEL_URL}
-        EMULATOR_KERNEL_SHA256: ${EMULATOR_KERNEL_SHA256}
+        EMULATOR_QEMU_URL: ${EMULATOR_QEMU_URL}
+        EMULATOR_QEMU_SHA256: ${EMULATOR_QEMU_SHA256}
         RINKHALS_APPS_REPO: ${RINKHALS_APPS_REPO}
         RINKHALS_APPS_COMMIT: ${RINKHALS_APPS_COMMIT}
     entrypoint: ["tini", "--", "python3", "-u", "/emulator/firmware.py", "/firmware"]

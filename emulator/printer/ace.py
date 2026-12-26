@@ -201,7 +201,7 @@ HELLO, CONNECT, DISCONNECT, RESET, INTERFACES, ENDPOINTS, SET_CONFIG, GET_CONFIG
 START_INTERRUPT, STOP_INTERRUPT, INTERRUPT_STATUS = 15, 16, 17
 CANCEL, DISCONNECT_ACK, CONTROL, BULK = 21, 24, 100, 101
 OK, CANCELLED, STALL = 0, 1, 4
-CAPABILITIES = 1 << 1 | 1 << 3 | 1 << 4  # device version, disconnect ack, packet size
+CAPABILITIES = 1 << 1 | 1 << 3 | 1 << 4 | 1 << 5 | 1 << 6  # what QEMU wants with an xHCI controller
 
 INTERRUPT_IN, BULK_IN, BULK_OUT = 0x82, 0x81, 0x03
 
@@ -232,7 +232,12 @@ class UsbDevice:
         self.writer = None
 
     def send(self, kind, body=b"", packet_id=0):
-        self.writer.write(struct.pack("<III", kind, len(body), packet_id) + body)
+        header = "<III" if kind == HELLO else "<IIQ"
+        self.writer.write(struct.pack(header, kind, len(body), packet_id) + body)
+
+    def send_bulk(self, packet_id, endpoint, status, length, data=b"", stream=0):
+        self.send(BULK, struct.pack("<BBHIH", endpoint, status, length & 0xffff, stream,
+                                    length >> 16) + data, packet_id)
 
     # Coming and going
 
@@ -297,12 +302,13 @@ class UsbDevice:
                                        value, index, done) + data, packet_id)
 
     def bulk(self, packet_id, body):
-        endpoint, _, length, stream = struct.unpack("<BBHI", body[:8])
+        endpoint, _, length, stream, high = struct.unpack("<BBHIH", body[:10])
+        length |= high << 16
         if endpoint == BULK_IN:
             self.readers.append((packet_id, length))
         else:
-            self.send(BULK, struct.pack("<BBHI", endpoint, OK, length, stream), packet_id)
-            self.received += body[8:]
+            self.send_bulk(packet_id, endpoint, OK, length, stream=stream)
+            self.received += body[10:]
             self.handle_requests()
         self.deliver()
 
@@ -310,7 +316,7 @@ class UsbDevice:
         while self.readers and self.to_send:
             packet_id, length = self.readers.pop(0)
             data, self.to_send = self.to_send[:length], self.to_send[length:]
-            self.send(BULK, struct.pack("<BBHI", BULK_IN, OK, len(data), 0) + data, packet_id)
+            self.send_bulk(packet_id, BULK_IN, OK, len(data), data)
 
     def handle_requests(self):
         while (start := self.received.find(b"\xff\xaa")) >= 0:
@@ -344,7 +350,7 @@ class UsbDevice:
             for reader in self.readers:
                 if reader[0] == packet_id:
                     self.readers.remove(reader)
-                    self.send(BULK, struct.pack("<BBHI", BULK_IN, CANCELLED, 0, 0), packet_id)
+                    self.send_bulk(packet_id, BULK_IN, CANCELLED, 0)
                     break
 
     async def run(self):
@@ -360,13 +366,16 @@ class UsbDevice:
             try:
                 self.send(HELLO, b"k3m emulator".ljust(64, b"\0")
                           + struct.pack("<I", CAPABILITIES))
+                header = struct.Struct("<III")   # of the hello, later with long numbers
                 while True:
-                    kind, length, packet_id = struct.unpack("<III", await reader.readexactly(12))
+                    kind, length, packet_id = header.unpack(
+                        await reader.readexactly(header.size))
                     body = await reader.readexactly(length)
                     if kind == HELLO:
                         theirs, = struct.unpack_from("<I", body, 64)
                         if CAPABILITIES & ~theirs:
                             raise RuntimeError("this QEMU has an older usb-redir")
+                        header = struct.Struct("<IIQ")
                         self.arrive()
                         supervisor = asyncio.create_task(self.supervise())
                     elif self.on_bus:

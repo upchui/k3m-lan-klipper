@@ -4,6 +4,7 @@ config RV1106
     select ARM_GIC
     select FRAMEBUFFER
     select I2C
+    select PL330
     select SD
     select SERIAL_MM
     select UNIMP

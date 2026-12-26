@@ -301,7 +301,7 @@ static uint64_t gpio_read(void *opaque, hwaddr a, unsigned size)
     case G_LEVEL:
         return (s->in & ~pins(s, G_DIR)) | s->output;
     case G_VERSION:
-        return 0x010219c8;
+        return 0x0101157c;
     }
     return s->r[a / 4];
 }
@@ -360,7 +360,7 @@ struct Pwm {
     uint32_t r[16];
 };
 
-#define PWM_CLOCK 100000000   /* "clk_pwm0_peri" */
+#define PWM_CLOCK 1188000000  /* as the kernel sees it: no divider is set */
 
 static uint64_t pwm_read(void *opaque, hwaddr a, unsigned size)
 {

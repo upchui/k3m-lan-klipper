@@ -57,3 +57,32 @@
  }
  
  static void sd_response_r6_make(SDState *sd, uint8_t *response)
+--- a/target/arm/helper.c
++++ b/target/arm/helper.c
+@@ -2461,7 +2461,9 @@
+ {
+     ARMCPU *cpu = env_archcpu(env);
+ 
+-    return qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) / gt_cntfrq_period_ns(cpu);
++    /* Exact also when the period is no whole number of ns, as with 24 MHz */
++    return muldiv64(qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL), cpu->gt_cntfrq_hz,
++                    NANOSECONDS_PER_SECOND);
+ }
+ 
+ static void gt_update_irq(ARMCPU *cpu, int timeridx)
+@@ -2631,10 +2633,13 @@
+          * set the timer for as far in the future as possible. When the
+          * timer expires we will reset the timer for any remaining period.
+          */
+-        if (nexttick > INT64_MAX / gt_cntfrq_period_ns(cpu)) {
++        if (nexttick >= muldiv64(INT64_MAX, cpu->gt_cntfrq_hz,
++                                 NANOSECONDS_PER_SECOND)) {
+             timer_mod_ns(cpu->gt_timer[timeridx], INT64_MAX);
+         } else {
+-            timer_mod(cpu->gt_timer[timeridx], nexttick);
++            timer_mod_ns(cpu->gt_timer[timeridx],
++                         muldiv64_round_up(nexttick, NANOSECONDS_PER_SECOND,
++                                           cpu->gt_cntfrq_hz));
+         }
+         trace_arm_gt_recalc(timeridx, nexttick);
+     } else {

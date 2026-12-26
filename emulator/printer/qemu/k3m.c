@@ -3,8 +3,7 @@
  * eMMC, screen and touch panel. Everything is where the device tree of the
  * printer's firmware says, so that its kernel runs unchanged.
  *
- * Missing: camera, picture and AI processors, Wi-Fi, and DMA for the serial
- * ports, without which the kernel does it itself.
+ * Missing: camera, picture and AI processors, Ethernet, Wi-Fi and Bluetooth.
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
@@ -99,6 +98,7 @@ static void k3m_init(MachineState *machine)
         { 0xff560000, 13 },
     };
     MemoryRegion *memory = get_system_memory(), *sram = g_new(MemoryRegion, 1);
+    MemoryRegion *dma = g_new(MemoryRegion, 1);
     DeviceState *dev, *pins[ARRAY_SIZE(gpio)];
     DriveInfo *drive = drive_get(IF_SD, 0, 0);
 
@@ -127,6 +127,20 @@ static void k3m_init(MachineState *machine)
                        1500000, serial_hd(i), DEVICE_LITTLE_ENDIAN);
     }
 
+    /* The kernel waits for the DMA controller before it starts the serial ports.
+     * This one has no request lines for them, so it copies the bytes itself. */
+    dev = qdev_new("pl330");
+    qdev_prop_set_uint8(dev, "num_periph_req", 0);
+    object_property_set_link(OBJECT(dev), "memory", OBJECT(memory), &error_fatal);
+    add("dma", dev, 0xff420000, 79);
+    /* The kernel looks for its name at the end of 16 kB */
+    memory_region_init_alias(dma, NULL, "dma-end", sysbus_mmio_get_region(SYS_BUS_DEVICE(dev), 0),
+                             0, 4 * KiB);
+    memory_region_add_subregion(memory, 0xff423000, dma);
+    for (int i = 0; i < 8; i++) {
+        sysbus_connect_irq(SYS_BUS_DEVICE(dev), i + 1, qdev_get_gpio_in(gic, 63 + i));
+    }
+
     dev = add("emmc", qdev_new(TYPE_RV1106_MMC), 0xffa90000, 48);
     if (drive) {
         DeviceState *card = qdev_new(TYPE_EMMC);
@@ -141,7 +155,9 @@ static void k3m_init(MachineState *machine)
                                          TYPE_XPT7603, 0x48));
     qdev_connect_gpio_out(dev, 0, qdev_get_gpio_in(pins[0], 1));
 
-    dev = add("usb-controller", qdev_new(TYPE_USB_DWC3), 0xffb00000, -1);
+    dev = qdev_new(TYPE_USB_DWC3);
+    object_property_set_uint(OBJECT(dev), "slots", 64, &error_fatal);   /* devices */
+    add("usb-controller", dev, 0xffb00000, -1);
     sysbus_connect_irq(SYS_BUS_DEVICE(&USB_DWC3(dev)->sysbus_xhci), 0, qdev_get_gpio_in(gic, 54));
 
     boot.ram_size = machine->ram_size;
