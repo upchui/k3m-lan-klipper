@@ -134,7 +134,7 @@ class Gkapi:
         self.process = subprocess.Popen(
             ["docker", "exec", "-i", stack.project + "-printer-1", "python3", "-c", CLIENT],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
-        self.number, self.status, self.shown = 0, {}, []
+        self.number, self.status, self.shown, self.states = 0, {}, [], []
 
     def close(self):
         self.process.stdin.close()
@@ -154,6 +154,8 @@ class Gkapi:
         return None
 
     def update(self, status):
+        if "state" in status.get("print_stats", ()):
+            self.states.append(status["print_stats"]["state"])
         for name, fields in status.items():
             self.status.setdefault(name, {}).update(fields)
 
@@ -297,10 +299,13 @@ class Screen(unittest.TestCase):
         self.screen.ask("pause_resume/cancel")
         self.screen.wait("the end", lambda s: s["print_stats"]["state"] == "cancelled")
 
-        # The same from Mainsail: the screen gets the name before the print's state
-        self.stack.gcode('SDCARD_PRINT_FILE FILENAME="Box/Haus.gcode"')
+        # The same from Mainsail: the screen gets the name before the print's state. It opens
+        # the page when it reads "leveling", so this comes first, also while the bed heats up
+        self.stack.gcode('M140 S60\nSDCARD_PRINT_FILE FILENAME="Box/Haus.gcode"')
         self.screen.wait("the print", lambda s: s["virtual_sdcard"]["current_layer"] == 2, 90)
         self.assertEqual([({}, "cancelled")], self.screen.shown)
+        self.assertEqual(["cancelled", "leveling", "heating"],
+                         self.screen.states[self.screen.states.index("cancelled"):][:3])
         self.assertEqual(short, self.screen.status["print_stats"]["filename"])
         self.stack.gcode("CANCEL_PRINT")
         self.screen.wait("the end", lambda s: s["print_stats"]["state"] == "cancelled")

@@ -32,7 +32,8 @@ LEVELING = {
                          "M106 S0", "G28", "M104 S170", "MOVE_HEAT_POS", "M109 S170", "M190 S60"),
     "LEVIQ_WIPING": ("NOZZLE_WIPE_SEQUENCE", "MOVE_HEAT_POS", "M104 S140", "M106 S255",
                      "TEMPERATURE_WAIT SENSOR=extruder MAXIMUM=142", "M106 S0", "G90", "G28 Z"),
-    "LEVIQ_PROBE": ("BED_MESH_CALIBRATE PROFILE=screen", "M104 S0", "M140 S0", "MOVE_HEAT_POS")}
+    "LEVIQ_PROBE": ("BED_MESH_CALIBRATE PROFILE=screen", "M104 S0", "M140 S0", "MOVE_HEAT_POS"),
+    "G9113": ()}        # the end. It does nothing in GoKlipper either
 # The screen only shows errors with words of GoKlipper, and waits forever after others.
 # So one of these comes first if the command or Klipper's message contains the left side
 ERRORS = (("LEVIQ_", "automatic leveling failed"), ("HEATER=extruder", "pid_calibrate extruder interrupted"),
@@ -155,7 +156,7 @@ class Screen:
         self.requests = {name: method.__get__(self) for name, method in self.methods.items()}
         self.requests.update(boxes.Boxes(klipper).methods)
         self.wanted, self.sent = {}, {}
-        self.speed_mode, self.config = 1, {}
+        self.speed_mode = 1
         self.active = self.known = False    # there is a print, the screen knows its file
         self.over = None        # how the last print ended, if that was before a new connection
 
@@ -321,12 +322,16 @@ class Screen:
             stats = self.klipper.status.get("print_stats") or {}
             await self.print.follow(stats.get("filename"))
             before, self.active = self.active, stats.get("state") in ("printing", "paused")
+            shown = False
             if before and not self.active:
                 self.known = False
             elif self.active and not self.known and self.wanted:
                 self.known = True       # and before it hears that a print has started
                 await self.files.show(self.print.path)
+                shown = True
             now = self.now()
+            if shown and now["print_stats"]["state"] == "heating":
+                now["print_stats"]["state"] = "leveling"    # only with this the page opens
             # An update of a filament box, even one of 0 %, opens a window on the screen
             now = {name: now[name] for name in self.wanted if name in now and name != "ota_filament_hub"}
             new = status.changes(self.sent, now)
