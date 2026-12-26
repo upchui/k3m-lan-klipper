@@ -1,7 +1,9 @@
 # Open questions
 
-What only the printer can answer. "Known" is from public sources, nothing was
-checked on a printer. "Until then" is what the project does without the answer.
+What only the printer can answer. "Known" is from public sources. "In emulation" is
+what Anycubic's own firmware 2.5.3.4 did in the [emulated printer](../emulator/README.md).
+Nothing was checked on a printer. "Until then" is what the project does without the
+answer.
 
 `tools/probe-printer.sh` answers questions 1, 2, 4 (in part), 7 and 9. The others
 belong to the steps of [first-start.md](first-start.md).
@@ -13,6 +15,10 @@ belong to the steps of [first-start.md](first-start.md).
 - **Known:** two apps in Rinkhals.Apps use exactly these ports for the K3M:
   `vanilla-klipper` (beta there) and `tunneled-klipper`. So the ports are very
   probably right, and a console on `ttyS0` would have disturbed those as well.
+- **In emulation:** yes, and there is no console. Anycubic's `printer.cfg` names
+  `/dev/ttyS3` for the main MCU and `/dev/ttyS0` for the nozzle MCU, both with 576000
+  baud. The kernel is started with an empty `console=` and reports "unable to open an
+  initial console".
 - **How to find out:** probe script, "Serial ports" and "Is one of them a system
   console?".
 - **Until then:** the app's settings `main_device` and `nozzle_device`, with these
@@ -23,9 +29,15 @@ belong to the steps of [first-start.md](first-start.md).
 - **Known:** Rinkhals' documentation lists adapters with the chip **ASIX AX88179 or
   AX88179A** as verified on Kobra printers: TP-Link UE306, UGREEN 20256, Amazon
   Basics USB 3.0 Gigabit. It does not say on which model.
-- **Not known:** whether the K3M is one of them, whether other chips work,
-  whether it has a free USB port that supplies enough power, and whether the
-  printer fetches an address by itself.
+- **In emulation:** Anycubic's kernel has drivers for the AX88179 and AX88178A, for
+  Realtek's RTL8152/8153 (`r8152`) and for adapters with the standard protocol
+  `cdc_ether`. It has none for the older ASIX chips (AX88772), SMSC, DM9601 or RNDIS. The
+  touchscreen program shows a plug symbol for wired network and starts `udhcpc` on
+  `eth0` by itself, also without Rinkhals.
+- **Not known:** whether the K3M has a free USB port that supplies enough power, and what
+  the adapter is called there. The printer's chip has a network controller of its own
+  that is switched on in the device tree, so on the real printer that one could be `eth0`
+  and the adapter `eth1`, for which nobody may fetch an address.
 - **How to find out:** probe script, "Drivers for USB network adapters", then plug
   one in and run it again.
 - **Until then:** buy one of the three. Models change their chip without notice,
@@ -39,6 +51,11 @@ Do they start it again, or load the CPU by trying to reach it?
   "Klipper (vanilla)" stops only `gklib` as well, and the touchscreen program stays
   up. The two existing tunnel apps go further and replace `gkapi` with a small
   stand-in, without saying why.
+- **In emulation:** neither starts `gklib` again, and nothing else takes the MCU ports.
+  `gkapi` tries to reach it every 1.5 seconds and `K3SysUi` waits, which costs next to no
+  CPU: with the tunnel open and Klipper printing, the emulated processor was 85 % idle.
+  But `gkapi` logs every attempt, about 7 MB per day, and never deletes a full log. Those
+  are in the printer's memory, so the app removes them while the tunnel is open.
 - **How to find out:** step 2, `top` on the printer with the tunnel open for 30
   minutes. The app's log shows if something else takes the MCU ports.
 - **Until then:** the app leaves both programs alone. If they load the CPU, the
@@ -58,7 +75,11 @@ Do they start it again, or load the CPU by trying to reach it?
 - **Known:** standard Klipper MCU code does, 3 seconds after the last command. In
   the simulation, which runs that standard code, it worked for every kind of
   interruption. Anycubic's firmware is built from Klipper, but is not standard.
-- **How to find out:** step 4. **If it does not, the project ends there.**
+- **In emulation:** Anycubic's MCU firmware v1.4.41 does so as well. Bed and nozzle went
+  off 2.8 to 3.0 seconds after the last command, no matter if the cable was pulled, Klipper
+  was killed or frozen, or the tunnel on the printer hung.
+- **How to find out:** step 4. **If it does not, the project ends there.** The emulation
+  runs the firmware, not the board: it says nothing about a transistor that is stuck.
 
 ### 6. How does the leveling sensor behave with extra network delay?
 
@@ -90,7 +111,7 @@ noticing.
 
 While nobody talks to it, the ACE leaves and rejoins the USB bus every few
 seconds. If the network adapter hangs on the same USB hub, this might interrupt
-it for a moment. More than 0.2 s ends a print.
+it for a moment. More than 0.3 s ends a print.
 
 - **How to find out:** step 1 and 2 with the ACE plugged in: `ping` from the server
   for some minutes, and `dmesg` on the printer.
@@ -100,6 +121,7 @@ it for a moment. More than 0.2 s ends a print.
 
 - **Known:** Rinkhals is built with socat 1.7.4.4, and the simulation uses that
   version as well.
+- **In emulation:** yes, the tunnel runs with Rinkhals' own `socat`.
 - **How to find out:** probe script, "socat".
 
 ### 10. Is the printer's CPU fast enough for the tunnel alone?
@@ -117,6 +139,8 @@ the same core. `socat` runs with the highest priority for that reason.
 - **Known:** "Klipper (vanilla)" uses the same Klipper commit on the K3M. The config
   loads against the command list of a Kobra firmware (2.0.12) from the community.
   Which firmware the MCUs of this printer have is unknown.
+- **In emulation:** firmware 2.5.3.4 brings v1.4.41 for the MCUs. Klipper connects with this
+  config, homes all axes, probes, heats and prints.
 - **How to find out:** step 2, the version in `klippy.log`.
 
 ### 12. Values in the K3M config that look wrong
@@ -124,8 +148,11 @@ the same core. `socat` runs with the highest priority for that reason.
 They come from ACEPRO and are left as they are, because tuning was not part of the
 task. To be looked at with the printer:
 
-- PID values, Z offset and skew correction belong to someone else's printer.
-- `[heater_bed] min_temp: -200` switches off the check for a broken bed sensor.
-- `nozzle_diameter: 0.6`, although the printer usually comes with 0.4.
+- PID values, Z offset and skew correction belong to someone else's printer. Anycubic's
+  own `printer.cfg` has other PID values: nozzle 19.792 / 1.807 / 54.179, bed 53.444 /
+  0.563 / 1268.631.
+- `[heater_bed] min_temp: -200` switches off the check for a broken bed sensor. Anycubic
+  has the same value.
+- `nozzle_diameter: 0.6`. Anycubic's own file says 0.4.
 - The start macro calls `nozzle_light_on`, which the K3M config does not define.
   Klipper reports an unknown command and goes on.

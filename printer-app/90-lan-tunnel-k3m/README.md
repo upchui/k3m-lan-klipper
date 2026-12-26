@@ -28,8 +28,9 @@ always brings GoKlipper back.
 
 ## Configure
 
-Rinkhals' screen cannot edit text yet, so set the values over SSH on the
-printer:
+On Rinkhals' web page, `http://PRINTER_IP:8090`: "Apps", then "Configure". This
+exists in Rinkhals 20261214_01_test, an older version may not have it. Rinkhals'
+screen cannot edit text yet. Or over SSH on the printer:
 
 ```sh
 . /useremain/rinkhals/.current/tools.sh
@@ -47,7 +48,7 @@ set_app_property 90-lan-tunnel-k3m allowed_client ADDRESS_OF_SERVER
 
 In the Rinkhals menu, tap the app's **name** and use Start and Stop there. The
 checkbox in the list does more: it also enables the app, which then starts at
-every power-on. Or over SSH:
+every power-on. The web page can start and stop it too. Or over SSH:
 
 ```sh
 cd /useremain/home/rinkhals/apps/90-lan-tunnel-k3m
