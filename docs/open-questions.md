@@ -180,7 +180,7 @@ task. To be looked at with the printer:
   could not answer is in `docker compose logs klipper`, in the lines with `screen:`.
 - **Until then:** Mainsail does everything. If the screen disturbs, switch "The printer's
   screen shows and controls this Klipper" off on the page "Setup" and install again. If the
-  printer was not set up there: `SCREEN=0` in `docker/.env`, then `docker compose up -d`.
+  printer was not set up there: `SCREEN=0` in `.env`, then `docker compose up -d`.
 
 ### 14. Does the measurement of the vibrations work through the tunnel?
 

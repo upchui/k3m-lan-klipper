@@ -5,6 +5,7 @@
 # the code that QEMU has translated.
 services:
   # Downloads Anycubic's firmware and Rinkhals once. The only part with internet.
+  # No "restart: always" here: it ends when it is done, and the printer waits for that.
   firmware:
     image: k3m-lan-klipper/emulator
     build:
@@ -34,6 +35,7 @@ services:
   printer:
     image: k3m-lan-klipper/emulator
     pull_policy: never
+    restart: always
     depends_on:
       firmware:
         condition: service_completed_successfully
@@ -50,6 +52,7 @@ services:
 
   viewer:
     image: k3m-lan-klipper/emulator-viewer
+    restart: always
     build:
       context: viewer
       args:

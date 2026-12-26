@@ -2,6 +2,11 @@
 # Start the tunnel ends and Klipper in one container: a PTY only exists in the
 # /dev/pts of the container that made it, so both have to share it.
 set -eu
+# With folders of the server in place of volumes, see docker/data.yaml
+if [ "$(id -u)" = 0 ]; then
+    chown -R klipper: /opt/printer_data || true
+    exec setpriv --reuid=klipper --regid=klipper --init-groups "$0"
+fi
 # shellcheck source=SCRIPTDIR/settings.sh
 . settings.sh
 data=/opt/printer_data

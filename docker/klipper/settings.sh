@@ -1,7 +1,7 @@
 # Which printer, and what of it. Read by entrypoint.sh and tunnel.sh.
 # shellcheck shell=sh
 #
-# The page "Setup" writes the file. What is in it goes before docker/.env.
+# The page "Setup" writes the file. What is in it goes before .env.
 read_settings() {
     settings=/opt/printer_data/config/printer-connection.conf
     [ -r "$settings" ] || return 0

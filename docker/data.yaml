@@ -1,0 +1,19 @@
+# Keeps the data in docker-data/ of this repo, not in Docker's volumes as stack.yaml alone
+# does. Docker creates missing folders for root only, so these two start as root, hand the
+# folders over to their own user, and go on as that one, see their entrypoint.sh.
+#
+# The volume "run" stays: it has no data, only the sockets between the containers.
+services:
+  klipper:
+    user: root
+    volumes:
+      - ../docker-data/config:/opt/printer_data/config
+      - ../docker-data/gcodes:/opt/printer_data/gcodes
+      - ../docker-data/logs:/opt/printer_data/logs
+  moonraker:
+    user: root
+    volumes:
+      - ../docker-data/config:/opt/printer_data/config
+      - ../docker-data/gcodes:/opt/printer_data/gcodes
+      - ../docker-data/logs:/opt/printer_data/logs
+      - ../docker-data/database:/opt/printer_data/database

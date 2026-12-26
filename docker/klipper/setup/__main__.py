@@ -65,7 +65,7 @@ def replace(path, text):
 
 def write_settings(**changes):
     settings = dict(read_settings(), **changes)
-    replace(SETTINGS, "# Written by the page \"Setup\". These go before the ones in docker/.env.\n"
+    replace(SETTINGS, "# Written by the page \"Setup\". These go before the ones in .env.\n"
             + "".join("%s=%s\n" % setting for setting in settings.items()))
 
 

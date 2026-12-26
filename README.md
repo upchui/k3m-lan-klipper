@@ -93,12 +93,20 @@ instead. It contains these steps, in a safe order.
 
 ```sh
 git clone https://github.com/upchui/k3m-lan-klipper.git
-cd k3m-lan-klipper/docker
-cp .env.example .env      # then fill it in, the file explains each setting
-docker compose up -d --build
+cd k3m-lan-klipper
+docker compose up -d
 ```
 
-Open Mainsail at the address and port you have set.
+The first start builds everything and takes some minutes. Then open the address of the
+server in the browser, `http://ADDRESS_OF_SERVER`: that is Mainsail. It also comes back by
+itself when the server restarts.
+
+- **No settings are needed.** Another port than 80 and a few more are in
+  [.env.example](.env.example).
+- **Your data** is in `docker-data/`: config, G-code files, logs and print history. The files
+  belong to the user with the number 1000, usually the first one of the server.
+- **Everyone in your LAN can control the printer**, without a login. `TRUSTED_CLIENTS` in
+  `.env` narrows that down.
 
 **Printer**
 
@@ -123,11 +131,11 @@ The same page changes the settings later, puts a newer version of the app on the
 Without the page, for example if SSH is switched off: build the package with
 `./printer-app/build-swu.sh`, install and configure it as described in the
 [app's README](printer-app/90-lan-tunnel-k3m/README.md), and set `PRINTER_IP` in
-`docker/.env`.
+`.env`, see [.env.example](.env.example).
 
 **Slicer**
 
-- Upload: host type "OctoPrint/Klipper", with Mainsail's address and port.
+- Upload: host type "OctoPrint/Klipper", with Mainsail's address.
 - Start G-code: the one of Anycubic's slicer works as it is. Others need
   `G9111 bedTemp=[first_layer_bed_temperature] extruderTemp=[first_layer_temperature[initial_tool]] tool=[initial_tool]`
 - End G-code: `PRINT_END CUT_TIP=1`, or `CUT_TIP=0` to keep the filament in.
@@ -160,21 +168,20 @@ These are the macros of the K3M config, see ACEPRO's README for their options.
   existed, see "Update".
 - **The menu has no "Setup"?** Then you have a menu of your own in `.theme/navi.json`, which
   an update does not change. The page is at `/setup/index.html`.
-- **Your config** is in the volume `config`, edit it in Mainsail. An update never
+- **Your config** is in `docker-data/config/`, edit it in Mainsail. An update never
   overwrites it. The defaults of a new version are in the image under
   `/opt/default-config`.
 - **Moonraker settings** go into `moonraker-custom.conf`.
-- **A client is asked to log in** if its address is not in `TRUSTED_CLIENTS`. That
-  includes a browser on the server itself, and every client with rootless Docker
-  or Docker Desktop: Docker then hides the real address.
+- **A client is asked to log in** if its address is not in `TRUSTED_CLIENTS`. By default,
+  that is everyone who is not in a private network. With rootless Docker or Docker Desktop,
+  Docker hides the real address: everyone who reaches the port then counts as trusted.
 - **ACE Pro**: the entry "ACE Pro" in Mainsail's menu shows what is in the slots. There
   you set material and color, load and unload, dry with presets of your own, choose how much is purged
   when the color changes, and switch the filament backup on or off: with it, a print goes on with another spool of the same material
   and color when one runs out. The ACE is off by default. How to switch it on, and the alternative with a cable:
   [ace/README.md](ace/README.md).
-- **Update**: `git pull`, then `docker compose up -d --build` in `docker/`, while
-  nothing is printing. What is new in the default config has to be copied into yours by
-  hand. This shows the differences:
+- **Update**: `git pull`, then `docker compose up -d`, while nothing is printing. What is
+  new in the default config has to be copied into yours by hand. This shows the differences:
   `docker compose exec klipper diff /opt/printer_data/config/printer.cfg /opt/default-config/printer.cfg`
 
 ## Uninstall
@@ -182,8 +189,8 @@ These are the macros of the K3M config, see ACEPRO's README for their options.
 1. In Mainsail, "Setup": enter the password, "Check the printer", then "Uninstall". This
    removes the app and starts GoKlipper again. If GoKlipper does not come back, or without the
    page: [docs/rollback.md](docs/rollback.md).
-2. On the server, in `docker/`: `docker compose down`. With `--volumes` this also
-   **deletes your config, G-code files, logs and print history**.
+2. On the server, in the folder of this repo: `docker compose down`. Your config, G-code
+   files, logs and print history stay in `docker-data/` until you delete it.
 
 ## Tests
 

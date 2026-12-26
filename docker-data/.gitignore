@@ -1,0 +1,3 @@
+# Here are your config, G-code files, logs and print history. Never commit them
+*
+!.gitignore

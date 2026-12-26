@@ -53,8 +53,15 @@ unacknowledged data, after about 8 seconds. Klipper notices them earlier.
 the real address of the client, which Moonraker compares with `TRUSTED_CLIENTS`.
 What a client claims in its headers is thrown away.
 
-**Data** is in named volumes: config, G-code, logs, database. Defaults are copied
-only if a file does not exist yet.
+**Data** is in `docker-data/`: config, G-code, logs, database. Defaults are copied only if a
+file does not exist yet. Docker creates these folders for root, so the containers of Klipper
+and Moonraker start as root, hand them over to their user 1000 and go on as that one. The
+emulator and the tests use Docker's volumes instead.
+
+**One command** starts and updates everything: `compose.yaml` builds the images from the repo
+at each `docker compose up -d`, which takes seconds when nothing has changed, and leaves the
+containers alone then. Without internet, `docker compose up -d --no-build` takes the images
+that are there.
 
 ## Setup page
 
@@ -71,7 +78,7 @@ browser -- nginx -- Moonraker (k3m_setup.py) -- run/setup.sock -- docker/klipper
   are sent over SSH, use the functions of Rinkhals' own `tools.sh`, and leave nothing but the
   app. The app comes from the image, so it always fits the server.
 - **The settings of the server** are in `printer-connection.conf` in the config folder and go
-  before those in `docker/.env`. `tunnel.sh` reads them again for every connection, so no
+  before those in `.env`. `tunnel.sh` reads them again for every connection, so no
   container has to restart.
 - **Not stored:** the password. `ssh` gets it from the memory of the program. The key of the
   printer is stored, and another key is refused until you accept it on the page.

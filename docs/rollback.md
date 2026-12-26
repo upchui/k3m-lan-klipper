@@ -20,7 +20,8 @@ were reset or have lost power. A restart of the printer's computer alone does no
 ## Steps
 
 1. Wait until nothing prints. In Mainsail, set all heaters to 0.
-2. Server, in `docker/`: `docker compose stop`
+2. Server, in the folder of this repo: `docker compose down`. After `docker compose stop`,
+   everything would come back with the next restart of the server.
 3. Make sure that the app is disabled in the Rinkhals menu.
 4. Switch the printer off at the socket, wait 10 seconds, switch it on.
 5. Check on the touchscreen: temperatures are shown, and homing works.
@@ -57,9 +58,11 @@ rm -r /useremain/home/rinkhals/apps/90-lan-tunnel-k3m
 rm -f /useremain/home/rinkhals/apps/90-lan-tunnel-k3m.*
 ```
 
-Server, in `docker/`. This **deletes config, G-code files, logs and print
-history**, so download from Mainsail first what you want to keep:
+Server, in the folder of this repo:
 
 ```sh
-docker compose down --volumes --rmi local
+docker compose down --volumes --rmi all
 ```
+
+Your config, G-code files, logs and print history are still in `docker-data/`. Delete it
+when you do not need them any more.

@@ -30,8 +30,7 @@ drops in the simulation.
 ## Switch it on
 
 1. Mainsail, "Setup": switch "Connect the ACE Pro too" on and install again. If the printer was
-   not set up on that page: set `ACE_TUNNEL=1` in `docker/.env` and run `docker compose up -d` in
-   `docker/`. This restarts Klipper, so not during a print.
+   not set up on that page: set `ACE_TUNNEL=1` in `.env` and run `docker compose up -d`. This restarts Klipper, so not during a print.
 2. In Mainsail, open "ACE Pro" in the menu and click "Switch the ACE on". The choice is
    saved. The output pin "ACE Pro" on the dashboard does the same.
 

@@ -1,6 +1,11 @@
 #!/bin/sh
 set -eu
-: "${TRUSTED_CLIENTS:?set TRUSTED_CLIENTS in docker/.env}"
+: "${TRUSTED_CLIENTS:?is not set}"
+# With folders of the server in place of volumes, see docker/data.yaml
+if [ "$(id -u)" = 0 ]; then
+    chown -R moonraker: /opt/printer_data || true
+    exec setpriv --reuid=moonraker --regid=moonraker --init-groups "$0"
+fi
 config=/opt/printer_data/config
 
 awk -v clients="$TRUSTED_CLIENTS" '

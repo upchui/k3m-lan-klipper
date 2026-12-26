@@ -157,7 +157,7 @@ class Setup(unittest.TestCase):
                 self.fail("the ACE is not connected")
             self.assertNotIn("/opt/screen", self.server("cat /proc/[0-9]*/cmdline | tr '\\0' ' '"))
         assertSet()
-        # They are kept, although docker/.env says something else
+        # They are kept, although .env says something else
         self.stack.compose("restart", "klipper")
         self.stack.wait_state("ready")
         assertSet()

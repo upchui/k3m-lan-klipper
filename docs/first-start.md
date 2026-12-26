@@ -55,7 +55,7 @@ be exactly what has failed.
 
 ## 2. Connect. No heating, no movement
 
-- [ ] Server: fill in `docker/.env`, then `docker compose up -d --build` in `docker/`.
+- [ ] Server: `docker compose up -d` in the folder of this repo.
       Mainsail shows that Klipper is waiting for the MCU.
 - [ ] In Mainsail, open "Setup", enter the address of the printer's **cable**, user and
       password, and press "Check the printer". It lists no problem, and the model, the
