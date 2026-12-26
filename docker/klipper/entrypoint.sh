@@ -2,6 +2,7 @@
 # Start the tunnel ends and Klipper in one container: a PTY only exists in the
 # /dev/pts of the container that made it, so both have to share it.
 set -eu
+# shellcheck source=SCRIPTDIR/settings.sh
 . settings.sh
 data=/opt/printer_data
 

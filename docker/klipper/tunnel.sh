@@ -6,6 +6,7 @@
 # up. So Klipper waits for it as for a USB device that is not plugged in, and
 # gets an error, not silence, when the connection ends. Then the loop retries.
 set -u
+# shellcheck source=SCRIPTDIR/settings.sh
 . settings.sh
 name=$1 port=$2
 
