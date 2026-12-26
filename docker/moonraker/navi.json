@@ -5,5 +5,12 @@
         "target": "embed",
         "position": 15,
         "icon": "M2 4h20v16H2zm2 2v12h2.5V6zm4.5 0v12H11V6zm4.5 0v12h2.5V6zm4.5 0v12H20V6z"
+    },
+    {
+        "title": "Setup",
+        "href": "/setup/index.html",
+        "target": "embed",
+        "position": 95,
+        "icon": "M9 2h6v6h-2v3h7v5h2v6h-6v-6h2v-3H6v3h2v6H2v-6h2v-5h7V8H9z"
     }
 ]

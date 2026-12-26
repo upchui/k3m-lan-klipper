@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Setup</title>
+    <link rel="icon" type="image/svg+xml" href="/ace/favicon.svg">
+    <link rel="stylesheet" href="/ace/ace-dashboard.css">
+    <link rel="stylesheet" href="setup.css">
+    <script src="/ace/vue.global.prod.js"></script>
+</head>
+<body>
+<div id="app" class="container">
+    <header class="header">
+        <h1>{{ t.title }}</h1>
+        <div class="connection-status" :class="ready ? 'connected' : 'disconnected'">{{ status }}</div>
+    </header>
+    <div class="hint">{{ t.untested }}</div>
+    <div v-if="klipper.printing" class="hint">{{ t.errors.printing }}</div>
+    <div v-if="failure" class="hint bad">{{ failure }}</div>
+
+    <form class="card" @submit.prevent="ask('check')">
+        <h2>{{ t.connect }}</h2>
+        <p>{{ t.connectText }}</p>
+        <div class="fields">
+            <label>{{ t.host }}<input v-model.trim="host" required autocomplete="off" placeholder="192.0.2.10"></label>
+            <label>{{ t.user }}<input v-model.trim="user" required autocomplete="username"></label>
+            <label>{{ t.password }}<input v-model="password" type="password" required autocomplete="current-password"></label>
+            <label class="port">{{ t.port }}<input v-model.number="port" type="number" min="1" max="65535" required></label>
+        </div>
+        <div class="buttons">
+            <button class="btn btn-primary" :disabled="busy">{{ t.check }}</button>
+            <button v-if="settings.PRINTER_IP" type="button" class="btn btn-secondary" :disabled="busy" @click="forget">{{ t.forget }}</button>
+        </div>
+        <p class="small">{{ t.passwordNote }}</p>
+    </form>
+
+    <section v-if="job && job.steps.length" class="card">
+        <h2>{{ t.actions[job.action] }}</h2>
+        <ol class="steps">
+            <template v-for="(step, i) in job.steps" :key="i">
+                <li :class="stepState(step, i)">{{ t.steps[step.name] || step.name }}</li>
+                <li v-for="note in step.notes" class="note">{{ text(t.notes, note) }}</li>
+            </template>
+        </ol>
+        <div v-if="job.error" class="hint bad">{{ text(t.errors, job.error) }}</div>
+        <button v-if="job.error && job.error.code === 'hostkey'" class="btn btn-warning" :disabled="busy" @click="ask(job.action, true)">{{ t.newKey }}</button>
+        <div v-if="!job.running && !job.error && t.finished[job.action]" class="hint good">{{ t.finished[job.action] }}</div>
+    </section>
+
+    <section v-if="info" class="card">
+        <h2>{{ t.found }}</h2>
+        <table class="facts">
+            <tr v-for="[name, value] in facts"><th>{{ name }}</th><td>{{ value }}</td></tr>
+        </table>
+        <div v-for="[code, detail] in info.problems" class="hint bad">{{ text(t.problems, { code, detail }) }}</div>
+        <div v-for="(version, name) in info.untested" class="hint">{{ t.versions[name].replace('{}', version) }}</div>
+
+        <template v-if="!info.problems.length">
+            <h2>{{ t.settings }}</h2>
+            <label v-if="info.wired.length > 1" class="option">{{ t.address }}
+                <select v-model="options.address"><option v-for="address in info.wired">{{ address }}</option></select>
+            </label>
+            <label v-for="name in ['start', 'autostart', 'screen', 'ace', 'pid']" v-show="name !== 'pid' || pid.length" class="option">
+                <input type="checkbox" v-model="options[name]">
+                <span><b>{{ t.options[name][0] }}</b><br>{{ t.options[name][1] }}
+                    <span v-if="name === 'pid'" v-for="line in pid"><br>{{ line }}</span>
+                </span>
+            </label>
+        </template>
+        <div class="buttons">
+            <button class="btn btn-success" :disabled="busy || info.problems.length > 0" @click="install">{{ info.app ? t.update : t.install }}</button>
+            <button v-if="info.app" class="btn btn-danger" :disabled="busy" @click="remove">{{ t.remove }}</button>
+        </div>
+    </section>
+</div>
+<script src="setup.js"></script>
+</body>
+</html>

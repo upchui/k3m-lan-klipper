@@ -1,0 +1,144 @@
+/* On top of the style of ACEPRO's page */
+.container {
+    max-width: 900px;
+}
+
+.card {
+    margin-bottom: 16px;
+    line-height: 1.5;
+}
+
+.card h2:not(:first-child) {
+    margin-top: 20px;
+}
+
+.small {
+    color: #9ba4b1;
+    font-size: 13px;
+}
+
+.fields {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin: 14px 0;
+}
+
+.fields label {
+    flex: 1 1 200px;
+}
+
+.fields .port {
+    flex: 0 1 100px;
+}
+
+.fields input,
+.option select {
+    display: block;
+    width: 100%;
+    margin-top: 4px;
+    padding: 10px 12px;
+    background: #161b22;
+    border: 2px solid #2f3641;
+    border-radius: 8px;
+    color: #e6e9ed;
+    font-size: 15px;
+}
+
+.buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin: 14px 0 10px;
+}
+
+.hint {
+    background: #3a2a12;
+    border: 1px solid #a66a1f;
+    border-radius: 12px;
+    padding: 12px 20px;
+    margin: 12px 0;
+    line-height: 1.5;
+    white-space: pre-line;
+}
+
+.bad {
+    background: #3a1414;
+    border-color: #b93a3a;
+}
+
+.good {
+    background: #12321d;
+    border-color: #2f8a4c;
+}
+
+.steps {
+    list-style: none;
+}
+
+.steps li {
+    padding: 4px 0 4px 30px;
+    position: relative;
+}
+
+.steps li::before {
+    position: absolute;
+    left: 4px;
+}
+
+.steps .done::before {
+    content: '✓';
+    color: #4ade80;
+}
+
+.steps .failed::before {
+    content: '✗';
+    color: #f87171;
+}
+
+.steps .now::before {
+    content: '';
+    width: 10px;
+    height: 10px;
+    top: 9px;
+    border: 2px solid #60a5fa;
+    border-top-color: transparent;
+    border-radius: 50%;
+    animation: turn 1s linear infinite;
+}
+
+.steps .note {
+    color: #fbbf24;
+}
+
+@keyframes turn {
+    to {
+        transform: rotate(1turn);
+    }
+}
+
+.facts th {
+    text-align: left;
+    font-weight: 400;
+    color: #9ba4b1;
+    padding: 3px 24px 3px 0;
+}
+
+.option {
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+    padding: 8px 0;
+}
+
+.option input {
+    margin-top: 5px;
+    width: 17px;
+    height: 17px;
+    flex: none;
+}
+
+.option select {
+    width: auto;
+    margin: 0;
+}

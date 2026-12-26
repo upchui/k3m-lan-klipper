@@ -1,5 +1,6 @@
 # Mainsail, plus the way to Moonraker and ACEPRO's page for the ACE at /ace/ace.html,
-# extended by ace/. Mainsail shows it in its menu, see docker/moonraker/navi.json.
+# extended by ace/, and the page to set up the printer at /setup/. Mainsail shows both in its
+# menu, see docker/moonraker/navi.json.
 # Build context: the root of this repo. All versions come from versions.env.
 ARG PYTHON_BUILD_IMAGE
 ARG MAINSAIL_IMAGE
@@ -14,4 +15,5 @@ RUN cd /src/acepro/ace_status_integration/web \
 
 FROM ${MAINSAIL_IMAGE}
 COPY --from=fetch /src/acepro/ace_status_integration/web/ /usr/share/nginx/html/ace/
+COPY docker/mainsail/setup/ /usr/share/nginx/html/setup/
 COPY docker/mainsail/moonraker.conf /etc/nginx/extra-conf.d/
