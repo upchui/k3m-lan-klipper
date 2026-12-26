@@ -50,9 +50,10 @@ class App(unittest.TestCase):
         return int(code[1]), out[:code.start()]
 
     def listeners(self):
+        """Addresses and ports that are open, without the printer's SSH."""
         out = self.box.sh("awk '$4 == \"0A\" { print $2 }' /proc/net/tcp")
         return sorted("%s:%d" % (".".join(str(b) for b in reversed(bytes.fromhex(a))), int(p, 16))
-                      for a, p in (line.split(":") for line in out.split()))
+                      for a, p in (line.split(":") for line in out.split()) if int(p, 16) != 22)
 
     def wait(self, condition, seconds=10):
         end = time.monotonic() + seconds
