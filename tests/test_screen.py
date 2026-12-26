@@ -107,6 +107,23 @@ class Files(unittest.TestCase):
         self.assertEqual((1, 0), print_file.progress(len(text)))
         self.assertEqual(0, gcode.PrintFile(self.file("")).layer(0))
 
+    def test_the_screen_reads_each_time_once(self):
+        """It reads from the end, three times 400 lines or up to the beginning of the
+        file, and adds up the times it finds."""
+        lines = gcode.short_form(self.file(FILE)).decode().splitlines()
+        self.assertGreater(len(lines), 1200)
+        self.assertEqual(1, sum("estimated printing time" in line for line in lines))
+        self.assertIn("; filament_type = PLA", lines[-400:])
+        self.assertIn("; thumbnail begin 32x32 8", lines[:-1200])
+
+    def test_the_screen_only_warns_of_files_without_a_start_command(self):
+        for start, expected in ("", 0), ("G9111 bedTemp=60 extruderTemp=220\n", 2), ("START_PRINT\n", 2):
+            text = FILE.replace("G90\n", "G90\n" + start)
+            lines = gcode.short_form(self.file(text)).decode().splitlines()
+            self.assertEqual(expected, lines.count("M117"))
+            # Whatever prints this moves nothing
+            self.assertEqual([], [line for line in lines if line and line[0] != ";" and line != "M117"])
+
     def test_other_spools(self):
         """Every T command changes. A file with one colour has none, so it gets one."""
         for text, spools, expected in (

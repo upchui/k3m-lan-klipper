@@ -54,6 +54,9 @@ def prepare(stack):
         harness.run("docker", "exec", "-i", stack.project + "-klipper-1", "sh", "-c",
                     "cat > /opt/printer_data/gcodes/%s.gcode" % name,
                     input=load)
+    # It would restart Klipper before the reason for its stop is read
+    stack.exec("klipper", "sh", "-c",
+               "kill -STOP $(grep -l '[r]econnect.py' /proc/[0-9]*/cmdline | cut -d/ -f3)")
     stack.gcode("RESTART")
     time.sleep(1)
     stack.wait_state("ready")
