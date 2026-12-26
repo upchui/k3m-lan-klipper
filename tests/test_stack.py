@@ -1,5 +1,6 @@
 """The whole stack against the simulated printer: tunnel, Klipper with the K3M
 config, Moonraker, Mainsail, ACE, and what happens when the connection breaks."""
+import itertools
 import json
 import re
 import time
@@ -60,10 +61,12 @@ class EndToEnd(unittest.TestCase):
             time.sleep(0.5)
         self.assertEqual("complete", state)
 
-    def test_3_mainsail_and_the_page_for_the_ace_are_served(self):
+    def test_3_mainsail_and_the_pages_in_its_menu_are_served(self):
         for path, content in (("/", "<html"), ("/ace/ace.html", "switchBackup("),
                               ("/ace/k3m.js", "switchBackup("), ("/ace/k3m.css", ".k3m-presets"),
-                              ("/server/files/config/.theme/navi.json", "/ace/ace.html")):
+                              ("/setup/", "setup.js"), ("/setup/setup.js", "/server/k3m/setup"),
+                              ("/server/files/config/.theme/navi.json", "/ace/ace.html"),
+                              ("/server/files/config/.theme/navi.json", "/setup/index.html")):
             with urllib.request.urlopen(self.url + path) as reply:
                 self.assertIn(content, reply.read().decode())
         self.assertEqual([], self.http("/server/info")["failed_components"])
@@ -74,14 +77,30 @@ class EndToEnd(unittest.TestCase):
             self.assertEqual("", harness.run(
                 "docker", "port", "%s-%s-1" % (self.stack.project, service)))
 
-    def test_5_untrusted_clients_are_refused(self):
+    def setup_page(self, **request):
+        return self.http("/server/k3m/setup", json.dumps(request).encode() if request else None,
+                         **{"Content-Type": "application/json"})
+
+    def test_5_the_setup_page_refuses_what_is_no_address(self):
+        """Without SSH, so nothing here reaches the printer."""
+        shown = self.setup_page()
+        self.assertEqual((self.stack.printer_ip, "ready"), (shown["settings"]["PRINTER_IP"], shown["klipper"]["state"]))
+        good = {"action": "check", "host": "printer", "user": "root", "password": "x", "port": 22}
+        for wrong in ({"host": ""}, {"host": "-oProxyCommand=x"}, {"host": "a b"}, {"user": "-l"},
+                      {"user": "root;x"}, {"port": "22 -v"}, {"port": 70000}):
+            self.assertEqual({"code": next(iter(wrong)), "detail": ""},
+                             self.setup_page(**dict(good, **wrong))["error"], wrong)
+        self.assertIsNone(self.setup_page()["job"])
+
+    def test_6_untrusted_clients_are_refused(self):
         self.stack.configure(TRUSTED_CLIENTS="203.0.113.0/24")
         self.stack.compose("up", "-d", "--no-build", "moonraker")
         # A client cannot talk its way in by claiming a trusted address
-        for headers in {}, {"X-Real-IP": "203.0.113.9"}, {"X-Forwarded-For": "203.0.113.9"}:
+        forged = {}, {"X-Real-IP": "203.0.113.9"}, {"X-Forwarded-For": "203.0.113.9"}
+        for path, headers in itertools.product(("/printer/gcode/script?script=M117", "/server/k3m/setup"), forged):
             for _ in range(60):
                 try:
-                    self.http("/printer/gcode/script?script=M117", b"", **headers)
+                    self.http(path, b"", **headers)
                     self.fail("got in with %s" % headers)
                 except urllib.error.HTTPError as e:
                     code = e.code
