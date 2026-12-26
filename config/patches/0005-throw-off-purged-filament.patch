@@ -1,0 +1,127 @@
+Throw off the purged filament the way Anycubic's own software does it.
+
+On a real printer it stayed at the nozzle. All values come from Anycubic's config:
+purge at X445, at most 120 mm at a time, cool it for 3 seconds, throw it off with a
+quick move to X420 and back, then wipe at X457, far to the right, and return to X445.
+Now this follows every purge, also the one at the start of a print and after a pause.
+
+--- a/config/ace_K3M.cfg
++++ b/config/ace_K3M.cfg
+@@ -158,7 +158,7 @@
+
+ default_color_change_purge_length: 50
+ default_color_change_purge_speed: 300
+-purge_max_chunk_length: 250
++purge_max_chunk_length: 120
+ purge_multiplier: 1.0
+ # How much filament to feed incrementally as a retry if initial loading failed
+ # (stops if total_max_feeding_length is reached).
+--- a/config/printer_generic_macros.cfg
++++ b/config/printer_generic_macros.cfg
+@@ -395,15 +395,11 @@
+     {action_respond_info("ANY[m]: Nozzle already above min_extrude_temp (%.1f°C >= %d°C)" % (cur_temp, min_ext))}
+   {% endif %}
+
+-  M83
+-  G92 E0
+   M400
+   {action_respond_info("ANY[m]: Extruding 150mm...")}
+-  G1 E150 F300
+-  G92 E0
++  PURGE_IN_CHUNKS PURGELENGTH=150 PURGESPEED=300 PURGE_MAX_CHUNK_LENGTH=120
+
+   RESTORE_GCODE_STATE NAME=LOAD_FILAMENT_STATE MOVE=0
+-  FLUSH_POOP
+
+ [gcode_macro UNLOAD_FILAMENT]
+ description: Unload filament with cutter and retract
+--- a/config/printer_K3M.cfg
++++ b/config/printer_K3M.cfg
+@@ -65,11 +65,8 @@
+     RESPOND TYPE=command MSG=action:prompt_end
+     {% set ps = printer.print_stats.state|string %}
+     {% if ps == "paused" %}
+-        M83
+-        G92 E0
+-        G1 E150 F300
+-        G92 E0
+-        FLUSH_POOP
++        MOVE_FLUSH_POS
++        PURGE_IN_CHUNKS PURGELENGTH=150 PURGESPEED=300 PURGE_MAX_CHUNK_LENGTH=120
+         RESPOND TYPE=command MSG="action:prompt_begin Filament Loaded"
+         RESPOND TYPE=command MSG="action:prompt_text Filament detected. Choose next action:"
+         RESPOND TYPE=command MSG="action:prompt_button Extrude 50mm|INSERT_EXTRUDE_50"
+@@ -496,21 +493,31 @@
+
+ [gcode_macro RESUME_NOZZLE_WIPE_SEQUENCE]
+ gcode:
+-    TO_THROW_POSITION SPEED=2000
+     TO_THROW_POSITION
+
++# The positions and speeds below are the ones of Anycubic's own config ([filament_hub]:
++# sweep_position, pre_sweep_position, throw_position, throw_speed, delay_before_throw)
+ [gcode_macro MOVE_FLUSH_POS]
+ gcode:
+     G90
+-    G1 X456 F9600
++    G1 X445 F9600
+
+
++# Throws off what hangs at the nozzle, then wipes: far to the right and back
+ [gcode_macro TO_THROW_POSITION]
+ gcode:
+-    {% set speed = params.SPEED|default(12000)|float %}
+     G90
+-    G1 X426 F{speed}
++    G1 X420 F{6000 if printer.toolhead.position.x > 420 else 12000}
++    G1 X445 F18000
++    G1 X457 F1200
++    G1 X445 F1200
++
++[gcode_macro _RESUME_PURGE]
++gcode:
++    SAVE_GCODE_STATE NAME=resume_purge_state
+     MOVE_FLUSH_POS
++    PURGE_IN_CHUNKS PURGELENGTH={params.PURGE} PURGESPEED=300 PURGE_MAX_CHUNK_LENGTH=120
++    RESTORE_GCODE_STATE NAME=resume_purge_state
+
+
+ [gcode_macro CUT_TIP]
+@@ -891,8 +898,11 @@
+   {% if not local_skip_purge %}
+     RESPOND TYPE=echo MSG="Prime nozzle"
++    MOVE_FLUSH_POS
+     G92 E0
+     G1 E80 F300
++    FLUSH_POOP
+     G1 E80 F150
++    FLUSH_POOP
+   {% else %}
+     RESPOND TYPE=echo MSG="ACE: Purge skipped"
+   {% endif %}
+@@ -915,15 +925,17 @@
+   RESPOND TYPE=echo MSG="G9111 complete."
+
+ [gcode_macro FLUSH_POOP]
+-description: Flush
++description: Cool what hangs at the nozzle and throw it off
+ gcode:
+-  M106 S255  
+-  G4 P1000
+-  G90
+-  G1 X250 F9600
+-  G4 P1000  
+-  TO_THROW_POSITION  SPEED=2000
+-  M106 S0
++  M400
++  _FLUSH_POOP
++
++[gcode_macro _FLUSH_POOP]
++gcode:
++  M106 S255
++  G4 P3000
++  TO_THROW_POSITION
++  M106 S{(printer.fan.speed * 255)|round|int}
+
+ #*# <---------------------- SAVE_CONFIG ---------------------->
+ #*# DO NOT EDIT THIS BLOCK OR BELOW. The contents are auto-generated.
