@@ -42,9 +42,9 @@ Both pages have no login and are only reachable from this computer.
 - **Pull the network cable** while it heats or prints, and watch how long the heaters
   stay on.
 - **Unplug the filament box**, or switch the printer **off and on**.
-
-Nothing is printed without filament. The box pushes it to the nozzle when the printer
-asks for it, or you load a spool by hand with the button next to it.
+- **Change the filament** from Klipper: in Mainsail, switch on "ACE Pro", home, heat the
+  nozzle, then send `T0` to `T3`. Without Klipper, load a spool by hand with the button
+  next to it. Nothing is printed without filament.
 
 ## Stop
 

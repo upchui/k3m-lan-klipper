@@ -63,16 +63,24 @@ def control(command, **arguments):
     assert reply["ok"], reply
 
 
-def klipper(method, **params):
+def klipper(method, timeout=90, **params):
     reply = json.loads(python("klipper", API, json.dumps(
-        dict(id=1, method=method, params=params)), "90"))
+        dict(id=1, method=method, params=params)), str(timeout)))
     if "error" in reply:
         raise RuntimeError(reply["error"]["message"].split("\n")[0])
     return reply["result"]
 
 
-def gcode(script):
-    klipper("gcode/script", script=script)
+def gcode(script, timeout=90):
+    klipper("gcode/script", timeout, script=script)
+
+
+def query(name):
+    return klipper("objects/query", objects={name: None})["status"][name]
+
+
+def box():
+    return json.loads(run("docker", "exec", PROJECT + "-printer-1", "cat", "/run/k3m/ace.json"))
 
 
 def wait(what, condition, timeout):
@@ -129,15 +137,20 @@ def main():
     assert all(abs(a - b) < 0.5 for a, b in zip(axis, (100, 120, 120, 20))), axis
     step("homed, and the motors have moved to where Klipper wants them", start)
 
-    control("load", index=0)
-    gcode("M140 S50\nM104 S200")
-    wait("the nozzle to get hot", lambda: hardware()["nozzle"]["temp"] > 190, 120)
+    gcode("M140 S50\nM104 S210\nSET_PIN PIN=ACE_Pro VALUE=1")
+    wait("the filament box", lambda: query("ace_instance_0")["status"] == "ready", 30)
+    wait("the nozzle to get hot", lambda: hardware()["nozzle"]["temp"] > 200, 120)
+    gcode("T2", 240)
+    tips = [slot["tip"] for slot in box()["slots"]]
+    assert tips[2] >= box()["head"] and not any(tips[:2] + tips[3:]), tips
+    step("the third spool is loaded from the box, through the tunnel", start)
+
     gcode("G1 X100 Y100 Z0.2 F9000\nM83\n" + "".join(
         "G1 X%d Y%d E3 F3000\n" % p for p in ((160, 100), (160, 160), (100, 160), (100, 100)))
         + "M400")
     before = hardware()
     assert before["bed"]["temp"] > 30 and before["printed"] > 3, before
-    step("heated, and printed a square with filament from the box", start)
+    step("printed a square", start)
 
     control("cable", on=False)
     pulled = hardware()["now"]
