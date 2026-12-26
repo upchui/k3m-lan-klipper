@@ -673,8 +673,10 @@ run(struct mcu *m)
         if (seen_power != power_cycles) {
             seen_power = power_cycles;
             board_power_on(m->board);
-            memset(m->ram, 0, RAM_SIZE);
-            uc_ctl_flush_tb(m->uc);
+            // Not behind Unicorn's back: it may know code from there. Making it
+            // forget all code instead takes a gigabyte of memory.
+            static const uint8_t zeros[RAM_SIZE];
+            uc_mem_write(m->uc, RAM_BASE, zeros, RAM_SIZE);
             m->reset = 1;
         }
         if (m->reset)
