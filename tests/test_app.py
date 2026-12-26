@@ -335,6 +335,28 @@ echo 'sleep 4; touch /tmp/moonraker' > /tmp/moonraker.sh""" % (app, app))
         self.assertEqual([self.address + ":%d" % p for p in PORTS],
                          self.listeners())
 
+    def test_follows_a_new_address(self):
+        self.set(allowed_client="192.0.2.50")
+        self.app("start")
+        self.wait(lambda: self.address + ":7021" in self.listeners())
+        harness.run("docker", "exec", self.box.name, "ip", "addr", "flush", "dev", "eth0")
+        time.sleep(6)
+        self.assertEqual(["%s:%d" % (self.address, p) for p in PORTS], self.listeners())
+        harness.run("docker", "exec", self.box.name, "ip", "addr", "add",
+                    "198.51.100.7/24", "dev", "eth0")
+        self.wait(lambda: ["198.51.100.7:%d" % p for p in PORTS] == self.listeners(), 15)
+        self.assertIn("Status: started", self.app("status")[1])
+        self.assertEqual([], self.pids("gklib"))
+        self.app("stop")
+        self.assertEqual([], self.listeners())
+
+    def test_keeps_the_address_of_the_settings(self):
+        self.start()
+        harness.run("docker", "exec", self.box.name, "sh", "-c",
+                    "ip addr flush dev eth0 && ip addr add 198.51.100.7/24 dev eth0")
+        time.sleep(7)
+        self.assertEqual(["%s:%d" % (self.address, p) for p in PORTS], self.listeners())
+
     def test_allowed_client(self):
         self.set(allowed_client="192.0.2.50")
         self.start()

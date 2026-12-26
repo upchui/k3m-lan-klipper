@@ -1,8 +1,8 @@
 {
     "$version": "1",
     "name": "LAN Tunnel K3M",
-    "description": "Kobra 3 Max only. Stops GoKlipper and hands the printer's MCUs and its screen to Klipper on another computer, over wired LAN. Experimental.",
-    "version": "0.4.0",
+    "description": "Runs this Kobra 3 Max with Klipper on your server, over the LAN cable. The screen keeps working. Stop the app to go back to Anycubic's software.",
+    "version": "0.4.1",
     "properties": {
         "bind_address": {
             "display": "Printer's wired IPv4 address (empty: automatic)",

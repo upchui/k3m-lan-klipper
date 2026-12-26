@@ -13,8 +13,8 @@ controls that Klipper.
 | 7020 | the printer's screen: what it says to GoKlipper, `/tmp/unix_uds1` |
 | 7021 | print files for the screen, see `files.py` |
 
-> **Experimental, untested on hardware.** For the first time, follow
-> [docs/first-start.md](../../docs/first-start.md).
+> **Experimental.** So far it has run on one printer, for a few small prints. For the
+> first time, follow [docs/first-start.md](../../docs/first-start.md).
 >
 > **There is no login.** Whoever reaches these ports controls motors and heaters, and
 > can read the print files on the printer.
@@ -52,8 +52,13 @@ set_app_property 90-lan-tunnel-k3m allowed_client ADDRESS_OF_SERVER
 | Setting | Meaning |
 |---|---|
 | `allowed_client` | **Set it.** The address of the server, the only one that may connect. |
-| `bind_address` | The printer's own IPv4 address on the wired adapter. The app listens there and nowhere else. Empty: it finds the address itself, but only with `allowed_client` set. |
+| `bind_address` | The printer's own IPv4 address on the wired adapter. The app listens there and nowhere else. Empty: it finds the address itself, but only with `allowed_client` set, and follows when the printer gets another one. |
 | `main_device`, `nozzle_device` | Serial ports, if the defaults turn out to be wrong |
+
+Give the printer and the server fixed addresses in the router. With a new one of the
+server, the app refuses its connections, and with a new one of the printer, the server does
+not find it. The page "Setup" sets both again. Another network adapter counts as another
+device for the router.
 
 ## Start and stop
 

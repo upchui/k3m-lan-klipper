@@ -4,8 +4,8 @@ Run Klipper for an **Anycubic Kobra 3 Max** in Docker on a server. A small
 [Rinkhals](https://github.com/rinkhals-community/Rinkhals) app on the printer
 passes the serial lines of its two MCUs, and of the ACE Pro, over wired LAN.
 
-> **Experimental. This has never run on a printer.** Everything here was tested
-> in simulation and emulation only. It moves motors and switches heaters, so the first start
+> **Experimental.** Most of it was tested in simulation and emulation, and so far it has
+> run on one printer, for a few small prints. It moves motors and switches heaters, so the first start
 > has to follow [docs/first-start.md](docs/first-start.md), with someone next to
 > the printer and a hand on the power switch.
 

@@ -303,9 +303,26 @@ listen() {
     listeners="$listeners $!"
 }
 
+# The router gave the printer another address, or the cable is in another adapter.
+# While there is none, the listeners can stay: the old one may come back. Sets
+# BIND_ADDRESS. Not if the settings name an address: then only that one is right.
+has_moved() {
+    [ -n "$automatic" ] && [ -z "$(interface_of_address "$BIND_ADDRESS")" ] || return 1
+    new=$(wired_addresses)
+    # Refused ones are in the log once, not every 5 seconds
+    [ "$new" != "$refused" ] || return 1
+    refused=$new
+    [ -n "$new" ] && (BIND_ADDRESS='' && check_settings) || return 1
+    BIND_ADDRESS=$new
+    refused=
+}
+
 # run [ADDRESS]: the one that "start" has checked, if there was one
 run() {
     read_settings
+    automatic=
+    refused=
+    [ -n "$BIND_ADDRESS" ] || automatic=1
     BIND_ADDRESS=$1
     [ -n "$BIND_ADDRESS" ] || wait_for_network
     end_restore
@@ -318,6 +335,20 @@ run() {
         exit 1
     fi
     touch "$USED"
+    while serve; do
+        log "$APP_NAME: the printer's address is now $BIND_ADDRESS"
+        # Ends everything but this script
+        trap : TERM
+        kill 0
+        wait
+        trap - TERM
+    done
+    log "/!\\ $APP_NAME: a listener has died, closing the tunnel"
+    kill 0
+}
+
+# Succeeds when the printer has another address, fails when a listener has died
+serve() {
     listeners=
     RANGE=
     [ -z "$ALLOWED_CLIENT" ] || RANGE=",range=$ALLOWED_CLIENT/32"
@@ -339,10 +370,10 @@ run() {
         # Without gklib, gkapi writes about 7 MB of errors per day. It starts a new
         # file after 1 MB but keeps the old ones, and /tmp is the printer's memory.
         rm -f /tmp/gkapi-[0-9]*.log
+        ! has_moved || return 0
         sleep 5
     done
-    log "/!\\ $APP_NAME: a listener has died, closing the tunnel"
-    kill 0
+    return 1
 }
 
 start() {
