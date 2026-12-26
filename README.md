@@ -42,7 +42,8 @@ docker compose up -d --build     # then open http://localhost:8090
 | Firmware of the main and the nozzle MCU, `gklib`, touchscreen program | Anycubic's own files, **tested in emulation**. Most tests use simple stand-ins |
 | ACE Pro | **simulated**: answers the known commands |
 | Network delay, jitter, loss, interruptions | **simulated** with `tc netem` |
-| Serial ports, MCU boards, heaters, motors, homing, leveling sensor, filament sensor, real ACE Pro, USB network adapter | **untested on hardware** |
+| Serial ports, MCU boards, heaters, motors, homing, bed mesh, real ACE Pro with color changes, USB network adapter | **used on one printer** for a few small prints, not tested systematically |
+| What happens on a real printer when the connection fails while it heats | **untested on hardware**, see [docs/first-start.md](docs/first-start.md) |
 
 The K3M config comes from [ACEPRO](https://github.com/Kobra-S1/ACEPRO), which
 calls it beta. Its filament detection is experimental. What only the printer can
@@ -202,8 +203,7 @@ Needs Docker with Compose and Python 3.9 or newer, no printer. It checks all
 scripts with `shellcheck`, builds every image, and runs the complete stack
 against a simulated printer. `tests/network_limits.py` repeats the network
 measurement, and `tests/emulator.py` runs the [emulated printer](emulator/README.md)
-from the first start to a pulled cable. The same tests are set up as a GitHub workflow, which has not run
-yet.
+from the first start to a pulled cable. GitHub runs `tests/run.sh` at every push to `main`.
 
 ## More
 
