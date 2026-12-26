@@ -1,0 +1,35 @@
+Purge as much as the change of color needs, and not the same length every time.
+
+The colors are the ones of the spools in the ACE. The same color again takes 10 mm, and a spool
+that is in the head already is only primed with 20 mm, because the start of a print draws a
+line of 40 mm anyway.
+
+--- a/config/printer_K3M.cfg
++++ b/config/printer_K3M.cfg
+@@ -512,6 +512,17 @@
+     G1 X457 F1200
+     G1 X445 F1200
+ 
++# Purges as much as the change of color needs, see docker/klipper/color_purge.py.
++# A multiplier below 1 saves filament. Too low, and the old color shows in the print
++[color_purge]
++file: ~/printer_data/config/color_purge.json
++multiplier: 1.0
++
++[gcode_macro _ACE_PURGE]
++gcode:
++    {% set ace = printer.configfile.settings.ace %}
++    COLOR_PURGE USUAL={params.PURGE} SPEED={params.SPEED} ALREADY_PURGED={ace.toolhead_full_purge_length} MAX_CHUNK={ace.purge_max_chunk_length}
++
+ [gcode_macro _RESUME_PURGE]
+ gcode:
+     SAVE_GCODE_STATE NAME=resume_purge_state
+@@ -926,7 +937,7 @@
+     RESPOND TYPE=echo MSG="Prime nozzle"
+     MOVE_FLUSH_POS
+     G92 E0
+-    G1 E80 F300
++    G1 E20 F300
+     FLUSH_POOP
+   {% endif %}
+ 
