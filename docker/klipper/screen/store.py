@@ -1,7 +1,7 @@
 """The print files, on both sides of the tunnel.
 
 The screen lists the files that the printer has. So every G-code file of the
-server gets a short form there, without commands. And what is only on the
+server gets a short form there, which moves nothing. And what is only on the
 printer is copied into a folder of the server before Klipper prints it.
 """
 import asyncio

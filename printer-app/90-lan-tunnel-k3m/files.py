@@ -2,8 +2,8 @@
 """files.py DIRECTORY: answers one request of the server, for the printer's screen.
 
 The screen only shows and prints files that the printer has. So the server
-puts a short form of its own files into DIRECTORY (previews and comments, no
-commands), and fetches a file of the printer when it is to be printed.
+puts a short form of its own files into DIRECTORY (previews and comments, nothing
+that moves or heats), and fetches a file of the printer when it is to be printed.
 
 A request is one line of JSON, and so is the answer. The content of a file
 follows directly after the line that has its "size":

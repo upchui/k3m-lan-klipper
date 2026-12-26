@@ -69,7 +69,7 @@ beside Moonraker: prints do not depend on it, and Klipper cannot tell who has pr
   times per second, and only what has changed is sent. Layers, percent and remaining time
   come from the comments and `M73` lines of the file, `gcode.py`.
 - **Files:** the screen reads the folder of the printer itself. So the server puts a short
-  form of its files there: previews and comments, no commands. They are in the printer's
+  form of its files there: previews and comments, nothing that moves or heats. They are in the printer's
   memory and gone when the tunnel closes. A file that is only on the printer is copied to
   the server before Klipper prints it.
 - **Spools:** which spool to use for each colour is chosen on the screen, which writes that
