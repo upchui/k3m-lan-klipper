@@ -48,6 +48,8 @@ struct tmc_uart {
     uint64_t done;          // up to here it has been turned into bits
     uint64_t bit_time;
     uint64_t start;         // of a message
+    int span;               // bits from there to the last change of the line
+    double reply_bit;       // the bit time for replies
     int edges;              // seen since then, while the bit time is not known
     int level;
     int bits;               // position in the current byte, 0 = waiting for a start bit
@@ -155,7 +157,13 @@ uart_message(struct board *b, uint64_t now)
             uint8_t r[8] = { 0x05, 0xff, reg, v >> 24, v >> 16, v >> 8, v };
             r[7] = crc8(r, 7);
             memcpy(u->reply, r, 8);
-            u->reply_at = now + 8 * u->bit_time;
+            // While motors run, edges come some microseconds late. Four bits are enough
+            // to read a message, but the reply is 80 bits long: measure the whole message
+            u->reply_bit = (double)(u->changed - u->start) / u->span;
+            // 8 bits after the middle of the stop bit, where a driver has read it. The
+            // firmware reads the reply in step with its request, so half a bit counts:
+            // without it, it would look exactly when the line changes
+            u->reply_at = u->changed + (47.5 - u->span) * u->reply_bit;
         }
     }
 }
@@ -205,6 +213,7 @@ uart_sync(struct board *b, uint64_t now, int level)
         u->edges = 1;
     } else if (u->edges && ++u->edges == 5) {
         u->bit_time = (now - u->start) / 4;
+        u->span = 4;
         u->bits = 4;
         u->cur = 5;
         u->edges = 0;
@@ -219,6 +228,8 @@ uart_pin_changed(struct board *b, uint64_t now, int out, int level)
         level = 1;
     if (level == u->level)
         return;
+    if (u->bit_time)
+        u->span += (now - u->changed + u->bit_time / 2) / u->bit_time;
     uart_flush(b, now);
     if (!u->msg_len && !u->bits)
         uart_sync(b, now, level);
@@ -236,7 +247,7 @@ uart_read(struct board *b, uint64_t now)
         uart_flush(b, now);
     if (!u->reply_at || now < u->reply_at)
         return 1;
-    uint64_t bit = (now - u->reply_at) / u->bit_time;
+    uint64_t bit = (now - u->reply_at) / u->reply_bit;
     if (bit >= 80)
         return 1;
     int pos = bit % 10;
