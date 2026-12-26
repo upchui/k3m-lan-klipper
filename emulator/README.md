@@ -37,12 +37,10 @@ Both pages have no login and are only reachable from this computer.
   interface, with the filament box, preheating, and the Rinkhals menu.
 - **Hand the printer over**: "Klipper takes over" starts the tunnel app on Rinkhals'
   web page, as its owner would. The Rinkhals menu on the printer's screen can do it too.
-  The addresses are already set, also when Docker has given out others. Then in Mainsail
-  press "Firmware restart" until Klipper is ready, twice if the server was connected
-  before. The reason is in [architecture.md](../docs/architecture.md). Home, heat, upload
-  a G-code file and print.
+  The addresses are already set, also when Docker has given out others. Klipper on the
+  server connects by itself. Home, heat, upload a G-code file and print.
 - **Pull the network cable** while it heats or prints, and watch how long the heaters
-  stay on.
+  stay on. Plug it in again, and Klipper connects by itself.
 - **Unplug the filament box**, or switch the printer **off and on**.
 - **Change the filament** from Klipper: open "ACE Pro" in Mainsail's menu. It shows the
   slots, loads and unloads them, and runs the dryer, see

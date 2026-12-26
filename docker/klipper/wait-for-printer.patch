@@ -1,0 +1,48 @@
+Wait for a printer that is switched off, as long as it takes, and then use its
+MCUs without help.
+
+- Klipper gives up after 90 seconds and asks for a restart. Here the printer may
+  be off for days, and /run/k3m/NAME exists only while the tunnel is up. So the
+  90 seconds count from then on, and the message says what Klipper waits for.
+- An MCU that lost its host is in shutdown. Klipper asks for a "Firmware restart"
+  then. Now it does it once by itself, as for an MCU with another config.
+
+Applies to Klipper3d/klipper, see versions.env for the commit.
+
+--- a/klippy/klippy.py
++++ b/klippy/klippy.py
+@@ -11,9 +11,8 @@
+ message_ready = "Printer is ready"
+ 
+ message_startup = """
+-Printer is not ready
+-The klippy host software is attempting to connect.  Please
+-retry in a few moments.
++Waiting for the printer
++Klipper connects by itself as soon as the printer is on and its tunnel runs.
+ """
+ 
+ message_restart = """
+--- a/klippy/mcu.py
++++ b/klippy/mcu.py
+@@ -1041,6 +1041,8 @@
+             raise error("MCU '%s' error during config: %s" % (
+                 self._name, self._conn_helper.get_shutdown_msg()))
+         if config_params['is_shutdown']:
++            # Usual after a lost connection. Goes on if this was tried already
++            self._conn_helper.get_restart_helper()._check_restart("is shutdown")
+             raise error("Can not update MCU '%s' config as it is shutdown" % (
+                 self._name,))
+         return config_params
+--- a/klippy/serialhdl.py
++++ b/klippy/serialhdl.py
+@@ -199,6 +199,9 @@
+                 logging.warning("%sUnable to open serial port: %s",
+                              self.warn_prefix, e)
+                 self.reactor.pause(self.reactor.monotonic() + 5.)
++                if not os.path.exists(serialport):
++                    # No tunnel yet, so the time to answer has not begun
++                    start_time = self.reactor.monotonic()
+                 continue
+             stk500v2_leave(serial_dev, self.reactor)
+             ret = self._start_session(serial_dev)

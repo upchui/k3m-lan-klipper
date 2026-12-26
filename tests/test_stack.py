@@ -92,12 +92,13 @@ class EndToEnd(unittest.TestCase):
             self.assertEqual(401, code)
 
 
-class Interruption(unittest.TestCase):
-    """The tunnel breaks while Klipper heats and moves."""
+class Recovery(unittest.TestCase):
+    """What the two classes below share."""
+    subnet = None
 
     @classmethod
     def setUpClass(cls):
-        cls.stack = harness.Stack("interrupt", 221)
+        cls.stack = harness.Stack(cls.__name__.lower(), cls.subnet)
         cls.addClassCleanup(cls.stack.down)
         cls.stack.up()
         cls.stack.wait_state("ready")
@@ -121,49 +122,79 @@ class Interruption(unittest.TestCase):
         time.sleep(2)
         self.assertEqual(state["last_on"], self.stack.mcu()["last_on"])
 
+    def reconnects(self):
+        return re.findall("reconnect: (.*)", self.stack.compose("logs", "klipper"))
+
+    def assertWaits(self):
+        """Klipper notices the loss and waits for the printer, without an error."""
+        started = time.monotonic()
+        self.stack.wait_state("startup", timeout=15)
+        self.assertLess(time.monotonic() - started, 12)
+        self.assertIn("Waiting for the printer", self.stack.info()["state_message"])
+        self.assertRegex(self.reconnects()[-1], "^Lost communication with MCU")
+
     def assertRecovers(self):
-        """The devices come back, and FIRMWARE_RESTART gives a printer that is
-        ready, cold and idle."""
-        for _ in range(60):
-            if "nozzle_mcu" in (ls := self.stack.exec("klipper", "ls", "/run/k3m")) \
-                    and re.search(r"^mcu$", ls, re.M):
-                break
-            time.sleep(0.5)
-        presses = self.stack.firmware_restart()
-        self.assertLessEqual(presses, 2)
+        """Without a person, Klipper gets ready, cold and idle."""
+        self.stack.wait_state("ready", timeout=60)
         self.assertEqual("standby", self.stack.query("print_stats")["state"])
         for heater in "heater_bed", "extruder":
             self.assertEqual(0, self.stack.query(heater)["target"])
         self.assertEqual("", self.stack.query("toolhead")["homed_axes"])
         self.assertEqual(0, self.stack.mcu()["heater"])
-        # And it works
+        # And it works, for longer than a moment
         self.stack.gcode("G28 X")
+        time.sleep(5)
+        self.assertEqual("ready", self.stack.info()["state"])
+        # Mainsail has shown no error on the way
+        for line in self.reconnects():
+            self.assertRegex(line, "^Lost communication|^MCU '.*' shutdown: |^ready again"
+                                   "|^The connection ended while Klipper was connecting")
+
+
+class Interruption(Recovery):
+    """The tunnel breaks while Klipper heats and moves."""
+    subnet = 221
 
     def test_1_cable_pulled(self):
         """Packets vanish without a word, the hardest case for TCP."""
         self.heat()
         cut = time.monotonic()
         self.stack.netem("loss 100%")
-        self.assertLess(self.stack.wait_state("shutdown", timeout=15), 10)
-        self.assertIn("Lost communication with MCU", self.stack.info()["state_message"])
+        self.assertWaits()
         self.assertHeaterOff(cut)
         # Both ends have to give up the dead connection, then it is plugged in
         time.sleep(10)
+        self.assertEqual("startup", self.stack.info()["state"])
         self.stack.netem(None)
         self.assertRecovers()
 
-    def test_2_tunnel_dies_on_the_printer(self):
+    def test_2_cable_loose_for_a_moment(self):
+        """The connection survives, but the MCUs have stopped."""
+        for seconds in 4, 6:
+            self.heat()
+            before = len(self.reconnects())
+            self.stack.netem("loss 100%")
+            time.sleep(seconds)
+            self.stack.netem(None)
+            for _ in range(60):
+                if any("ready again" in line for line in self.reconnects()[before:]):
+                    break
+                time.sleep(0.5)
+            self.assertGreater(len(self.reconnects()), before)
+            self.assertRecovers()
+
+    def test_3_tunnel_dies_on_the_printer(self):
         self.heat()
         cut = time.monotonic()
         self.stack.printer("kill -9 $(ps | grep '[T]CP4-LISTEN' | awk '{print $1}')")
-        self.assertLess(self.stack.wait_state("shutdown", timeout=15), 10)
+        self.assertWaits()
         self.assertHeaterOff(cut)
         self.stack.printer("cd /useremain/home/rinkhals/apps/90-lan-tunnel-k3m;"
                            " sleep 6; ./app.sh start")
         self.assertRecovers()
 
-    def test_3_app_stopped_during_a_print(self):
-        """GoKlipper gets the ports back, and Klipper reports an error."""
+    def test_4_app_stopped_during_a_print(self):
+        """GoKlipper gets the ports back, and Klipper waits until it may use them."""
         self.stack.gcode("G28 X Y\nSET_KINEMATIC_POSITION Z=10")
         self.stack.exec("klipper", "sh", "-c",
                         "for i in 1 2 3 4 5 6 7 8 9; do echo G1 X100 F3000; echo G1 X200; done"
@@ -172,32 +203,63 @@ class Interruption(unittest.TestCase):
         time.sleep(2)
         app = "cd /useremain/home/rinkhals/apps/90-lan-tunnel-k3m; ./app.sh "
         self.stack.printer(app + "stop")
-        self.assertLess(self.stack.wait_state("shutdown", timeout=15), 10)
+        self.assertWaits()
         self.assertRegex(self.stack.printer("ps"), "gklib -a /tmp/unix_uds1")
         # While GoKlipper runs, a restart must not get anywhere
         self.stack.gcode("FIRMWARE_RESTART")
         time.sleep(5)
-        self.assertNotEqual("ready", self.stack.info()["state"])
+        self.assertEqual("startup", self.stack.info()["state"])
         self.stack.printer(app + "start")
-        self.stack.wait_state("ready", "error", timeout=60)
         self.assertRecovers()
+        self.assertIn("ready again, printing long.gcode was lost", self.reconnects())
 
-    def test_4_klipper_container_restarted(self):
+    def test_5_breaks_again_while_klipper_connects(self):
+        """Klipper itself would wait forever for an answer."""
+        app = "cd /useremain/home/rinkhals/apps/90-lan-tunnel-k3m; ./app.sh "
+        for seconds in 1, 2, 3:
+            self.stack.printer(app + "stop")
+            self.stack.wait_state("startup", timeout=15)
+            self.stack.printer(app + "start")
+            self.stack.wait_line()
+            time.sleep(seconds)
+        self.stack.printer(app + "stop\n" + app + "start")
+        self.assertRecovers()
+        self.assertTrue(any("while Klipper was connecting" in r for r in self.reconnects()))
+
+
+class Restart(Recovery):
+    """One end was off, or a person has stopped the printer."""
+    subnet = 224
+
+    def test_1_klipper_container_restarted(self):
         self.heat()
         cut = time.monotonic()
         self.stack.restart_klipper()
-        self.assertHeaterOff(cut)
-        self.stack.wait_state("ready", "error", "shutdown", timeout=60)
+        while self.stack.mcu()["heater"]:
+            self.assertLess(time.monotonic() - cut, 10)
         self.assertRecovers()
 
-    def test_5_printer_off_when_klipper_starts(self):
-        """Klipper waits for the devices and connects when the printer is on."""
+    def test_2_printer_off_when_klipper_starts(self):
+        """Klipper waits for the devices and connects when the printer is on.
+        Unchanged, it would give up after 90 seconds."""
         self.stack.compose("stop", "-t", "1", "printer")
         self.stack.restart_klipper()
-        time.sleep(10)
+        time.sleep(100)
         self.assertEqual("startup", self.stack.info()["state"])
         self.stack.compose("start", "printer")
-        self.stack.wait_state("ready", timeout=60)
+        self.assertRecovers()
+
+    def test_3_emergency_stop_stays(self):
+        """Only a lost connection is repaired without a person."""
+        self.heat()
+        self.stack.api("emergency_stop")
+        time.sleep(8)
+        info = self.stack.info()
+        self.assertEqual("shutdown", info["state"])
+        self.assertIn("Shutdown due to webhooks request", info["state_message"])
+        self.assertEqual(0, self.stack.mcu()["heater"])
+        self.stack.firmware_restart()
+        self.assertRecovers()
 
 
 class Ace(unittest.TestCase):

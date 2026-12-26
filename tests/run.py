@@ -16,6 +16,7 @@ load = unittest.defaultTestLoader.loadTestsFromTestCase
 # Every test of the app has a simulated printer of its own, so split them
 PARALLEL = [(test_stack.EndToEnd.__name__, load(test_stack.EndToEnd)),
             (test_stack.Interruption.__name__, load(test_stack.Interruption)),
+            (test_stack.Restart.__name__, load(test_stack.Restart)),
             (test_stack.Ace.__name__, load(test_stack.Ace)),
             (test_probe.Probe.__name__, load(test_probe.Probe)),
             (test_config.Config.__name__, load(test_config.Config))]

@@ -115,10 +115,10 @@ These are the macros of the K3M config, see ACEPRO's README for their options.
 
 ## Everyday use
 
-- **After the connection was lost**, Klipper stays stopped with heaters off until
-  you act. Press "Firmware restart" in Mainsail **twice**: the first one only
-  reconnects, the second one resets the MCUs. Then home again. If that does not
-  help, switch the printer off and on and start the tunnel again.
+- **After the connection was lost**, Klipper waits and connects again by itself as soon
+  as the printer is back. Heaters are then off, no print is running, and the axes are
+  not homed. A print cannot be continued, Mainsail says so. An emergency stop or
+  a fault of the printer still waits for you to press "Firmware restart".
 - **After every power-on** the printer runs GoKlipper, and you start the tunnel in the
   Rinkhals menu. Once you trust it, you can enable the app there, and it starts by
   itself. Switching it off there gives the printer back to GoKlipper.

@@ -161,6 +161,14 @@ class Stack:
                     info["state_message"]))
             time.sleep(0.25)
 
+    def wait_line(self, timeout=30):
+        """Wait until the server end of the main MCU's line is connected."""
+        start = time.monotonic()
+        while "mcu" not in self.exec("klipper", "ls", "/run/k3m").split():
+            if time.monotonic() - start > timeout:
+                raise RuntimeError("no connection to the printer")
+            time.sleep(0.1)
+
     def firmware_restart(self, timeout=30):
         """As a user would: press it again if it did not work. Returns how
         often it took."""

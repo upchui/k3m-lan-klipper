@@ -16,13 +16,14 @@ RUN python -m venv /opt/venv \
  && /opt/venv/bin/pip install --no-cache-dir -c /src/constraints.txt \
         -r /src/klipper/scripts/klippy-requirements.txt numpy
 COPY ace/ /src/ace/
-COPY docker/klipper/print_first_tool.py /src/
+COPY docker/klipper/print_first_tool.py docker/klipper/wait-for-printer.patch /src/
 RUN mkdir -p /opt/klipper \
  && cp -r /src/klipper/klippy /src/klipper/COPYING /opt/klipper/ \
  && echo "$KLIPPER_VERSION" > /opt/klipper/klippy/.version \
  && cp -r /src/acepro/extras/. /opt/klipper/klippy/extras/ \
  && cp /src/print_first_tool.py /opt/klipper/klippy/extras/ \
  && patch -d /opt/klipper/klippy/extras -p2 < /src/ace/virtual-port.patch \
+ && patch -d /opt/klipper -p1 < /src/wait-for-printer.patch \
  && /opt/venv/bin/python /opt/klipper/klippy/chelper/__init__.py \
  && /opt/venv/bin/python -m compileall -q /opt/klipper/klippy
 COPY config/ /src/config/
@@ -35,7 +36,8 @@ RUN apt-get update \
 COPY --from=build /opt/venv /opt/venv
 COPY --from=build /opt/klipper /opt/klipper
 COPY --from=build /opt/default-config /opt/default-config
-COPY docker/klipper/tunnel.sh docker/klipper/entrypoint.sh docker/klipper/healthcheck.py /usr/local/bin/
+COPY docker/klipper/tunnel.sh docker/klipper/entrypoint.sh docker/klipper/healthcheck.py \
+     docker/klipper/reconnect.py /usr/local/bin/
 # HOME: ace_K3M.cfg keeps its state in ~/printer_data/config/saved_variables.cfg
 ENV HOME=/opt
 RUN useradd --uid 1000 --home-dir /opt --no-create-home klipper \

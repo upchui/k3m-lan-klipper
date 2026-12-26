@@ -62,11 +62,21 @@ What happened in the simulation:
    "Lost communication with MCU". Either way Klipper is in the state "shutdown" and
    the print is over.
 2. The MCUs switch the heaters off by themselves after about 3 seconds.
-3. `tunnel.sh` reconnects as soon as the printer is back.
-4. **Then nothing happens, on purpose.** Klipper does not leave "shutdown" without a
-   person. After two times "Firmware restart" it is ready, with targets at 0, axes not
-   homed and no print running. The first restart only reconnects, and finds
-   MCUs that are still in shutdown. The second one resets them.
+3. `reconnect.py` restarts Klipper, which then waits for the printer in the state
+   "startup". Mainsail shows this as a notice, not as an error.
+4. `tunnel.sh` reconnects as soon as the printer is back, and Klipper connects. It
+   resets MCUs that are still in shutdown.
+5. Klipper is ready, with targets at 0, axes not homed and no print running. If a print
+   was lost, Mainsail shows a dialog that names the file.
+
+**Nothing heats or moves by itself after that.** Only the messages of a lost or late
+connection lead to a restart. Klipper stays stopped after an emergency stop, a fault of a
+heater or sensor, or an error in the config, until a person acts.
+
+Unchanged, Klipper gives up after 90 seconds without a printer, and does not touch an MCU
+that is in shutdown. `docker/klipper/wait-for-printer.patch` changes both.
+And if the connection ends again while Klipper connects, it waits forever for an
+answer. `reconnect.py` notices that too and restarts it.
 
 A print cannot survive this. The MCU plans only a fraction of a second ahead, and
 its position is lost.

@@ -20,6 +20,7 @@ tunnel.sh nozzle_mcu 7005 &
 case ${ACE_TUNNEL:-0} in
     1) tunnel.sh ace 7010 & ;;
 esac
+/opt/venv/bin/python /usr/local/bin/reconnect.py &
 
 exec /opt/venv/bin/python /opt/klipper/klippy/klippy.py \
     "$data/config/printer.cfg" \

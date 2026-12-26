@@ -66,9 +66,8 @@ be exactly what has failed.
       disabled.
 - [ ] Start the app, on Rinkhals' web page, over SSH or by tapping its name in the
       Rinkhals menu. Not with the checkbox in the list, that also enables it.
-- [ ] Within a minute Klipper is "ready". If the MCUs do not answer, press "Firmware
-      restart" once or twice. If that does not help, switch the printer off and on
-      and start the app again.
+- [ ] Within a minute Klipper is "ready", without a click. If it is not, look at the
+      message in Mainsail, then switch the printer off and on and start the app again.
 - [ ] Nothing heats: both targets are 0 and the power drawn stays low.
 - [ ] In `klippy.log`, both MCUs are listed with their firmware version. **Write it
       down.** Search the log for `Unable to` and `error`.
@@ -105,8 +104,8 @@ The bed hangs on the main MCU, the nozzle on the nozzle MCU, so **test both**.
       cable** out of the printer.
 - [ ] The power drawn has to fall within 10 seconds, and the thermometer must not
       rise further after a minute.
-- [ ] Plug the cable in. Press "Firmware restart" twice. Klipper is ready, both
-      targets are 0, nothing heats.
+- [ ] Plug the cable in. Within a minute, Klipper is ready again by itself. Both
+      targets are 0, nothing heats, nothing moves.
 - [ ] Let it cool, then the same with the nozzle: set 100 °C, pull at about 50 °C.
 - [ ] Once more with the bed, this time end Klipper on the server instead of
       pulling the cable: `docker compose kill klipper`. Then
