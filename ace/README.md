@@ -1,7 +1,7 @@
 # ACE Pro
 
 **Off by default.** Print from a plain spool until that works, then switch the
-ACE on. All of this was tested against a simulated ACE only.
+ACE on. It has printed with several colors on a real printer.
 
 There are two ways to connect the ACE Pro (gen 1) to a Klipper on the server:
 

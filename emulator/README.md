@@ -8,6 +8,8 @@ app from a USB stick, and hands its motors and heaters over to Klipper on the
 > **This is not a printer.** What works here is "tested in emulation". It does not
 > replace a single step of [first-start.md](../docs/first-start.md).
 
+![The emulated printer with its touchscreen and the ACE Pro, in the browser](../docs/images/emulator.png)
+
 ## Start
 
 Needs Docker with Compose 2.20 or newer, about 6 GB of disk space, and internet for

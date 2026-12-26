@@ -3,7 +3,7 @@
 
 const EN = {
     title: 'Set up the printer',
-    untested: 'Only tested with an emulated printer, never on a real one. For the first time, go through docs/first-start.md and stay next to the printer, with a hand on its power switch.',
+    untested: 'Tested on one real Kobra 3 Max so far. For the first time, go through docs/first-start.md and stay next to the printer, with a hand on its power switch.',
     connect: 'Connect',
     connectText: 'The printer needs Rinkhals, an open SSH access and a network cable. "Check" only looks and changes nothing.',
     host: 'Address of the printer',
@@ -80,7 +80,7 @@ const EN = {
 
 const DE = {
     title: 'Drucker einrichten',
-    untested: 'Bisher nur mit einem emulierten Drucker getestet, noch nie an einem echten. Geh beim ersten Mal docs/first-start.md durch und bleib neben dem Drucker, mit der Hand am Netzschalter.',
+    untested: 'Bisher an einem echten Kobra 3 Max getestet. Geh beim ersten Mal docs/first-start.md durch und bleib neben dem Drucker, mit der Hand am Netzschalter.',
     connect: 'Verbinden',
     connectText: 'Der Drucker braucht Rinkhals mit SSH und ein Netzwerkkabel. „Prüfen“ sieht nur nach und ändert nichts.',
     host: 'Adresse des Druckers',

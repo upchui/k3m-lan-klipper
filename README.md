@@ -1,13 +1,41 @@
 # k3m-lan-klipper
 
-Run Klipper for an **Anycubic Kobra 3 Max** in Docker on a server. A small
-[Rinkhals](https://github.com/rinkhals-community/Rinkhals) app on the printer
-passes the serial lines of its two MCUs, and of the ACE Pro, over wired LAN.
+**Klipper for the Anycubic Kobra 3 Max, on your own server. The printer's original
+touchscreen keeps working.**
 
-> **Read this first.** Most of it was tested in simulation and emulation, and so far it has
-> run on one printer, for a few small prints. It moves motors and switches heaters, so the first start
-> has to follow [docs/first-start.md](docs/first-start.md), with someone next to
-> the printer and a hand on the power switch.
+A small [Rinkhals](https://github.com/rinkhals-community/Rinkhals) app on the printer passes
+the serial lines of its two MCUs, and of the ACE Pro, over wired LAN. Klipper, Moonraker and
+Mainsail run in Docker on the server.
+
+![Mainsail during a print, with the entries "ACE Pro" and "Setup" in the menu](docs/images/mainsail.png)
+*The pictures were taken with a simulated and with the emulated printer.*
+
+## What it can do
+
+- **The original touchscreen stays in use.** Anycubic's own programs run unchanged, and the
+  server answers them in GoKlipper's place. Start, pause and stop prints there, follow the
+  progress, set temperatures and spools.
+- **One command on the server**, `docker compose up -d`. A page in Mainsail then installs the app
+  on the printer, changes its settings, and removes it again.
+- **ACE Pro in Mainsail:** slots, dryer with presets, filament backup, and purging that is
+  calculated for each pair of colors.
+- **Files from Anycubic's slicer print as they are.**
+- **Connects again by itself** after the connection was lost. Nothing heats or moves on its own then.
+- **A whole emulated printer** to [try it without one](#try-it-without-a-printer).
+
+| ACE Pro in Mainsail | The original touchscreen |
+|---|---|
+| <img src="docs/images/ace-pro.png" width="620" alt="Page &quot;ACE Pro&quot; with four spools"> | <img src="docs/images/touchscreen.png" width="236" alt="Home page of Anycubic's touchscreen"> |
+
+**Contents:** [Try it](#try-it-without-a-printer) · [What is tested](#what-is-tested) ·
+[What changes](#what-changes-when-you-use-it) · [Requirements](#requirements) · [Setup](#setup) ·
+[Everyday use](#everyday-use) · [Uninstall](#uninstall) · [More](#more)
+
+> **Read this first.** It moves motors and switches heaters. The first start has to follow
+> [docs/first-start.md](docs/first-start.md), with someone next to the printer and a hand on the
+> power switch.
+
+## How it works
 
 ```
 Printer (Rinkhals)                      Docker host, same wired LAN
@@ -26,24 +54,29 @@ When it cannot keep up, a print stops with "Timer too close".
 on emulated hardware, with Rinkhals and the tunnel app installed from an emulated USB
 stick, and a 3D view of the printer, its touchscreen and the ACE Pro in the browser.
 
+![The emulated printer with its touchscreen and the ACE Pro, in the browser](docs/images/emulator.png)
+
 ```sh
 cd emulator
 docker compose up -d --build     # then open http://localhost:8090
 ```
 
-## What is tested, and what is not
+## What is tested
 
-| | State |
-|---|---|
-| Klipper with the K3M config, Moonraker, Mainsail, the tunnel, ACE driver | the real programs, **tested in simulation** |
-| Printer app | the real script, **tested in simulation** under BusyBox `ash` with Rinkhals' own `tools.sh`, and **in emulation** on Anycubic's firmware 2.5.3.4 with the real Rinkhals |
-| Page "Setup": install, set and remove the app over SSH | the real program, **tested in simulation**, and by hand **in emulation** on firmware 2.5.3.4 with the real Rinkhals |
-| Probe script | the real script, **tested in simulation** |
-| Firmware of the main and the nozzle MCU, `gklib`, touchscreen program | Anycubic's own files, **tested in emulation**. Most tests use simple stand-ins |
-| ACE Pro | **simulated**: answers the known commands |
-| Network delay, jitter, loss, interruptions | **simulated** with `tc netem` |
-| Serial ports, MCU boards, heaters, motors, homing, bed mesh, real ACE Pro with color changes, USB network adapter | **used on one printer** for a few small prints, not tested systematically |
-| What happens on a real printer when the connection fails while it heats | **untested on hardware**, see [docs/first-start.md](docs/first-start.md) |
+**On a real Kobra 3 Max** with firmware 2.5.3.4 and Rinkhals 20261214_01_test, so far on one printer:
+
+- the tunnel over a USB network adapter, with Klipper, Moonraker and Mainsail
+- heaters, motors, homing and bed mesh
+- prints, also with several colors from the ACE Pro
+- the page "Setup"
+
+**In simulation and emulation**, again and again by the [tests](#tests): the same programs, and
+also delay, loss and interruptions of the network. The emulator runs Anycubic's own firmware,
+also that of both MCUs.
+
+**Do this one yourself, on your printer:** pull the network cable while it heats. In emulation, the
+heaters go off after 3 seconds. No test of it on a real printer is written down yet, see
+[step 4 of the first start](docs/first-start.md#4-cut-the-network-while-heating).
 
 The K3M config comes from [ACEPRO](https://github.com/Kobra-S1/ACEPRO), which
 calls it beta, also its filament detection. What only the printer can

@@ -1,7 +1,7 @@
 # First start on the printer
 
-A checklist for the first time. Nothing here has been done on a printer yet, so
-every step is a test. Do them in this order and **do not go on when a step
+A checklist for the first time. The project prints on a real Kobra 3 Max, but yours
+may differ, so every step is a test. Do them in this order and **do not go on when a step
 fails**.
 
 > **Until step 6 is done, someone stands next to the printer with a hand on the
