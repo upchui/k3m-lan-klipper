@@ -111,6 +111,9 @@ def install(setup, userdata, useremain):
     for path in userdata.rglob("*"):
         if path.suffix == ".sh" or path.name in ("gklib", "gkapi", "gkcam", "K3SysUi", "channel"):
             path.chmod(0o755)
+    # What the owner chooses on the screen at the first start. Without it the screen
+    # asks, and then waits for a Wi-Fi, which does not exist here.
+    (gk / "config/para.cfg").write_text('{"ParaConfig": {"language": "English"}}')
     models = useremain / "app/gk/gcodes/test_model"
     if (setup / "app/gcodes").is_dir():
         shutil.copytree(setup / "app/gcodes", models)

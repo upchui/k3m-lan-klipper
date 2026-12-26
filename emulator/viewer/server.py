@@ -76,8 +76,12 @@ class Tunnel:
 
     async def switch(self, on):
         if on:
-            await self.call("PUT", "/config", bind_address=socket.gethostbyname("printer"),
-                            allowed_client=socket.gethostbyname("server"))
+            try:
+                addresses = [socket.gethostbyname(name) for name in ("printer", "server")]
+            except socket.gaierror:
+                raise ValueError("the container of the printer or of Klipper is not running")
+            await self.call("PUT", "/config", bind_address=addresses[0],
+                            allowed_client=addresses[1])
         await self.call("POST", "/action", action="start" if on else "stop")
         await self.look()
         if on and not self.running:

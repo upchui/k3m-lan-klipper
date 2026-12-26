@@ -93,7 +93,7 @@ class Qmp:
 
 class Printer:
     def __init__(self):
-        self.status = dict(power=False, booted=False, cable=True, stick=None,
+        self.status = dict(power=False, booted=False, address=None, cable=True, stick=None,
                            backlight=0, buzzer=0, installed=[], started=None)
         self.signals = asyncio.Queue()   # "reboot", and "beep" after a long one
         self.booted = asyncio.Event()
@@ -118,9 +118,14 @@ class Printer:
                         "ip link set eth0 master br0", "ip link set tap0 master br0",
                         "ip link set tap0 up", "ip link set br0 up"):
             sh(*command.split())
-        threading.Thread(target=dhcp.serve, args=("br0", interface, gateway),
+        threading.Thread(target=dhcp.serve, args=("br0", interface, gateway, self.asked),
                          daemon=True).start()
-        log("the printer gets the address %s" % interface)
+        self.address = interface
+
+    def asked(self):
+        if not self.status["address"]:
+            log("the printer has asked for its address, it gets %s" % self.address)
+            self.update(address=str(self.address.ip))
 
     # Power
 
@@ -183,7 +188,8 @@ class Printer:
         self.qmp = Qmp(self.on_event)
         await asyncio.wait_for(self.qmp.connect(RUN / "qmp.sock"), 30)
         self.received = self.world.mcu[0].rx_bytes
-        self.update(power=True, booted=False, stick=None, buzzer=0, started=time.time())
+        self.update(power=True, booted=False, address=None, stick=None, buzzer=0,
+                    started=time.time())
 
     async def power_cycle(self):
         """Computer and MCUs lose power, unlike with a reboot."""

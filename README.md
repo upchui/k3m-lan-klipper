@@ -5,7 +5,7 @@ Run Klipper for an **Anycubic Kobra 3 Max** in Docker on a server. A small
 passes the serial lines of its two MCUs, and of the ACE Pro, over wired LAN.
 
 > **Experimental. This has never run on a printer.** Everything here was tested
-> in simulation only. It moves motors and switches heaters, so the first start
+> in simulation and emulation only. It moves motors and switches heaters, so the first start
 > has to follow [docs/first-start.md](docs/first-start.md), with someone next to
 > the printer and a hand on the power switch.
 
@@ -19,16 +19,28 @@ Printer (Rinkhals)                      Docker host, same wired LAN
 Why: the printer's own computer has one slow core and about 213 MB of memory.
 When it cannot keep up, a print stops with "Timer too close".
 
+## Try it without a printer
+
+[emulator/](emulator/README.md) is a whole Kobra 3 Max in Docker: Anycubic's own firmware
+on emulated hardware, with Rinkhals and the tunnel app installed from an emulated USB
+stick, and a 3D view of the printer, its touchscreen and the ACE Pro in the browser.
+
+```sh
+cd emulator
+docker compose up -d --build     # then open http://localhost:8090
+```
+
 ## What is tested, and what is not
 
 | | State |
 |---|---|
 | Klipper with the K3M config, Moonraker, Mainsail, the tunnel, ACE driver | the real programs, **tested in simulation** |
-| Printer app and probe script | the real scripts, **tested in simulation** under BusyBox `ash` with Rinkhals' own `tools.sh` |
-| Main MCU, nozzle MCU | **simulated**: Klipper's Linux MCU with made-up sensors and endstops |
-| `gklib`, ACE Pro | **simulated**: small stand-ins |
+| Printer app | the real script, **tested in simulation** under BusyBox `ash` with Rinkhals' own `tools.sh`, and **in emulation** on Anycubic's firmware 2.5.3.4 with the real Rinkhals |
+| Probe script | the real script, **tested in simulation** |
+| Firmware of the main and the nozzle MCU, `gklib`, touchscreen program | Anycubic's own files, **tested in emulation**. Most tests use simple stand-ins |
+| ACE Pro | **simulated**: answers the known commands |
 | Network delay, jitter, loss, interruptions | **simulated** with `tc netem` |
-| Serial ports, MCU firmware, heaters, motors, homing, leveling sensor, filament sensor, real ACE Pro, USB network adapter | **untested on hardware** |
+| Serial ports, MCU boards, heaters, motors, homing, leveling sensor, filament sensor, real ACE Pro, USB network adapter | **untested on hardware** |
 
 The K3M config comes from [ACEPRO](https://github.com/Kobra-S1/ACEPRO), which
 calls it beta. Its filament detection is experimental. What only the printer can
@@ -138,12 +150,14 @@ These are the macros of the K3M config, see ACEPRO's README for their options.
 Needs Docker with Compose and Python 3.9 or newer, no printer. It checks all
 scripts with `shellcheck`, builds every image, and runs the complete stack
 against a simulated printer. `tests/network_limits.py` repeats the network
-measurement. The same tests are set up as a GitHub workflow, which has not run
+measurement, and `tests/emulator.py` runs the [emulated printer](emulator/README.md)
+from the first start to a pulled cable. The same tests are set up as a GitHub workflow, which has not run
 yet.
 
 ## More
 
 - [docs/architecture.md](docs/architecture.md): how it works and why
+- [emulator/README.md](emulator/README.md): the emulated printer
 - [docs/first-start.md](docs/first-start.md): checklist for the first time
 - [docs/rollback.md](docs/rollback.md): back to GoKlipper
 - [docs/open-questions.md](docs/open-questions.md): what is not known yet

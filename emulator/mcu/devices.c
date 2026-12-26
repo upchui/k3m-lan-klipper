@@ -10,6 +10,7 @@
 // This file may be distributed under the terms of the GNU GPLv3 license.
 
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -133,8 +134,11 @@ uart_message(struct board *b, uint64_t now)
     if (u->msg_len < 4 || u->msg_len < len)
         return;
     u->msg_len = 0;
-    if ((m[0] & 0x0f) != 5 || crc8(m, len - 1) != m[len - 1])
+    if ((m[0] & 0x0f) != 5 || crc8(m, len - 1) != m[len - 1]) {
+        fprintf(stderr, "emulator: a motor driver cannot read %02x %02x %02x %02x (bit %.1f us)\n",
+                m[0], m[1], m[2], m[3], u->bit_time / b->freq * 1e6);
         return;
+    }
     for (int i = 0; i < b->num_drivers; i++) {
         struct driver *d = &b->drivers[i];
         if (d->uart_address != m[1])

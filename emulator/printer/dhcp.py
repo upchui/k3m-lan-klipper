@@ -61,7 +61,7 @@ def answer(frame, interface, gateway):
     return frame[6:12] + SERVER_MAC + b"\x08\x00" + header + datagram
 
 
-def serve(device, interface, gateway):
+def serve(device, interface, gateway, log):
     """Runs until the program ends: for a thread."""
     gateway = gateway and ipaddress.ip_address(gateway)
     with socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(0x0800)) as s:
@@ -70,3 +70,4 @@ def serve(device, interface, gateway):
             reply = answer(s.recv(2048), interface, gateway)
             if reply:
                 s.send(reply)
+                log()

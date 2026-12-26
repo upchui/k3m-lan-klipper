@@ -1,0 +1,105 @@
+# The emulated Kobra 3 Max
+
+A whole printer in Docker containers, to try this project without one: Anycubic's
+own firmware runs unchanged on emulated hardware, installs Rinkhals and the tunnel
+app from a USB stick, and hands its motors and heaters over to Klipper on the
+"server". A 3D view in the browser shows what the hardware does.
+
+> **This is not a printer.** What works here is "tested in emulation". It does not
+> replace a single step of [first-start.md](../docs/first-start.md).
+
+## Start
+
+Needs Docker with Compose 2.20 or newer, about 6 GB of disk space, and internet for
+the first start. Tested on x86-64 only.
+
+```sh
+cd emulator
+docker compose up -d --build
+```
+
+| Open | Shows |
+|---|---|
+| <http://localhost:8090> | the printer in 3D |
+| <http://localhost:8091> | Mainsail of Klipper on the server |
+
+The first time, this compiles an emulator, downloads Anycubic's firmware and Rinkhals
+from their public addresses, and checks both files. Then the printer starts, gets
+Rinkhals from an emulated USB stick, restarts by itself, and gets the tunnel app the
+same way. `docker compose logs -f printer` says how far it is: ready at "everything is
+installed". Later starts take about a minute.
+
+Both pages have no login and are only reachable from this computer.
+
+## Try
+
+- **Touch the printer's screen**: "View: Screen", then click. It is the real user
+  interface, with the filament box, preheating, and the Rinkhals menu.
+- **Hand the printer over**: "Klipper takes over" starts the tunnel app on Rinkhals'
+  web page, as its owner would. Then in Mainsail press "Firmware restart" until
+  Klipper is ready, twice if the server was connected before. The reason is in
+  [architecture.md](../docs/architecture.md). Home, heat, upload a G-code file and print.
+- **Pull the network cable** while it heats or prints, and watch how long the heaters
+  stay on.
+- **Unplug the filament box**, or switch the printer **off and on**.
+
+Filament goes from the box to the nozzle only as far as the printer moves it: nothing
+is loaded at the beginning.
+
+## Stop
+
+```sh
+docker compose down       # keeps the printer as it is
+docker compose down -v    # forgets everything: next time it is a new printer
+```
+
+## What is real and what is not
+
+| Part | Here |
+|---|---|
+| Kernel, system, `gklib`, `gkapi`, `K3SysUi`, Rinkhals, tunnel app | the original files, unchanged |
+| Firmware of the two MCU boards | the original file, on an emulated Cortex-M |
+| Klipper, Moonraker, Mainsail | the same containers as for a real printer |
+| Printer's processor and chips (RV1106) | emulated in QEMU, see `printer/qemu/` |
+| Motor drivers, sensors, strain gauge, accelerometer | emulated at their pins |
+| Motion, heat, bed, filament | simple models with made-up numbers |
+| Filament box (ACE Pro) | answers the known USB commands. Not the original firmware |
+| Wired network | a USB adapter with ASIX' name for its maker, but a simpler protocol |
+| Wi-Fi, Bluetooth, camera, video encoder, AI | missing. The printer finds none |
+| Anycubic's cloud | not reachable: the printer has no way to the internet |
+
+So the emulator can show that the software fits together: starting, stopping, taking
+over the MCUs, what a lost connection does, whether the heaters go off. It **cannot**
+show print quality, real temperatures, wiring, whether your USB adapter works, or how
+fast the printer's processor is.
+
+The only things made for the emulator are the sizes of the storage's partitions, which
+are not public, and the choice of the language, so that the printer does not ask for a
+Wi-Fi that it cannot have.
+
+## What it uses
+
+At most 3 processor cores and 1.4 GB of memory, set in `emulator.yaml` and
+`server.yaml`. Everything else on the computer goes first. When nothing moves, it is
+about a third of a core and 0.6 GB.
+
+## How it works
+
+```
+browser ── viewer ──┬── printer: QEMU ── serial lines ── MCU emulator ── motors, heaters, sensors
+                    │               └─── USB ── filament box, network adapter, stick
+                    └── Mainsail ── Moonraker ── Klipper ═══ tunnel over the network ═══╝
+```
+
+| Directory | Holds |
+|---|---|
+| `printer/firmware.py` | downloads the firmware and builds the storage of a new printer |
+| `printer/start.py` | power, USB stick, network cable; starts QEMU as the boot loader would |
+| `printer/qemu/` | the printer's chip as a QEMU machine |
+| `printer/ace.py` | the filament box |
+| `mcu/` | both MCU boards and the mechanics behind them |
+| `viewer/` | the 3D view |
+
+Anycubic's firmware is proprietary. It is not in this repo and not in the images: each
+user downloads it, and it stays in a Docker volume on their computer. The password of
+the package is read from Rinkhals' documentation at that moment.
