@@ -55,15 +55,18 @@ be exactly what has failed.
 
 ## 2. Connect. No heating, no movement
 
-- [ ] Server: fill in `docker/.env` with `ACE_TUNNEL=0`, then
-      `docker compose up -d --build` in `docker/`. Mainsail shows that Klipper is
-      waiting for the MCU.
-- [ ] Put your printer's own PID values into `printer.cfg` in Mainsail. They are
-      in `printer_mutable.cfg`, the ones to replace are at the end of the file
-      under `[extruder]` and `[heater_bed]`.
-- [ ] Printer: install the app and set `allowed_client`, see
-      the [app's README](../printer-app/90-lan-tunnel-k3m/README.md). Leave it
-      disabled.
+- [ ] Server: fill in `docker/.env`, then `docker compose up -d --build` in `docker/`.
+      Mainsail shows that Klipper is waiting for the MCU.
+- [ ] In Mainsail, open "Setup", enter the address of the printer's **cable**, user and
+      password, and press "Check the printer". It lists no problem, and the model, the
+      addresses and the versions are right.
+- [ ] Settings on that page: "Start the tunnel now" **off**, "Start the tunnel whenever the
+      printer is switched on" **off**, "Connect the ACE Pro too" **off**, the printer's own
+      PID values **on**. Compare these with your `printer_mutable.cfg`. If the page does not
+      offer them, put them into `printer.cfg` by hand, at the end of the file under
+      `[extruder]` and `[heater_bed]`.
+- [ ] Press "Install". GoKlipper keeps running, and the touchscreen still shows
+      temperatures. In Rinkhals' menu, the app is there and not enabled.
 - [ ] Start the app, on Rinkhals' web page, over SSH or by tapping its name in the
       Rinkhals menu. Not with the checkbox in the list, that also enables it.
 - [ ] Within a minute Klipper is "ready", without a click. If it is not, look at the

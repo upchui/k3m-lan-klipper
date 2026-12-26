@@ -45,9 +45,12 @@ both MCUs with their firmware's own command, and starts GoKlipper and the printe
 Moonraker again. In the emulated printer this works. On hardware it is untested: if the
 touchscreen shows no temperatures after two minutes, do the steps above.
 
+"Uninstall" on the page "Setup" in Mainsail does the same and then removes the app. It says
+so when GoKlipper does not answer.
+
 ## Remove everything
 
-Printer, after the steps above:
+Printer: "Uninstall" on the page "Setup" in Mainsail. Or by hand, after the steps above:
 
 ```sh
 rm -r /useremain/home/rinkhals/apps/90-lan-tunnel-k3m

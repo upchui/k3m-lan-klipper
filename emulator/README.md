@@ -40,6 +40,9 @@ Both pages have no login and are only reachable from this computer.
   The addresses are already set, also when Docker has given out others. Klipper on the
   server connects by itself. Home, heat, upload a G-code file and print. The printer's own
   screen keeps working: it shows and controls the print on the server.
+- **Install the tunnel app from Mainsail**, as with a real printer: "Setup" in the menu. The
+  address of the printer is `printer`, the user `root`, and the password the default one in
+  Rinkhals' documentation. "Uninstall" there takes the app off again.
 - **Pull the network cable** while it heats or prints, and watch how long the heaters
   stay on. Plug it in again, and Klipper connects by itself.
 - **Unplug the filament box**, or switch the printer **off and on**.
@@ -50,7 +53,8 @@ Both pages have no login and are only reachable from this computer.
   printed without filament.
 - **Update the tunnel app** after a change to this repo: `./printer-app/build-swu.sh`, drag
   `dist/lan-tunnel-k3m.swu` onto the page, then switch the tunnel off and on. A printer that
-  is already installed keeps its version otherwise.
+  is already installed keeps its version otherwise. The page "Setup" can do it too, after the
+  server's containers were built again.
 - **Print from a USB stick**: drag a G-code file onto the page. It is copied to an emulated
   stick, and the stick is plugged in. On the printer's screen: "Print", then the USB symbol.
   Leave "Leveling" on for the first print of a new printer. An update package (`.swu`) goes

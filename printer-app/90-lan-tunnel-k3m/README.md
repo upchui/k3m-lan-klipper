@@ -21,6 +21,10 @@ controls that Klipper.
 
 ## Install
 
+The easy way is the page **"Setup"** in the server's Mainsail, see the
+[main README](../../README.md#setup). It installs the app over SSH, sets it, and can remove it
+again. Without it:
+
 1. On your computer: `./printer-app/build-swu.sh`. It creates
    `dist/lan-tunnel-k3m.swu`. Needs Docker.
 2. Install it like any other Rinkhals app: copy it as `aGVscF9zb3Nf/update.swu`
@@ -32,10 +36,13 @@ always brings GoKlipper back.
 
 ## Configure
 
-On Rinkhals' web page, `http://PRINTER_IP:8090`: "Apps", then "Configure". This
-exists in Rinkhals 20261214_01_test, an older version may not have it. On the
-printer's screen this does not work in that version: the pencil next to a setting only
-causes an error in Rinkhals. Or over SSH on the printer:
+The page "Setup" sets `allowed_client` to the address at which the printer sees the server, and
+`bind_address` only if there are several wired ones.
+
+By hand it works on Rinkhals' web page, `http://PRINTER_IP:8090`: "Apps", then "Configure".
+This exists in Rinkhals 20261214_01_test, an older version may not have it. On the printer's
+screen this does not work in that version: the pencil next to a setting only causes an error
+in Rinkhals. Or over SSH on the printer:
 
 ```sh
 . /useremain/rinkhals/.current/tools.sh
@@ -131,7 +138,8 @@ on there is a link `Mainsail` in the folder of the print files. `reset-mcu.py`,
 
 ## Remove
 
-Go back to GoKlipper first, see [docs/rollback.md](../../docs/rollback.md). Then:
+With "Uninstall" on the page "Setup" in Mainsail. Or by hand: go back to GoKlipper first, see
+[docs/rollback.md](../../docs/rollback.md). Then:
 
 ```sh
 rm -r /useremain/home/rinkhals/apps/90-lan-tunnel-k3m

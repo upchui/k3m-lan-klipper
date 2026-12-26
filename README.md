@@ -37,6 +37,7 @@ docker compose up -d --build     # then open http://localhost:8090
 |---|---|
 | Klipper with the K3M config, Moonraker, Mainsail, the tunnel, ACE driver | the real programs, **tested in simulation** |
 | Printer app | the real script, **tested in simulation** under BusyBox `ash` with Rinkhals' own `tools.sh`, and **in emulation** on Anycubic's firmware 2.5.3.4 with the real Rinkhals |
+| Page "Setup": install, set and remove the app over SSH | the real program, **tested by hand in emulation**, on firmware 2.5.3.4 with the real Rinkhals. There is no automatic test yet |
 | Probe script | the real script, **tested in simulation** |
 | Firmware of the main and the nozzle MCU, `gklib`, touchscreen program | Anycubic's own files, **tested in emulation**. Most tests use simple stand-ins |
 | ACE Pro | **simulated**: answers the known commands |
@@ -97,15 +98,32 @@ cp .env.example .env      # then fill it in, the file explains each setting
 docker compose up -d --build
 ```
 
-Open Mainsail at the address and port you have set. Klipper waits until the
-printer appears.
+Open Mainsail at the address and port you have set.
 
 **Printer**
 
-Build the package on your computer with `./printer-app/build-swu.sh`, then
-install and configure it as described in the
-[app's README](printer-app/90-lan-tunnel-k3m/README.md). Installing does not
-start it.
+It needs Rinkhals and the network cable, and has to be idle.
+
+1. In Mainsail's menu, open **"Setup"**. Enter the printer's address and the user and
+   password for SSH. The default ones are in Rinkhals' documentation.
+2. "Check the printer" only looks: model, versions, cable, serial ports, free space. What
+   speaks against an installation is listed there.
+3. Choose the settings and press "Install". The page copies the app to the printer, allows
+   only this server to connect, and sets the server. If you leave "Start the tunnel now"
+   on, it also **stops GoKlipper** and waits until Klipper is ready.
+
+The same page changes the settings later, puts a newer version of the app on the printer, and
+**uninstalls** it. While the server prints, it is locked.
+
+> The password goes from your browser to the server without encryption, like everything in
+> Mainsail. The server uses it for this one job and does not store it. The connection from
+> there to the printer is encrypted. At the first connection, the server cannot know whether
+> it is really your printer. Later it notices if another device answers.
+
+Without the page, for example if SSH is switched off: build the package with
+`./printer-app/build-swu.sh`, install and configure it as described in the
+[app's README](printer-app/90-lan-tunnel-k3m/README.md), and set `PRINTER_IP` in
+`docker/.env`.
 
 **Slicer**
 
@@ -140,6 +158,8 @@ These are the macros of the K3M config, see ACEPRO's README for their options.
   For a print from the printer's screen, its button "Leveling" decides about the bed. It is
   on each time you open a file. Without these switches your config is from before they
   existed, see "Update".
+- **The menu has no "Setup"?** Then you have a menu of your own in `.theme/navi.json`, which
+  an update does not change. The page is at `/setup/index.html`.
 - **Your config** is in the volume `config`, edit it in Mainsail. An update never
   overwrites it. The defaults of a new version are in the image under
   `/opt/default-config`.
@@ -159,8 +179,9 @@ These are the macros of the K3M config, see ACEPRO's README for their options.
 
 ## Uninstall
 
-1. Go back to GoKlipper: [docs/rollback.md](docs/rollback.md). It also covers
-   removing the app from the printer.
+1. In Mainsail, "Setup": enter the password, "Check the printer", then "Uninstall". This
+   removes the app and starts GoKlipper again. If GoKlipper does not come back, or without the
+   page: [docs/rollback.md](docs/rollback.md).
 2. On the server, in `docker/`: `docker compose down`. With `--volumes` this also
    **deletes your config, G-code files, logs and print history**.
 

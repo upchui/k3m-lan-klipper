@@ -170,8 +170,9 @@ task. To be looked at with the printer:
   `tunnel.log` says so.
 - **How to find out:** step 2 for the temperatures, step 6 for a print. What the server
   could not answer is in `docker compose logs klipper`, in the lines with `screen:`.
-- **Until then:** Mainsail does everything. If the screen disturbs, set `SCREEN=0` in
-  `docker/.env` and run `docker compose up -d`.
+- **Until then:** Mainsail does everything. If the screen disturbs, switch "The printer's
+  screen shows and controls this Klipper" off on the page "Setup" and install again. If the
+  printer was not set up there: `SCREEN=0` in `docker/.env`, then `docker compose up -d`.
 
 ### 14. Does the measurement of the vibrations work through the tunnel?
 
@@ -183,3 +184,14 @@ nozzle MCU, Y on the main MCU) send values without a pause.
 - **How to find out:** after step 6 `SHAPER_CALIBRATE AXIS=X`, then `AXIS=Y`, and compare with
   the values in `[input_shaper]`, which belong to someone else's printer.
 - **Until then:** leave "Resonance Test Before Print" off.
+
+### 15. Does the page "Setup" work with a real printer?
+
+- **In emulation:** yes, with Rinkhals 20261214_01_test: check, install, install again over an
+  open tunnel, and uninstall, after which GoKlipper came back.
+- **Not known:** whether another version of Rinkhals has the same SSH access and the same
+  functions in `tools.sh`, whether the PID values are in the same files, and how long
+  GoKlipper takes to start there. The page waits 40 seconds for it. Not tried: a printer
+  with more than one wired address.
+- **How to find out:** step 2. "Check the printer" changes nothing.
+- **Until then:** the way by hand is in the [app's README](../printer-app/90-lan-tunnel-k3m/README.md).

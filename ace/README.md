@@ -29,7 +29,8 @@ drops in the simulation.
 
 ## Switch it on
 
-1. Set `ACE_TUNNEL=1` in `docker/.env` and run `docker compose up -d` in
+1. Mainsail, "Setup": switch "Connect the ACE Pro too" on and install again. If the printer was
+   not set up on that page: set `ACE_TUNNEL=1` in `docker/.env` and run `docker compose up -d` in
    `docker/`. This restarts Klipper, so not during a print.
 2. In Mainsail, open "ACE Pro" in the menu and click "Switch the ACE on". The choice is
    saved. The output pin "ACE Pro" on the dashboard does the same.
@@ -60,8 +61,8 @@ entry there, not the file, to get rid of it: a missing file is written again.
 
 ## Switch it off
 
-Click "Switch the ACE off" on the page, or switch the pin off. To remove the connection as well, set
-`ACE_TUNNEL=0` and run `docker compose up -d`.
+Click "Switch the ACE off" on the page, or switch the pin off. To remove the connection as well, undo
+step 1.
 
 With the ACE off, nobody talks to it, so it keeps leaving and rejoining the
 printer's USB bus every few seconds. For the tunnel that is harmless. Whether it
@@ -75,7 +76,7 @@ ACEPRO's README describes the cable under "original cable and connector genders"
 only `D+`, `D-` and `GND` are connected. Wire colours differ between
 manufacturers, so measure. Then:
 
-1. In `docker/`, create `compose.override.yaml` and keep `ACE_TUNNEL=0`:
+1. In `docker/`, create `compose.override.yaml` and leave the ACE off in step 1 above:
 
    ```yaml
    services:

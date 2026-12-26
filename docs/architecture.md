@@ -56,6 +56,28 @@ What a client claims in its headers is thrown away.
 **Data** is in named volumes: config, G-code, logs, database. Defaults are copied
 only if a file does not exist yet.
 
+## Setup page
+
+```
+browser -- nginx -- Moonraker (k3m_setup.py) -- run/setup.sock -- docker/klipper/setup -- SSH -- printer
+```
+
+- **In the Klipper container**, because the tunnel starts there. The app accepts one address
+  only, and Docker or a router may change the one that the printer sees. At the SSH connection
+  from this container, the printer says which one it is.
+- **Moonraker** decides who may use it, by the same rules as for everything else
+  (`TRUSTED_CLIENTS`, login).
+- **On the printer** run three short scripts, `check.sh`, `install.sh` and `remove.sh`. They
+  are sent over SSH, use the functions of Rinkhals' own `tools.sh`, and leave nothing but the
+  app. The app comes from the image, so it always fits the server.
+- **The settings of the server** are in `printer-connection.conf` in the config folder and go
+  before those in `docker/.env`. `tunnel.sh` reads them again for every connection, so no
+  container has to restart.
+- **Not stored:** the password. `ssh` gets it from the memory of the program. The key of the
+  printer is stored, and another key is refused until you accept it on the page.
+- **Heater values:** the K3M config has the PID values of someone else's printer. The page reads
+  the printer's own ones and puts them into `printer.cfg`, after a copy of the old file.
+
 ## The printer's screen
 
 The screen is Anycubic's program `K3SysUi`. It talks to `gkapi`, and `gkapi` to GoKlipper,
