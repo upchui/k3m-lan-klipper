@@ -9,7 +9,7 @@
 
 #include <stdint.h>
 
-#define WORLD_MAGIC 0x4d334b03 // change it with the layout, viewer/world.py checks it
+#define WORLD_MAGIC 0x4d334b04 // change it with the layout, viewer/world.py checks it
 #define PATH_POINTS (1 << 19)
 
 enum { AX_X, AX_Y, AX_Y1, AX_Z, AX_E, NUM_AXES };
@@ -30,7 +30,8 @@ struct heater {
     int32_t pad;
 };
 
-struct path_point { float x, y, z, e; }; // e: mm extruded to get here, 0 = travel
+// color: 0 when it only travelled here, else 1 + 0xRRGGBB, which a float can hold
+struct path_point { float x, y, z, color; };
 
 struct mcu_state {
     double time, lag, load; // s of MCU time, s behind the clock, share of time not idle
@@ -50,7 +51,7 @@ struct world {
     double fed;          // mm that the ACE has pushed, for its model
     struct mcu_state mcu[2];
     uint32_t path_head;  // number of points ever written
-    uint32_t pad;
+    uint32_t color;      // of the filament in the head, 0xRRGGBB, written by the ACE
     struct path_point path[PATH_POINTS];
 };
 

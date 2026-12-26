@@ -2,7 +2,9 @@
 """The emulated printer: its computer in QEMU, its two MCU boards next to it.
 
 At the first start it gets Rinkhals and the app of this repo, both from an
-emulated USB stick, as on a real printer. In /run/k3m are:
+emulated USB stick, as on a real printer. What the printer stores is in /state.
+In /run/k3m are the following. The first three also say how the hardware was left,
+and it goes on from there:
   world         what the hardware does, see emulator/mcu/world.h
   printer.json  what the printer's computer does
   ace.json      what the filament box does
@@ -74,16 +76,21 @@ class Qmp:
         await self.call("qmp_capabilities")
 
     async def read(self):
-        while line := await self.reader.readline():
-            message = json.loads(line)
-            if "event" in message:
-                self.on_event(message["event"], message.get("data", {}))
-            else:
-                self.replies.put_nowait(message)
+        try:
+            while line := await self.reader.readline():
+                message = json.loads(line)
+                if "event" in message:
+                    self.on_event(message["event"], message.get("data", {}))
+                else:
+                    self.replies.put_nowait(message)
+        except ConnectionError:
+            pass
         self.replies.put_nowait(dict(error=dict(desc="QEMU has ended")))
 
     async def call(self, command, **arguments):
         async with self.lock:
+            if self.task.done():
+                raise RuntimeError("QEMU has ended")
             self.writer.write(json.dumps(dict(execute=command, arguments=arguments)).encode()
                               + b"\n")
             reply = await asyncio.wait_for(self.replies.get(), 30)
@@ -98,6 +105,15 @@ class Printer:
                            backlight=0, buzzer=0, installed=[], started=None)
         self.signals = asyncio.Queue()   # "beep" (a long one), "reboot", "power"
         self.booted = asyncio.Event()
+        self.switch = asyncio.Lock()     # for whoever turns the power on or off
+
+    @staticmethod
+    def left(name):
+        """One of the files in /run/k3m, as the last start has left it."""
+        try:
+            return json.loads((RUN / name).read_text())
+        except (FileNotFoundError, ValueError):
+            return {}
 
     def update(self, **changes):
         self.status.update(changes)
@@ -123,6 +139,10 @@ class Printer:
                          daemon=True).start()
         self.address = interface
 
+    def set_cable(self, on):
+        sh("ip", "link", "set", "tap0", *(["master", "br0"] if on else ["nomaster"]))
+        self.update(cable=on)
+
     def asked(self):
         if not self.status["address"]:
             log("the printer has asked for its address, it gets %s" % self.address)
@@ -131,16 +151,15 @@ class Printer:
     # Power
 
     async def start_boards(self):
-        (RUN / "world").unlink(missing_ok=True)
+        path = RUN / "world"
+        last = path.stat().st_ino if path.exists() else None
         self.boards = subprocess.Popen(
-            [HERE / "mcu", FILES / "mcu.bin", RUN / "world",
-             RUN / "main.sock", RUN / "nozzle.sock"])
+            [HERE / "mcu", FILES / "mcu.bin", path, RUN / "main.sock", RUN / "nozzle.sock"])
         for _ in range(100):
             await asyncio.sleep(0.1)
-            try:
-                return world.attach(RUN / "world")
-            except (FileNotFoundError, ValueError, RuntimeError):
-                pass  # not written yet
+            if path.exists() and path.stat().st_ino != last:  # a new file
+                self.world = world.attach(path)
+                return
         raise SystemExit("the MCU emulator does not start")
 
     async def show_ace(self):
@@ -192,16 +211,47 @@ class Printer:
         self.update(power=True, booted=False, address=None, stick=None, buzzer=0,
                     started=time.time())
 
+    async def power_off(self):
+        """For the printer this comes without a warning. But QEMU is asked to end, so that
+        it can complete the file with the storage."""
+        self.booted.clear()
+        self.update(power=False, booted=False, stick=None, backlight=0, buzzer=0)
+        self.signals.put_nowait("power")
+        try:
+            await self.qmp.call("quit")
+        except (OSError, RuntimeError):
+            pass  # it was faster than its answer
+        try:
+            await asyncio.wait_for(self.qemu.wait(), 7)
+        except asyncio.TimeoutError:
+            log("QEMU does not end by itself")
+            self.qemu.kill()
+            await self.qemu.wait()
+
     async def power_cycle(self):
         """Computer and MCUs lose power, unlike with a reboot."""
-        self.booted.clear()
-        self.signals.put_nowait("power")
-        self.update(power=False, booted=False, backlight=0, buzzer=0)
-        self.qemu.kill()
-        await self.qemu.wait()
-        self.boards.send_signal(signal.SIGUSR1)
-        await asyncio.sleep(1)
-        await self.power_on()
+        async with self.switch:
+            await self.power_off()
+            self.boards.send_signal(signal.SIGUSR1)
+            await asyncio.sleep(1)
+            await self.power_on()
+
+    async def reset(self):
+        """Another printer, new from the factory."""
+        async with self.switch:
+            log("everything is reset")
+            self.installing.cancel()
+            await self.power_off()
+            self.boards.terminate()
+            await asyncio.to_thread(self.boards.wait)
+            for path in (RUN / "world", STATE / "installed.json", STATE / "stick.img",
+                         STATE / "emmc.qcow2"):
+                path.unlink(missing_ok=True)
+            await self.start_boards()
+            self.ace.box, self.ace.plugged = ace.Box(self.world), True
+            self.set_cable(True)
+            self.installing = asyncio.create_task(self.install())
+            await self.power_on()
 
     def on_event(self, event, data):
         if event == "SHUTDOWN" and data["reason"] == "guest-reset":
@@ -214,13 +264,14 @@ class Printer:
             await asyncio.sleep(0.2)
             if not self.status["power"]:
                 continue
-            if self.qemu.returncode is not None:
-                if not self.rebooting:
-                    raise SystemExit("QEMU has ended")
-                log("the printer reboots")
-                self.booted.clear()
-                self.signals.put_nowait("reboot")
-                await self.power_on()
+            async with self.switch:
+                if self.status["power"] and self.qemu.returncode is not None:
+                    if not self.rebooting:
+                        raise SystemExit("QEMU has ended")
+                    log("the printer reboots")
+                    self.booted.clear()
+                    self.signals.put_nowait("reboot")
+                    await self.power_on()
             try:
                 pulses = [await self.qmp.call("qom-get", path="/machine/pwm", property=name)
                           for name in ("period0", "period1", "duty1")]
@@ -312,14 +363,18 @@ class Printer:
     async def command(self, name, **arguments):
         if name == "power_cycle":
             await self.power_cycle()
+        elif name == "reset":
+            await self.reset()
+        elif name == "clear_bed":
+            self.world.path_head = 0
         elif name == "cable":
-            on = bool(arguments["on"])
-            sh("ip", "link", "set", "tap0", *(["master", "br0"] if on else ["nomaster"]))
-            self.update(cable=on)
+            self.set_cable(bool(arguments["on"]))
         elif name == "ace":
             self.ace.plugged = bool(arguments["plugged"])
         elif name == "load":
             self.ace.box.load(arguments["index"])
+        elif name == "new_spool":
+            self.ace.box.new_spool(int(arguments["index"]))
         elif name == "slot":
             slot = self.ace.box.slots[int(arguments["index"])]
             slot.empty = bool(arguments.get("empty", slot.empty))
@@ -340,23 +395,33 @@ class Printer:
         writer.close()
 
     async def run(self):
+        stop = asyncio.Event()
+        asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, stop.set)
         RUN.mkdir(parents=True, exist_ok=True)
         STATE.mkdir(parents=True, exist_ok=True)
+        cable, box = self.left("printer.json").get("cable", True), self.left("ace.json")
         self.setup_network()
-        self.world = await self.start_boards()
+        self.set_cable(cable)
+        await self.start_boards()
         self.ace = ace.UsbDevice(ace.Box(self.world), RUN / "ace.sock", log)
+        if box:
+            self.ace.box.restore(box)
+            self.ace.plugged = box["plugged"]
         (RUN / "control.sock").unlink(missing_ok=True)
         await asyncio.start_unix_server(self.serve, RUN / "control.sock")
         await self.power_on()
-        tasks = [asyncio.create_task(job) for job in
-                 (self.watch(), self.install(), self.show_ace())]
-        while True:
-            await asyncio.sleep(1)
-            for task in tasks:
-                if task.done():
+        self.installing = asyncio.create_task(self.install())
+        tasks = [asyncio.create_task(job) for job in (self.watch(), self.show_ace())]
+        while not stop.is_set():
+            await asyncio.sleep(0.5)
+            for task in (*tasks, self.installing):
+                if task.done() and not task.cancelled():
                     task.result()  # shows what went wrong
-            if self.boards.poll() is not None:
+            if self.status["power"] and self.boards.poll() is not None:
                 raise SystemExit("the MCU emulator has ended")
+        async with self.switch:
+            log("switching off")
+            await self.power_off()
 
 
 if __name__ == "__main__":

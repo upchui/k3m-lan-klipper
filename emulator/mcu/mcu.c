@@ -27,6 +27,7 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/un.h>
 #include <termios.h>
 #include <time.h>
@@ -757,6 +758,38 @@ on_power_cycle(int sig)
     power_cycles++;
 }
 
+static struct world *
+map_world(int fd)
+{
+    void *map = mmap(NULL, sizeof(*world), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    close(fd);
+    return map == MAP_FAILED ? NULL : map;
+}
+
+// Where the axes stand and what lies on the bed also stays without power
+static void
+keep_from(const char *last)
+{
+    struct stat st;
+    int fd = open(last, O_RDWR);
+    if (fd < 0)
+        return;
+    if (fstat(fd, &st) || st.st_size != sizeof(*world)) {
+        close(fd);
+        return;
+    }
+    struct world *old = map_world(fd);
+    if (!old)
+        return;
+    if (old->magic == WORLD_MAGIC && old->size == sizeof(*world)) {
+        for (int i = AX_X; i <= AX_Z; i++)
+            world->axis[i].pos = old->axis[i].pos;
+        memcpy(world->path, old->path, sizeof(world->path));
+        world->path_head = old->path_head;
+    }
+    munmap(old, sizeof(*old));
+}
+
 int
 main(int argc, char **argv)
 {
@@ -773,17 +806,14 @@ main(int argc, char **argv)
     }
     fclose(f);
 
-    int fd = open(argv[2], O_RDWR | O_CREAT, 0666);
-    if (fd < 0 || ftruncate(fd, sizeof(*world))) {
-        perror(argv[2]);
+    // The new file takes the place of the last one when it is complete
+    char part[256];
+    snprintf(part, sizeof(part), "%s.part", argv[2]);
+    int fd = open(part, O_RDWR | O_CREAT | O_TRUNC, 0666);
+    if (fd < 0 || ftruncate(fd, sizeof(*world)) || !(world = map_world(fd))) {
+        perror(part);
         return 1;
     }
-    world = mmap(NULL, sizeof(*world), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-    if (world == MAP_FAILED) {
-        perror(argv[2]);
-        return 1;
-    }
-    memset(world, 0, sizeof(*world));
     // The bed prints from 0 to 420, the ends are a little outside
     world->axis[AX_X] = (struct axis){ 120, -28, 480 };
     world->axis[AX_Y] = (struct axis){ 150, -5.5, 442 };
@@ -793,6 +823,7 @@ main(int argc, char **argv)
     world->bed.temp = world->nozzle.temp = 25;
     world->filament = 1;
     world->size = sizeof(*world);
+    keep_from(argv[2]);
 
     signal(SIGPIPE, SIG_IGN);
     signal(SIGUSR1, on_power_cycle);
@@ -812,6 +843,10 @@ main(int argc, char **argv)
         m->board = board_new(i, m->freq);
     }
     __atomic_store_n(&world->magic, WORLD_MAGIC, __ATOMIC_RELEASE);
+    if (rename(part, argv[2])) {
+        perror(argv[2]);
+        return 1;
+    }
     for (int i = 0; i < 2; i++)
         pthread_create(&threads[i], NULL, mcu_thread, &mcus[i]);
     for (int i = 0; i < 2; i++)

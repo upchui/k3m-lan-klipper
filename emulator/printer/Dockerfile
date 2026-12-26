@@ -52,4 +52,4 @@ COPY --from=qemu /qemu/pc-bios/keymaps/en-us /usr/local/share/qemu/keymaps/
 COPY --from=mcu /mcu /emulator/
 COPY --from=app /app.swu /emulator/
 COPY emulator/printer/*.py emulator/viewer/world.py /emulator/
-ENTRYPOINT ["tini", "-g", "--", "python3", "-u", "/emulator/start.py"]
+ENTRYPOINT ["tini", "--", "python3", "-u", "/emulator/start.py"]

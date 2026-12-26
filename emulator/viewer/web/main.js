@@ -6,7 +6,7 @@ import { Screen } from "./screen.js";
 const TEXTS = {
   en: {
     heaters: "Heaters", motion: "Motion", box: "Filament box", look: "View", do: "Hardware",
-    view_printer: "Printer", view_nozzle: "Nozzle", view_screen: "Screen", view_box: "Filament box",
+    view_printer: "Printer", view_nozzle: "Nozzle", view_screen: "Screen", view_box: "Box",
     bed: "Bed", nozzle: "Nozzle", heating: "on", off_for: s => `off for ${s} s`, never: "never on",
     position: "Position", stop: "Endstop", probe: "Probe", touched: "touches the bed",
     motors: "Motors", motors_on: "on", motors_off: "off", lag: "MCU delay",
@@ -19,12 +19,17 @@ const TEXTS = {
     lost: "No connection to the emulator", box_off: "not connected",
     control: "Who controls it", by_printer: "GoKlipper in the printer",
     by_server: "Klipper on the server, through the tunnel", by_unknown: "Printer does not answer",
-    load: "load", unload: "pull out",
+    load: "load", unload: "pull out", new_spool: "new spool",
+    clear_bed: "Clear the bed", memory: "Memory (kept when the emulator stops)",
+    resetting: "Resetting …", reset: "Reset the printer",
+    confirm_reset: "Reset the printer? It forgets everything it has stored, the bed is " +
+      "cleared, and all spools are new. Then it installs Rinkhals again, which takes some " +
+      "minutes. Klipper on the server keeps its files.",
     take: "Klipper takes over", give: "Back to GoKlipper", switching: "Switching …",
   },
   de: {
     heaters: "Heizungen", motion: "Bewegung", box: "Filamentbox", look: "Ansicht", do: "Hardware",
-    view_printer: "Drucker", view_nozzle: "Düse", view_screen: "Bildschirm", view_box: "Filamentbox",
+    view_printer: "Drucker", view_nozzle: "Düse", view_screen: "Bildschirm", view_box: "Box",
     bed: "Bett", nozzle: "Düse", heating: "an", off_for: s => `seit ${s} s aus`, never: "noch nie an",
     position: "Position", stop: "Endschalter", probe: "Taster", touched: "berührt das Bett",
     motors: "Motoren", motors_on: "an", motors_off: "aus", lag: "Verzug der Platinen",
@@ -37,7 +42,12 @@ const TEXTS = {
     lost: "Keine Verbindung zum Emulator", box_off: "nicht verbunden",
     control: "Wer steuert", by_printer: "GoKlipper im Drucker",
     by_server: "Klipper auf dem Server, durch den Tunnel", by_unknown: "Drucker antwortet nicht",
-    load: "laden", unload: "ausziehen",
+    load: "laden", unload: "ausziehen", new_spool: "neue Spule",
+    clear_bed: "Bett leeren", memory: "Speicher (bleibt beim Stoppen erhalten)",
+    resetting: "Setze zurück …", reset: "Drucker zurücksetzen",
+    confirm_reset: "Drucker zurücksetzen? Er vergisst alles, was er gespeichert hat, das Bett " +
+      "wird geleert, und alle Spulen sind neu. Danach installiert er Rinkhals noch einmal, das " +
+      "dauert einige Minuten. Klipper auf dem Server behält seine Dateien.",
     take: "Klipper übernimmt", give: "Zurück zu GoKlipper", switching: "Schalte um …",
   },
 };
@@ -145,7 +155,8 @@ addEventListener("pointerup", () => {
 
 // State
 
-let state = { world: null, printer: null, ace: null }, socket, switching = false, shownBox = "";
+let state = { world: null, printer: null, ace: null }, socket, shownBox = "";
+let switching = false, resetting = false; // until the reply comes
 
 function message(text) {
   $("message").textContent = text;
@@ -158,15 +169,15 @@ function connect() {
   socket.onopen = () => { model.path.clear(); message(""); };
   socket.onmessage = event => {
     if (event.data instanceof ArrayBuffer) {
-      model.path.add(event.data, model.color(state.ace));
+      model.path.add(event.data);
     } else {
       const data = JSON.parse(event.data);
-      if (data.reply) { switching = false; message(data.reply.ok ? "" : data.reply.error); }
+      if (data.reply) { switching = resetting = false; message(data.reply.ok ? "" : data.reply.error); }
       else { state = data; showState(); }
     }
     touched();
   };
-  socket.onclose = () => { message(T.lost); setTimeout(connect, 2000); };
+  socket.onclose = () => { switching = resetting = false; message(T.lost); setTimeout(connect, 2000); };
 }
 const order = (command, more) => socket.send(JSON.stringify({ command, ...more }));
 
@@ -181,6 +192,7 @@ function rows(id, entries) {
 }
 
 function status({ printer }) {
+  if (resetting) return T.resetting;
   if (!printer) return T.waiting;
   if (!printer.power) return T.off;
   if (printer.stick) return T.installing(printer.installed.length ? "LAN Tunnel" : "Rinkhals");
@@ -215,9 +227,9 @@ function showState() {
       const line = document.createElement("div"), dot = document.createElement("i");
       const name = document.createElement("span"), value = document.createElement("span");
       const hand = document.createElement("button"), loaded = slot.tip >= ace.head;
-      hand.textContent = loaded ? T.unload : T.load;
-      hand.disabled = slot.empty;
-      hand.onclick = () => order("load", { index: loaded ? null : i });
+      hand.textContent = slot.empty ? T.new_spool : loaded ? T.unload : T.load;
+      hand.onclick = () => slot.empty ? order("new_spool", { index: i })
+        : order("load", { index: loaded ? null : i });
       line.className = "slot";
       dot.style.background = slot.empty ? "none" : `rgb(${slot.color})`;
       name.textContent = `${i + 1}  ${slot.empty ? T.empty : slot.type}`;
@@ -230,6 +242,7 @@ function showState() {
     $("box").replaceChildren(...lines, note);
   }
   $("cable").textContent = printer?.cable === false ? T.plug : T.unplug;
+  $("power").disabled = $("reset").disabled = resetting || !printer;
   $("usb").textContent = ace?.plugged === false ? T.usb_in : T.usb_out;
   const { tunnel } = state;
   $("control").textContent = switching ? T.switching
@@ -243,6 +256,13 @@ $("cable").onclick = () => order("cable", { on: state.printer?.cable === false }
 $("usb").onclick = () => order("ace", { plugged: state.ace?.plugged === false });
 $("tunnel").onclick = () => { order("tunnel", { on: !state.tunnel }); switching = true; showState(); };
 $("power").onclick = () => { if (confirm(T.confirm)) order("power_cycle"); };
+$("clear").onclick = () => order("clear_bed");
+$("reset").onclick = () => {
+  if (!confirm(T.confirm_reset)) return;
+  order("reset");
+  resetting = true;
+  showState();
+};
 
 // Draws only when something has changed, and not more than 30 times per second
 

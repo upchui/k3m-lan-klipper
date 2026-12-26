@@ -46,12 +46,29 @@ Both pages have no login and are only reachable from this computer.
   nozzle, then send `T0` to `T3`. Without Klipper, load a spool by hand with the button
   next to it. Nothing is printed without filament.
 
-## Stop
+- **Clear the bed**, and give an empty slot of the filament box a **new spool**.
+
+## Stop, continue, reset
 
 ```sh
-docker compose down       # keeps the printer as it is
-docker compose down -v    # forgets everything: next time it is a new printer
+docker compose down       # everything is kept
+docker compose up -d      # goes on from there, also after a restart of this computer
+docker compose down -v    # deletes everything, also Klipper's files and the download
 ```
+
+Kept is what a real printer would keep without power: all it has stored (settings, files,
+Rinkhals), where its axes stand, what lies on the bed, the spools, and which cables are
+plugged in. It starts cold, and with GoKlipper.
+
+**"Reset the printer"** in the 3D view makes it a new one that installs Rinkhals again. That
+takes some minutes. Klipper on the server keeps its files.
+
+Two things are as on a real printer, and also apply to "Power cycle":
+
+- Its Linux writes files to the storage with a delay of up to a minute. What it has not
+  written yet is lost.
+- If the power goes while Rinkhals is starting, Rinkhals stays off the next time. Then
+  "Who controls it" keeps saying that the printer does not answer. Here a reset helps.
 
 ## What is real and what is not
 
@@ -82,6 +99,11 @@ Wi-Fi that it cannot have.
 At most 3 processor cores and 1.4 GB of memory, set in `emulator.yaml` and
 `server.yaml`. Everything else on the computer goes first. When nothing moves, it is
 about a third of a core and 0.6 GB.
+
+The printer's processor is emulated on a single core, and everything has to happen in
+time. **A laptop in power-saving mode is too slow for that**: with its cores at 1 to 1.5 GHz,
+GoKlipper stopped at the start of a print with "Timer too close". Rinkhals can also give
+up while it starts. Choose another power mode before you print.
 
 ## How it works
 

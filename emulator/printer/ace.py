@@ -5,7 +5,8 @@ UsbDevice puts it on the printer's USB bus with QEMU's usb-redir protocol, as a
 serial port (CDC ACM) like the real one.
 
 The commands are from PROTOCOL.md in the ACEPRO repo, observed there on a real
-box. The lengths of the tubes are assumptions.
+box. The lengths of the tubes are assumptions. But they are below 2 m: GoKlipper
+feeds with 25 mm/s and gives up after 80 s.
 """
 import asyncio
 import json
@@ -15,7 +16,7 @@ import time
 # Way of the filament, in mm from the box. Every slot has its own tube to a hub in
 # front of the head: only there two filaments can meet. In the head it reaches the
 # sensor first, then the gears of the extruder.
-HEAD = 2200
+HEAD = 1600
 HUB = HEAD - 80
 GEARS = HEAD + 10
 SPOOL = 330000
@@ -72,6 +73,16 @@ class Box:
         slot.left -= mm
         return mm
 
+    def restore(self, view):
+        """The spools as they were, from view()."""
+        for slot, was in zip(self.slots, view["slots"]):
+            slot.kind, slot.color, slot.empty = was["type"], was["color"], was["empty"]
+            slot.tip, slot.left = was["tip"], was["left"] * SPOOL
+
+    def new_spool(self, index):
+        slot = self.slots[index]
+        slot.tip, slot.left, slot.empty = 0.0, SPOOL, False
+
     def load(self, index):
         """By hand: pull everything out, then push one filament (or none) to the nozzle."""
         for i, slot in enumerate(self.slots):
@@ -96,7 +107,10 @@ class Box:
             # What went through the nozzle is gone
             slot.tip = min(slot.tip, HEAD + 60)
             slot.empty = slot.empty or slot.left <= 0
-        self.world.filament = any(s.tip >= HEAD for s in self.slots)
+        loaded = next((s for s in self.slots if s.tip >= HEAD), None)
+        self.world.filament = loaded is not None
+        if loaded:
+            self.world.color = int.from_bytes(bytes(loaded.color))
         target = 25.0
         if self.dryer:
             target = self.dryer[0]

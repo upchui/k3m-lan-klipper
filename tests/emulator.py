@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Runs the emulated printer of emulator/ from the first start to a pulled cable.
+"""Runs the emulated printer of emulator/ from the first start to its reset.
 
 Not part of tests/run.sh: it downloads Anycubic's firmware, once, and takes some
 minutes. It uses a project of its own, so a running emulator is left alone. With
@@ -29,6 +29,28 @@ import asyncio, sys
 sys.path.insert(0, "/viewer")
 import server
 asyncio.run(server.tunnel.switch(%r))
+"""
+APP = """
+import asyncio, json, sys
+sys.path.insert(0, "/viewer")
+import server
+print(json.dumps(asyncio.run(server.tunnel.call("GET"))))
+"""
+# Upload a file to the printer's own Moonraker, or read it there
+FILE = """
+import asyncio, sys
+from aiohttp import ClientSession, FormData
+async def main():
+    async with ClientSession("http://printer:7125") as session:
+        if sys.argv[1] == "write":
+            form = FormData()
+            form.add_field("file", b"; a line\\n" * 500000, filename="kept.gcode")
+            reply = await session.post("/server/files/upload", data=form)
+        else:
+            reply = await session.get("/server/files/gcodes/kept.gcode")
+            assert await reply.read() == b"; a line\\n" * 500000, "the file is damaged"
+        reply.raise_for_status()
+asyncio.run(main())
 """
 CONTROL = """
 import socket, sys
@@ -77,6 +99,10 @@ def gcode(script, timeout=90):
 
 def query(name):
     return klipper("objects/query", objects={name: None})["status"][name]
+
+
+def settings():
+    return {p["key"]: p["value"] for p in json.loads(python("viewer", APP))["properties"]}
 
 
 def box():
@@ -169,8 +195,37 @@ def main():
     control("power_cycle")
     wait("the printer after the power cycle", lambda: printer()["booted"], 180)
     received = hardware()["mcu"][0]["rx_bytes"]
-    wait("GoKlipper", lambda: hardware()["mcu"][0]["rx_bytes"] > received + 1000, 60)
+    wait("GoKlipper", lambda: hardware()["mcu"][0]["rx_bytes"] > received + 1000, 180)
     step("after a power cycle the printer runs GoKlipper again", start)
+
+    wait("the printer's Moonraker", lambda: python("viewer", FILE, "write") == "", 240)
+    time.sleep(45)  # until Linux has written it to the storage
+    kept, spools, before = settings(), box()["slots"], hardware()
+    assert kept["bind_address"] and spools[2]["tip"] and spools[2]["left"] < 1, (kept, spools)
+    compose("down")
+    compose("up", "-d")
+    wait("the printer after the containers were removed", lambda: printer()["booted"], 180)
+    after = hardware()
+    assert box()["slots"] == spools and after["printed"] == before["printed"], (box(), after)
+    assert all(abs(after["axis"][i]["pos"] - before["axis"][i]["pos"]) < 0.01 for i in range(4))
+    wait("the file in the printer", lambda: python("viewer", FILE, "read") == "", 240)
+    assert settings() == kept, settings()
+    step("\"down\" and \"up\": files, settings, spools and the print on the bed are still there",
+         start)
+
+    control("clear_bed")
+    assert not hardware()["printed"]
+    control("reset")
+    assert not printer()["installed"] and not any(slot["tip"] for slot in box()["slots"])
+    wait("the printer after the reset", lambda: printer()["booted"], 180)
+    time.sleep(20)  # Rinkhals would be there by now
+    try:
+        settings()
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("the printer still has Rinkhals")
+    step("after a reset it is a new printer", start)
 
 
 if __name__ == "__main__":

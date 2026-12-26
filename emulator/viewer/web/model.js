@@ -108,11 +108,11 @@ class Path {
     this.room = room;
   }
 
-  add(message, color) {
+  add(message) {
     const start = new DataView(message).getUint32(0, true);
     const points = new Float32Array(message.slice(4));
     if (start < this.known - 1) this.clear();
-    const tone = new THREE.Color().setRGB(...color, THREE.SRGBColorSpace);
+    const tone = new THREE.Color();
     // The last point is sent again, because it may have moved
     const vertex = p => [p[0], p[2], -p[1]];
     for (let i = 0; i < points.length; i += 4) {
@@ -121,7 +121,9 @@ class Path {
         if (this.count + 2 > this.room) this.grow(this.room * 2);
         const { position, color: colors } = this.lines.geometry.attributes;
         position.array.set([...vertex(this.last), ...vertex(point)], this.count * 3);
-        // Neighbouring layers differ a little, so that one can see them
+        // Black would not be seen, and neighbouring layers differ a little
+        tone.setRGB(...[16, 8, 0].map(bit => Math.max(28, point[3] - 1 >> bit & 255) / 255),
+          THREE.SRGBColorSpace);
         const shade = 0.72 + 0.28 * (Math.round(point[2] / 0.2) % 2);
         for (let v = 0; v < 2; v++) {
           colors.array.set([tone.r * shade, tone.g * shade, tone.b * shade],
@@ -310,12 +312,6 @@ export class Model {
       });
     }
     return animated;
-  }
-
-  // Colour of what is being printed
-  color(ace) {
-    const slot = ace?.slots.find(s => s.tip >= ace.head);
-    return slot ? slot.color.map(c => Math.max(c, 28) / 255) : [0.95, 0.55, 0.2];
   }
 
   // Touch: from the place on the panel to the pixels, the same quarter turn

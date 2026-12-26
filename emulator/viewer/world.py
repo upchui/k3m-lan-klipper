@@ -2,7 +2,7 @@
 import ctypes as c
 import mmap
 
-MAGIC = 0x4d334b03
+MAGIC = 0x4d334b04
 PATH_POINTS = 1 << 19
 AXES = "x", "y", "y1", "z", "e"
 
@@ -31,7 +31,7 @@ class World(c.Structure):
                 ("board_fan", c.c_double), ("strain", c.c_double),
                 ("max_strain", c.c_double), ("probe_wire", c.c_int32),
                 ("filament", c.c_int32), ("fed", c.c_double), ("mcu", Mcu * 2),
-                ("path_head", c.c_uint32), ("pad", c.c_uint32),
+                ("path_head", c.c_uint32), ("color", c.c_uint32),
                 ("path", c.c_float * 4 * PATH_POINTS)]
 
 

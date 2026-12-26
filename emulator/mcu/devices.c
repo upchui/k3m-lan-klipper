@@ -650,11 +650,11 @@ update_path(struct board *b)
     if (d < 0.4)
         return;
     int prints = e > b->path_e + 1e-3 && world->nozzle.temp > 150 && world->filament;
-    struct path_point p = { x, y, z, prints ? e - b->path_e : 0 };
+    struct path_point p = { x, y, z, prints ? 1 + world->color : 0 };
     uint32_t head = __atomic_load_n(&world->path_head, __ATOMIC_RELAXED);
     struct path_point *last = &world->path[(head - 1) % PATH_POINTS];
     // While travelling only the last point counts
-    if (!prints && head && !last->e && z == last->z)
+    if (!prints && head && !last->color && z == last->z)
         head--;
     world->path[head % PATH_POINTS] = p;
     __atomic_store_n(&world->path_head, head + 1, __ATOMIC_RELEASE);
