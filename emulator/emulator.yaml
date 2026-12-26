@@ -1,8 +1,8 @@
 # The emulated printer and its 3D view, without the server's part.
 #
-# Both together get at most 2 CPUs and 0.9 GB of memory, and the last place when the
-# computer is busy. The printer itself has one core and 256 MB, as the real one:
-# the rest is for QEMU, the two MCUs and the viewer.
+# The printer itself has one core and 256 MB, as the real one. So one core of this computer
+# does nearly all of the work, and must not wait for others. The rest of the memory is for
+# the code that QEMU has translated.
 services:
   # Downloads Anycubic's firmware and Rinkhals once. The only part with internet.
   firmware:
@@ -37,9 +37,8 @@ services:
     depends_on:
       firmware:
         condition: service_completed_successfully
-    cpus: 1.75
-    cpu_shares: 64
-    mem_limit: 768m
+    cpus: 3
+    mem_limit: 1280m
     # NET_ADMIN and tun: the printer gets its own network card
     cap_add: [NET_ADMIN]
     devices: [/dev/net/tun]

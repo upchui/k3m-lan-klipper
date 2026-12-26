@@ -65,6 +65,8 @@ class Tunnel:
     def __init__(self):
         self.running = None     # not known
         self.browsers = 0
+        self.asked = None       # when, while there is no answer yet
+        self.right = None       # start of the printer for which the addresses are right
 
     async def call(self, method, path="", **values):
         login = "Basic " + base64.b64encode(LOGIN.read_bytes()).decode()
@@ -79,29 +81,58 @@ class Tunnel:
 
     async def switch(self, on):
         if on:
-            try:
-                addresses = [socket.gethostbyname(name) for name in ("printer", "server")]
-            except socket.gaierror:
-                raise ValueError("the container of the printer or of Klipper is not running")
-            await self.call("PUT", "/config", bind_address=addresses[0],
-                            allowed_client=addresses[1])
+            await self.set_addresses(await self.call("GET"))
         await self.call("POST", "/action", action="start" if on else "stop")
-        await self.look()
+        await self.look(self.right)
         if on and not self.running:
             raise ValueError("the tunnel does not start")
 
-    async def look(self):
+    async def set_addresses(self, app):
+        """Docker can give both containers other addresses at every start. Without
+        bind_address, the app finds the printer's own."""
         try:
-            self.running = (await self.call("GET"))["running"]
+            printer, server = [socket.gethostbyname(name) for name in ("printer", "server")]
+        except socket.gaierror:
+            raise ValueError("the container of the printer or of Klipper is not running")
+        now = {p["key"]: p["value"] for p in app["properties"]}
+        if now["allowed_client"] == server and now["bind_address"] in ("", printer):
+            return
+        if app["running"]:
+            await self.call("POST", "/action", action="stop")
+        await self.call("PUT", "/config", bind_address="", allowed_client=server)
+        if app["running"]:      # not otherwise: it would stop GoKlipper, maybe in a print
+            await self.call("POST", "/action", action="start")
+
+    async def look(self, started):
+        self.asked = time.monotonic()
+        try:
+            app = await self.call("GET")
+            if self.right != started:
+                try:
+                    await self.set_addresses(app)
+                except ValueError as e:
+                    print("the addresses for the tunnel: %s" % e, flush=True)
+                self.right = started
+                app = await self.call("GET")
+            self.running = app["running"]
         except (ClientError, OSError, asyncio.TimeoutError):
             self.running = None     # the printer is off or still starting
+        finally:
+            self.asked = None
+
+    def busy(self):
+        """Rinkhals is there, but the printer has too much to do for an answer."""
+        return self.running is None and self.asked and time.monotonic() - self.asked > 3
 
     async def watch(self, app):
-        """Asks the printer only while somebody looks."""
+        """Asks the printer once after its start, then only while somebody looks."""
         async def loop():
             while True:
-                if self.browsers:
-                    await self.look()
+                printer = read_json("printer.json") or {}
+                if printer.get("address") and (self.browsers or self.right != printer["started"]):
+                    await self.look(printer["started"])
+                elif not printer.get("address"):
+                    self.running = None
                 await asyncio.sleep(10 if self.running is not None else 3)
         task = asyncio.create_task(loop())
         yield
@@ -115,7 +146,7 @@ def state():
     now = time.monotonic()
     current = source.get()
     result = dict(world=None, printer=read_json("printer.json"), ace=read_json("ace.json"),
-                  mainsail=MAINSAIL_PORT, tunnel=tunnel.running)
+                  mainsail=MAINSAIL_PORT, tunnel=tunnel.running, busy=bool(tunnel.busy()))
     if current:
         result["world"] = world.plain(current)
         for name in "bed", "nozzle":

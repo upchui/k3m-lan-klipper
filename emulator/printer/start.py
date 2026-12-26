@@ -192,8 +192,9 @@ class Printer:
         self.qemu = await asyncio.create_subprocess_exec(
             "qemu-system-arm", "-nodefaults", "-display", "none",
             # One core and 256 MB, see qemu/k3m.c. Without a limit, QEMU takes up to
-            # 1 GB for translated code
-            "-M", "k3m,clock=%s" % (RUN / "clock"), "-accel", "tcg,tb-size=96",
+            # 1 GB for translated code. With 96 MB it was full every ten seconds, and
+            # everything had to be translated again
+            "-M", "k3m,clock=%s" % (RUN / "clock"), "-accel", "tcg,tb-size=512",
             # Each start goes through the boot loader
             "-action", "reboot=shutdown",
             "-kernel", RUN / "kernel", "-dtb", RUN / "fdt", "-append", arguments,
@@ -288,7 +289,7 @@ class Printer:
                 pulses = [await self.qmp.call("qom-get", path="/machine/pwm", property=name)
                           for name in ("period0", "period1", "duty1")]
                 # Klipper at the other end of the tunnel has a clock of its own
-                if self.real_time != (time.monotonic() - tunnel < 10):
+                if self.real_time != (time.monotonic() - tunnel < 3):
                     self.real_time = not self.real_time
                     await self.qmp.call("qom-set", path="/machine", property="real-time",
                                         value=self.real_time)

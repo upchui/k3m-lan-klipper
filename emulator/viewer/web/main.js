@@ -23,6 +23,7 @@ const TEXTS = {
     lost: "No connection to the emulator", box_off: "not connected",
     control: "Who controls it", by_printer: "GoKlipper in the printer",
     by_server: "Klipper on the server, through the tunnel", by_unknown: "Printer does not answer",
+    by_busy: "Printer is busy, Rinkhals answers later",
     load: "load", unload: "pull out", new_spool: "new spool",
     clear_bed: "Clear the bed",
     resetting: "Resetting …", reset: "Reset the printer",
@@ -51,6 +52,7 @@ const TEXTS = {
     lost: "Keine Verbindung zum Emulator", box_off: "nicht verbunden",
     control: "Wer steuert", by_printer: "GoKlipper im Drucker",
     by_server: "Klipper auf dem Server, durch den Tunnel", by_unknown: "Drucker antwortet nicht",
+    by_busy: "Drucker ist beschäftigt, Rinkhals antwortet später",
     load: "laden", unload: "ausziehen", new_spool: "neue Spule",
     clear_bed: "Bett leeren",
     resetting: "Setze zurück …", reset: "Drucker zurücksetzen",
@@ -272,7 +274,7 @@ function showState() {
   $("usb").textContent = ace?.plugged === false ? T.usb_in : T.usb_out;
   const { tunnel } = state;
   $("control").textContent = switching ? T.switching
-    : tunnel == null ? T.by_unknown : tunnel ? T.by_server : T.by_printer;
+    : tunnel == null ? (state.busy ? T.by_busy : T.by_unknown) : tunnel ? T.by_server : T.by_printer;
   $("tunnel").textContent = tunnel ? T.give : T.take;
   $("tunnel").disabled = switching || tunnel == null;
   $("mainsail").hidden = !state.mainsail;

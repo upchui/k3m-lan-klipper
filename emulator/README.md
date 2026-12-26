@@ -36,15 +36,19 @@ Both pages have no login and are only reachable from this computer.
 - **Touch the printer's screen**: "View: Screen", then click. It is the real user
   interface, with the filament box, preheating, and the Rinkhals menu.
 - **Hand the printer over**: "Klipper takes over" starts the tunnel app on Rinkhals'
-  web page, as its owner would. Then in Mainsail press "Firmware restart" until
-  Klipper is ready, twice if the server was connected before. The reason is in
-  [architecture.md](../docs/architecture.md). Home, heat, upload a G-code file and print.
+  web page, as its owner would. The Rinkhals menu on the printer's screen can do it too.
+  The addresses are already set, also when Docker has given out others. Then in Mainsail
+  press "Firmware restart" until Klipper is ready, twice if the server was connected
+  before. The reason is in [architecture.md](../docs/architecture.md). Home, heat, upload
+  a G-code file and print.
 - **Pull the network cable** while it heats or prints, and watch how long the heaters
   stay on.
 - **Unplug the filament box**, or switch the printer **off and on**.
-- **Change the filament** from Klipper: in Mainsail, switch on "ACE Pro", home, heat the
-  nozzle, then send `T0` to `T3`. Without Klipper, load a spool by hand with the button
-  next to it. Nothing is printed without filament.
+- **Change the filament** from Klipper: open "ACE Pro" in Mainsail's menu. It shows the
+  slots, loads and unloads them, and runs the dryer, see
+  [ace/README.md](../ace/README.md). Other than on a real printer, the ACE is switched on from the
+  start. Without Klipper, load a spool by hand with the button next to it. Nothing is
+  printed without filament.
 - **Print from a USB stick**: drag a G-code file onto the page. It is copied to an emulated
   stick, and the stick is plugged in. On the printer's screen: "Print", then the USB symbol.
   Leave "Leveling" on for the first print of a new printer. An update package (`.swu`) goes
@@ -66,10 +70,12 @@ which cables are plugged in. It starts cold, and with GoKlipper.
 **"Reset the printer"** in the 3D view makes it a new one that installs Rinkhals again. That
 takes some minutes. Klipper on the server and the USB stick keep their files.
 
-Two things are as on a real printer, and also apply to "Power cycle":
+Three things are as on a real printer, and also apply to "Power cycle":
 
 - Its Linux writes files to the storage with a delay of up to a minute. What it has not
   written yet is lost.
+- In the first minutes, Moonraker in the printer reads all stored G-code files. The Rinkhals
+  menu opens slowly then, and "Who controls it" can say that the printer is busy.
 - If the power goes while Rinkhals is starting, Rinkhals stays off the next time. Then
   "Who controls it" keeps saying that the printer does not answer. To switch it on again,
   put an empty file with the name `.enable-rinkhals` on the USB stick, press "Power cycle",
@@ -101,9 +107,9 @@ Wi-Fi that it cannot have.
 
 ## What it uses
 
-At most 3 processor cores and 1.4 GB of memory, set in `emulator.yaml` and
-`server.yaml`. Everything else on the computer goes first. When nothing moves, it is
-about a third of a core and 0.6 GB.
+At most 4.25 processor cores and 1.9 GB of memory, set in `emulator.yaml` and `server.yaml`.
+The printer has a single core, so the speed of one core of your computer decides, not their
+number. In a laptop's power-saving mode that core can be three times slower.
 
 Is the computer too slow for the printer's processor, for example a laptop in
 power-saving mode, then the whole printer runs in **slow motion** until it has caught up.

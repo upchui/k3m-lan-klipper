@@ -76,15 +76,18 @@ def serve(device, interface, gateway, log):
 
 
 class Counter:
-    """Counts the TCP packets from a port, without having to look at each of them."""
+    """Counts the TCP packets from a port, without having to look at each of them. Not
+    those that refuse a connection: a server without a tunnel keeps on trying."""
 
     def __init__(self, device, port):
         # For the kernel, see man 7 socket, SO_ATTACH_FILTER
         program = b"".join(struct.pack("HBBI", *line) for line in (
-            (0x28, 0, 0, 12), (0x15, 0, 6, 0x0800),         # IPv4
-            (0x30, 0, 0, 23), (0x15, 0, 4, 6),              # TCP
+            (0x28, 0, 0, 12), (0x15, 0, 8, 0x0800),         # IPv4
+            (0x30, 0, 0, 23), (0x15, 0, 6, 6),              # TCP
             (0xb1, 0, 0, 14), (0x48, 0, 0, 14),             # source port, behind the IP header
-            (0x15, 0, 1, port), (0x06, 0, 0, 1),            # keep one byte
+            (0x15, 0, 3, port),
+            (0x50, 0, 0, 27), (0x45, 1, 0, 4),              # not with the flag RST
+            (0x06, 0, 0, 1),                                # keep one byte
             (0x06, 0, 0, 0)))
         code = ctypes.create_string_buffer(program, len(program))
         self.socket = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, 0)

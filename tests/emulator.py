@@ -52,6 +52,22 @@ async def main():
         reply.raise_for_status()
 asyncio.run(main())
 """
+# To the USB stick, as the web page does it. Rinkhals copies this file when it starts.
+STICK = """
+import asyncio, sys
+from aiohttp import ClientSession
+async def main():
+    url = "http://127.0.0.1:8090"
+    async with ClientSession(raise_for_status=True) as session:
+        if sys.argv[1] == "write":
+            reply = await session.put(url + "/upload", data=b"# from the stick\\n",
+                                      headers={"Origin": url})
+            print(await reply.json())
+        else:
+            reply = await session.get("http://printer:7125/server/files/config/printer.custom.cfg")
+            assert await reply.read() == b"# from the stick\\n"
+asyncio.run(main())
+"""
 CONTROL = """
 import socket, sys
 s = socket.socket(socket.AF_UNIX)
@@ -151,6 +167,8 @@ def main():
     assert "the ACE gets requests" in run("docker", "logs", PROJECT + "-printer-1")
     step("it talks to the filament box", start)
 
+    wait("the server's address in the app", lambda: settings()["allowed_client"], 240)
+    step("the tunnel app knows the server's address", start)
     wait("Rinkhals' web page", lambda: python("viewer", SWITCH % True) == "", 180)
     wait("Klipper", ready, 60)
     version = re.search(r"Loaded MCU 'mcu' \d+ commands \((\S+)", run(
@@ -201,7 +219,10 @@ def main():
     wait("the printer's Moonraker", lambda: python("viewer", FILE, "write") == "", 240)
     time.sleep(45)  # until Linux has written it to the storage
     kept, spools, before = settings(), box()["slots"], hardware()
-    assert kept["bind_address"] and spools[2]["tip"] and spools[2]["left"] < 1, (kept, spools)
+    assert kept["allowed_client"] and spools[2]["tip"] and spools[2]["left"] < 1, (kept, spools)
+    name = "printer.custom.cfg"
+    control("usb_add", files=[dict(file=python("viewer", STICK, "write").strip(), name=name)])
+    assert printer()["usb"] and printer()["files"] == [name], printer()
     compose("down")
     compose("up", "-d")
     wait("the printer after the containers were removed", lambda: printer()["booted"], 180)
@@ -212,6 +233,10 @@ def main():
     assert settings() == kept, settings()
     step("\"down\" and \"up\": files, settings, spools and the print on the bed are still there",
          start)
+    wait("the file from the USB stick", lambda: python("viewer", STICK, "read") == "", 60)
+    control("usb_remove", name=name)
+    assert printer()["usb"] and not printer()["files"], printer()
+    step("the USB stick was still plugged in, and the printer has read it", start)
 
     control("clear_bed")
     assert not hardware()["printed"]
