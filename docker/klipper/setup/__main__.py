@@ -1,0 +1,354 @@
+"""Behind the page "Setup" in Mainsail: puts the tunnel app on the printer over SSH, sets both
+sides, and takes the app off again.
+
+Nothing here happens by itself. Every connection to the printer comes from a button on that
+page and uses the password that was typed there. It is kept in the memory until the job ends.
+
+Moonraker decides who may ask, see docker/moonraker/k3m_setup.py. The work is done here
+because the printer has to accept the very address that the tunnel comes from: at the SSH
+connection from this container it sees that address.
+"""
+import asyncio
+import io
+import json
+import os
+import pathlib
+import re
+import shlex
+import sys
+import tarfile
+import time
+
+import ssh
+from ssh import SetupError
+
+sys.path.append("/usr/local/bin")
+import reconnect    # noqa: E402
+
+DATA = pathlib.Path("/opt/printer_data")
+SOCKET = DATA / "run/setup.sock"
+CONFIG = DATA / "config/printer.cfg"
+DEFAULT_CONFIG = pathlib.Path("/opt/default-config/printer.cfg")
+# As in settings.sh
+SETTINGS = DATA / "config/printer-connection.conf"
+DEFAULTS = {"PRINTER_IP": "", "ACE_TUNNEL": "0", "SCREEN": "1"}
+APP = "90-lan-tunnel-k3m"
+APP_FILES = ssh.HERE / "app"
+MODEL = "K3M"
+TESTED = {"rinkhals": "20261214_01_test", "firmware": "2.5.3.4"}    # in emulation
+NAME = re.compile(r"[A-Za-z0-9]([A-Za-z0-9.-]{0,250}[A-Za-z0-9])?")
+ADDRESS = re.compile(r"\d{1,3}(\.\d{1,3}){3}")
+HEATERS = "extruder", "heater_bed"
+
+
+# The server's side
+
+def read_settings():
+    settings = {name: os.environ.get(name) or default for name, default in DEFAULTS.items()}
+    try:
+        lines = SETTINGS.read_text().split("\n")
+    except OSError:
+        return settings
+    settings.update(line.split("=", 1) for line in lines if line.split("=")[0] in DEFAULTS)
+    return settings
+
+
+def replace(path, text):
+    new = path.with_name(path.name + ".new")
+    new.write_text(text)
+    new.replace(path)
+
+
+def write_settings(**changes):
+    settings = dict(read_settings(), **changes)
+    replace(SETTINGS, "# Written by the page \"Setup\". These go before the ones in docker/.env.\n"
+            + "".join("%s=%s\n" % setting for setting in settings.items()))
+
+
+def renew_lines():
+    """Ends the lines to the printer. The loops that keep them up read the settings again."""
+    for process in pathlib.Path("/proc").glob("[0-9]*"):
+        try:
+            command = (process / "cmdline").read_bytes().decode().split("\0")
+        except (OSError, ValueError):
+            continue
+        if command[0] == "socat" or "/opt/screen" in command:
+            os.kill(int(process.name), 15)
+
+
+def pid_values(text):
+    """The K3M config has them in the part that Klipper writes itself."""
+    found = {}
+    for heater in HEATERS:
+        part = re.search(r"^#\*# \[%s\]\n(?:#\*# (?!\[).*\n?)*" % heater, text, re.M)
+        values = part and dict(re.findall(r"^#\*# pid_k([pid]) = ([\d.]+)", part[0], re.M))
+        if values and len(values) == 3:
+            found[heater] = [values[name] for name in "pid"]
+    return found
+
+
+def with_pid_values(text, heater, values):
+    def change(part):
+        return re.sub(r"^(#\*# pid_k([pid]) = ).*", lambda line: line[1] + values["pid".index(line[2])],
+                      part[0], flags=re.M)
+    return re.sub(r"^#\*# \[%s\]\n(?:#\*# (?!\[).*\n?)*" % heater, change, text, count=1, flags=re.M)
+
+
+def klipper(method, **params):
+    line = reconnect.Klipper()
+    try:
+        return line.call(method, **params)
+    finally:
+        line.socket.close()
+
+
+def klipper_state():
+    try:
+        info = klipper("info")
+        printing = reconnect.printing(reconnect.Klipper()) if info["state"] == "ready" else None
+        return {"state": info["state"], "message": info["state_message"], "printing": printing}
+    except (OSError, ValueError) as error:
+        return {"state": "startup", "message": str(error), "printing": None}
+
+
+# The printer's side
+
+def script(name):
+    return b"".join((ssh.HERE / part).read_bytes() for part in ("common.sh", name))
+
+
+def app_version():
+    return json.loads((APP_FILES / "app.json").read_text())["version"]
+
+
+def app_package():
+    package = io.BytesIO()
+    with tarfile.open(fileobj=package, mode="w", format=tarfile.USTAR_FORMAT) as tar:
+        for path in sorted(APP_FILES.iterdir()):
+            if path.is_file():
+                info = tarfile.TarInfo(path.name)
+                info.size, info.mtime = path.stat().st_size, int(time.time())
+                info.mode = 0o755 if path.suffix in (".sh", ".py") else 0o644
+                with path.open("rb") as file:
+                    tar.addfile(info, file)
+    return package.getvalue()
+
+
+def problems(info):
+    """What speaks against an installation, as codes with a detail."""
+    if info.get("model") != MODEL:
+        return [("model", info.get("model_name") or "?")]
+    found = [("missing", name) for name in info["missing"]]
+    found += [("no_device", name) for name in info["no_device"]]
+    found += [("port_user", name) for name in info["port_user"]]
+    if not info["wired"]:
+        found.append(("no_wired", ""))
+    found += [("same_network", name) for name in info["same_network"]]
+    if int(info.get("free_kb") or 0) < 1024:
+        found.append(("space", info.get("free_kb", "")))
+    if info.get("print_state") in ("printing", "paused"):
+        found.append(("printing", ""))
+    return found
+
+
+class Job:
+    def __init__(self, action, printer, options):
+        self.action, self.printer, self.options = action, printer, options
+        self.steps, self.info, self.error, self.running = [], None, None, True
+
+    def show(self):
+        return {"action": self.action, "steps": self.steps, "info": self.info, "error": self.error,
+                "running": self.running}
+
+    def step(self, name):
+        if self.steps:
+            self.steps[-1]["done"] = True
+        self.steps.append({"name": name, "done": False, "notes": []})
+
+    def note(self, code, detail=""):
+        """Something that is not as it should be, but does not stop the job."""
+        self.steps[-1]["notes"].append({"code": code, "detail": detail})
+
+    async def run(self):
+        try:
+            await getattr(self, self.action)()
+            self.steps[-1]["done"] = True
+        except SetupError as error:
+            self.error = {"code": error.code, "detail": error.detail}
+        except Exception as error:
+            print("setup: %s: %r" % (self.action, error), flush=True)
+            self.error = {"code": "internal", "detail": "%s: %s" % (type(error).__name__, error)}
+        finally:
+            self.printer, self.running = None, False    # nobody needs the password any more
+
+    async def remote(self, name, *arguments):
+        """Runs one of the scripts on the printer and returns what it says."""
+        said = {}
+
+        def heard(key, value):
+            if key == "step":
+                self.step(value)
+            else:
+                said.setdefault(key, []).append(value)
+        await self.printer.run(" ".join(["sh", "-s", *map(shlex.quote, arguments)]), script(name), heard)
+        if "error" in said:
+            raise SetupError(*said["error"][0].partition(" ")[::2])
+        if "end" not in said:
+            raise SetupError("script", name)
+        return said
+
+    async def look(self):
+        """Fills self.info."""
+        said = await self.remote("check.sh")
+        many = "wired", "same_network", "missing", "no_device", "port_user"
+        info = {name: values[0] for name, values in said.items() if name not in many}
+        info.update({name: said.get(name, []) for name in many})
+        ours = pid_values(CONFIG.read_text()) if CONFIG.exists() else {}
+        info["pid"] = {heater: {"printer": info["pid_" + heater].split(), "server": ours[heater]}
+                       for heater in HEATERS if "pid_" + heater in info and heater in ours}
+        # The ones in the default config are someone else's. Others may be from a calibration here
+        info["pid_foreign"] = bool(ours) and ours == pid_values(DEFAULT_CONFIG.read_text())
+        info["problems"] = problems(info)
+        info["untested"] = {name: version for name, version in TESTED.items() if info.get(name) != version}
+        self.info = info
+
+    # The three buttons
+
+    async def check(self):
+        self.step("connect")
+        await self.look()
+
+    async def install(self):
+        self.step("connect")
+        await self.look()
+        address = self.options.get("address") or ""
+        if not address and len(self.info["wired"]) > 1:
+            if self.info["reached"] not in self.info["wired"]:
+                raise SetupError("several_wired", " ".join(self.info["wired"]))
+            address = self.info["reached"]
+        address = address or "".join(self.info["wired"][:1])
+        if self.info["problems"]:
+            raise SetupError("problems")
+        if address not in self.info["wired"]:
+            raise SetupError("address", address)
+        name = self.printer.host
+        if self.info["reached"] != address:
+            # The tunnel takes the cable. Does it work, and which address has the server there?
+            self.step("cable")
+            name = self.printer.host = address
+            await self.look()
+        if not ADDRESS.fullmatch(self.info["server"]):
+            raise SetupError("server_address", self.info["server"])
+
+        self.step("copy")
+        new = shlex.quote("/useremain/home/rinkhals/.%s.new" % APP)
+        if await self.printer.run("rm -rf %s && mkdir -p %s && tar -x -f - -C %s" % (new, new, new),
+                                  app_package()):
+            raise SetupError("copy")
+        await self.remote("install.sh", self.info["server"], address if len(self.info["wired"]) > 1 else "",
+                          "01"[bool(self.options.get("autostart"))], "01"[bool(self.options.get("start"))])
+
+        self.step("server")
+        write_settings(PRINTER_IP=name, ACE_TUNNEL="01"[bool(self.options.get("ace"))],
+                       SCREEN="01"[bool(self.options.get("screen", True))])
+        if self.options.get("pid"):
+            self.take_pid_values()
+        renew_lines()
+        await asyncio.to_thread(klipper, "gcode/restart")
+        if self.options.get("start"):
+            self.step("klipper")
+            await self.wait_for_klipper()
+
+    async def remove(self):
+        self.step("connect")
+        await self.look()
+        if self.info.get("print_state") in ("printing", "paused"):
+            raise SetupError("printing")
+        said = await self.remote("remove.sh")
+        if "goklipper" not in said:
+            self.note("goklipper")
+        await self.forget()
+
+    async def forget(self):
+        """Only here, for a printer that is not there any more."""
+        self.step("server")
+        write_settings(PRINTER_IP="")
+        renew_lines()
+
+    def take_pid_values(self):
+        old = text = CONFIG.read_text()
+        for heater, values in self.info["pid"].items():
+            text = with_pid_values(text, heater, values["printer"])
+        if text != old:
+            # The same name that Klipper gives to its copies
+            (CONFIG.with_name(time.strftime("printer-%Y%m%d_%H%M%S.cfg"))).write_text(old)
+            replace(CONFIG, text)
+
+    async def wait_for_klipper(self):
+        end = time.monotonic() + 180
+        while True:
+            await asyncio.sleep(1)
+            state = await asyncio.to_thread(klipper_state)
+            if state["state"] == "ready":
+                return
+            if time.monotonic() > end:
+                raise SetupError("klipper", state["message"].strip().split("\n")[0])
+
+
+class Setup:
+    def __init__(self):
+        self.job = None
+
+    async def answer(self, request):
+        action = request.get("action")
+        if not action:
+            return {"settings": read_settings(), "version": app_version(), "model": MODEL,
+                    "klipper": await asyncio.to_thread(klipper_state), "job": self.job and self.job.show()}
+        if action not in ("check", "install", "remove", "forget"):
+            raise SetupError("internal", "action")
+        if self.job and self.job.running:
+            raise SetupError("busy")
+        # Also for a check: the printer has one slow processor, and a print does not wait
+        if (await asyncio.to_thread(klipper_state))["printing"]:
+            raise SetupError("printing")
+        printer = None
+        if action != "forget":
+            host, user = str(request.get("host", "")).strip(), str(request.get("user", "")).strip()
+            port, password = str(request.get("port") or 22), str(request.get("password", ""))
+            if not NAME.fullmatch(host):
+                raise SetupError("host")
+            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]{0,31}", user):
+                raise SetupError("user")
+            if not port.isdecimal() or not 0 < int(port) < 65536:
+                raise SetupError("port")
+            if request.get("new_key"):
+                ssh.KNOWN_HOSTS.unlink(missing_ok=True)
+            printer = ssh.Printer(host, int(port), user, password)
+        self.job = Job(action, printer, request.get("options") or {})
+        self.task = asyncio.create_task(self.job.run())
+        return {"job": self.job.show()}
+
+    async def serve(self, reader, writer):
+        try:
+            try:
+                reply = await self.answer(json.loads(await reader.readline()))
+            except SetupError as error:
+                reply = {"error": {"code": error.code, "detail": error.detail}}
+            except (ValueError, TypeError, AttributeError) as error:
+                reply = {"error": {"code": "internal", "detail": type(error).__name__}}
+            writer.write(json.dumps(reply).encode() + b"\n")
+            await writer.drain()
+        except ConnectionError:
+            pass
+        finally:
+            writer.close()
+
+
+async def main():
+    SOCKET.unlink(missing_ok=True)
+    server = await asyncio.start_unix_server(Setup().serve, SOCKET)
+    await server.serve_forever()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

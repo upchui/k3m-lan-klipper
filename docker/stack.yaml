@@ -19,7 +19,7 @@ services:
         MAINSAIL_CONFIG_COMMIT: ${MAINSAIL_CONFIG_COMMIT}
     restart: unless-stopped
     environment:
-      PRINTER_IP: ${PRINTER_IP:?copy .env.example to .env and set PRINTER_IP}
+      PRINTER_IP: ${PRINTER_IP:-}
       ACE_TUNNEL: ${ACE_TUNNEL:-0}
       SCREEN: ${SCREEN:-1}
     volumes:

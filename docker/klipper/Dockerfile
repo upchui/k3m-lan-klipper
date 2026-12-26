@@ -34,14 +34,16 @@ RUN /src/config/build-config.sh /src/acepro /src/mainsail-config /opt/default-co
 
 FROM ${PYTHON_RUN_IMAGE}
 RUN apt-get update \
- && apt-get install -y --no-install-recommends socat tini \
+ && apt-get install -y --no-install-recommends openssh-client socat tini \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=build /opt/venv /opt/venv
 COPY --from=build /opt/klipper /opt/klipper
 COPY --from=build /opt/default-config /opt/default-config
-COPY docker/klipper/tunnel.sh docker/klipper/entrypoint.sh docker/klipper/healthcheck.py \
-     docker/klipper/reconnect.py /usr/local/bin/
+COPY docker/klipper/tunnel.sh docker/klipper/entrypoint.sh docker/klipper/settings.sh \
+     docker/klipper/healthcheck.py docker/klipper/reconnect.py /usr/local/bin/
 COPY docker/klipper/screen/ /opt/screen/
+COPY docker/klipper/setup/ /opt/setup/
+COPY printer-app/90-lan-tunnel-k3m/ /opt/setup/app/
 # HOME: ace_K3M.cfg keeps its state in ~/printer_data/config/saved_variables.cfg
 ENV HOME=/opt
 RUN useradd --uid 1000 --home-dir /opt --no-create-home klipper \

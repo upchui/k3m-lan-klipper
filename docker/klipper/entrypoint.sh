@@ -2,7 +2,7 @@
 # Start the tunnel ends and Klipper in one container: a PTY only exists in the
 # /dev/pts of the container that made it, so both have to share it.
 set -eu
-: "${PRINTER_IP:?set PRINTER_IP in docker/.env}"
+. settings.sh
 data=/opt/printer_data
 
 # First start: put the default config into the volume. Never overwrite a file,
@@ -17,16 +17,19 @@ done
 
 tunnel.sh mcu 7003 &
 tunnel.sh nozzle_mcu 7005 &
-case ${ACE_TUNNEL:-0} in
-    1) tunnel.sh ace 7010 & ;;
-esac
+tunnel.sh ace 7010 &
 /opt/venv/bin/python /usr/local/bin/reconnect.py &
 # The printer's screen. Klipper goes first: it has to be in time, the screen does not
-[ "${SCREEN:-1}" = 0 ] ||
-    while :; do
-        nice /opt/venv/bin/python /opt/screen || true
-        sleep 5
-    done &
+while :; do
+    read_settings
+    [ "${SCREEN:-1}" = 0 ] || [ -z "$PRINTER_IP" ] || nice /opt/venv/bin/python /opt/screen || true
+    sleep 5
+done &
+# Behind the page "Setup", which puts the app on the printer
+while :; do
+    nice /opt/venv/bin/python /opt/setup || true
+    sleep 5
+done &
 
 exec /opt/venv/bin/python /opt/klipper/klippy/klippy.py \
     "$data/config/printer.cfg" \
