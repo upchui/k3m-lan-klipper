@@ -2,7 +2,8 @@
 
 What only the printer can answer. "Known" is from public sources. "In emulation" is
 what Anycubic's own firmware 2.5.3.4 did in the [emulated printer](../emulator/README.md).
-Nothing was checked on a printer. "Until then" is what the project does without the
+"On a printer" is what was seen on one Kobra 3 Max with firmware 2.5.3.4 and Rinkhals
+20261214_01_test, in the first hours and not as a planned test. "Until then" is what the project does without the
 answer.
 
 `tools/probe-printer.sh` answers questions 1, 2, 4 (in part), 7 and 9. The others
@@ -19,8 +20,7 @@ belong to the steps of [first-start.md](first-start.md).
   `/dev/ttyS3` for the main MCU and `/dev/ttyS0` for the nozzle MCU, both with 576000
   baud. The kernel is started with an empty `console=` and reports "unable to open an
   initial console".
-- **How to find out:** probe script, "Serial ports" and "Is one of them a system
-  console?".
+- **On a printer:** both ports are right. Klipper connects, homes, probes and heats.
 - **Until then:** the app's settings `main_device` and `nozzle_device`, with these
   defaults.
 
@@ -34,10 +34,8 @@ belong to the steps of [first-start.md](first-start.md).
   `cdc_ether`. It has none for the older ASIX chips (AX88772), SMSC, DM9601 or RNDIS. The
   touchscreen program shows a plug symbol for wired network and starts `udhcpc` on
   `eth0` by itself, also without Rinkhals.
-- **Not known:** whether the K3M has a free USB port that supplies enough power, and what
-  the adapter is called there. The printer's chip has a network controller of its own
-  that is switched on in the device tree, so on the real printer that one could be `eth0`
-  and the adapter `eth1`, for which nobody may fetch an address.
+- **On a printer:** an adapter works with 1000 Mbit/s and gets an address. It is `eth1`,
+  because the printer's chip has an unused network controller of its own, `eth0`.
 - **How to find out:** probe script, "Drivers for USB network adapters", then plug
   one in and run it again.
 - **Until then:** buy one of the three. Models change their chip without notice,
@@ -70,6 +68,10 @@ Do they start it again, or load the CPU by trying to reach it?
   community, or follow the line on the mainboard.
 - **In emulation:** the MCU firmware's command `reset` is enough. After it, GoKlipper sets
   up both MCUs again. The app sends it when the tunnel is closed.
+- **On a printer:** after every stop in Klipper the nozzle MCU was silent, whether by an emergency
+  stop or by "Timer too close". Seen once: it answered again right after a `reset` of the
+  main MCU. Anycubic's config has a line `power_pin`, `PB4` of the main MCU, that is commented
+  out. Maybe that pin switches the power of the head.
 - **Until then:** if that fails on the printer, a power cycle. The remotely switched socket
   stays a requirement.
 
@@ -116,6 +118,8 @@ While nobody talks to it, the ACE leaves and rejoins the USB bus every few
 seconds. If the network adapter hangs on the same USB hub, this might interrupt
 it for a moment. More than 0.3 s ends a print.
 
+- **On a printer:** both hang on the same hub. The ACE does leave the bus every 3 seconds
+  while nobody talks to it. Whether that disturbs the adapter is not known.
 - **How to find out:** step 1 and 2 with the ACE plugged in: `ping` from the server
   for some minutes, and `dmesg` on the printer.
 - **Until then:** unplug the ACE for the first prints.
@@ -133,6 +137,9 @@ The app only passes on about 5 kB/s in each direction, and `gklib` is gone. That
 should be easy, but Rinkhals, the touchscreen program and the camera still run on
 the same core. `socat` runs with the highest priority for that reason.
 
+- **On a printer:** idle, the CPU was 95 % free, and a ping took 0.6 ms, at most 1.2 ms. But two prints
+  ended in their first minutes with "Timer too close": commands arrived about 100 ms late.
+  The reason is not known. Tests were running on the server during the first one.
 - **How to find out:** step 2, `top` and `bytes_retransmit`. Then step 6.
 - **Until then:** if it is not enough, switch off apps in Rinkhals that you do not
   need, first of all the camera.
@@ -144,7 +151,8 @@ the same core. `socat` runs with the highest priority for that reason.
   Which firmware the MCUs of this printer have is unknown.
 - **In emulation:** firmware 2.5.3.4 brings v1.4.41 for the MCUs. Klipper connects with this
   config, homes all axes, probes, heats and prints.
-- **How to find out:** step 2, the version in `klippy.log`.
+- **On a printer:** v1.4.2 on both MCUs. Klipper connects with this config, homes, probes and
+  heats.
 
 ### 12. Values in the K3M config that look wrong
 
@@ -187,6 +195,7 @@ nozzle MCU, Y on the main MCU) send values without a pause.
 
 ### 15. Does the page "Setup" work with a real printer?
 
+- **On a printer:** checking and installing worked.
 - **In emulation:** yes, with Rinkhals 20261214_01_test: check, install, install again over an
   open tunnel, and uninstall, after which GoKlipper came back.
 - **Not known:** whether another version of Rinkhals has the same SSH access and the same
