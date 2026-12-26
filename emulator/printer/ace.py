@@ -13,9 +13,11 @@ import struct
 import time
 
 # Way of the filament, in mm from the box. Every slot has its own tube to a hub in
-# front of the head: only there two filaments can meet.
+# front of the head: only there two filaments can meet. In the head it reaches the
+# sensor first, then the gears of the extruder.
 HEAD = 2200
 HUB = HEAD - 80
+GEARS = HEAD + 10
 SPOOL = 330000
 
 IDLE_LIMIT = 3.0      # without a complete request it leaves the USB bus
@@ -79,9 +81,9 @@ class Box:
         now, extruder = time.monotonic(), self.world.axis[4].pos
         dt, pulled = now - self.last, extruder - self.extruder
         self.last, self.extruder = now, extruder
-        # The extruder has a grip on what is in the head
-        for slot in self.slots:
-            if slot.tip >= HEAD and pulled:
+        # The extruder moves what is between its gears. When it pulls, the box can help.
+        for i, slot in enumerate(self.slots):
+            if slot.tip >= GEARS or i == self.assist and slot.tip >= HEAD and pulled > 0:
                 self.push(slot, pulled)
         if self.move:
             index, direction, left, speed = self.move

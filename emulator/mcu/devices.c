@@ -44,7 +44,11 @@ struct driver {
 
 struct tmc_uart {
     int pin;
-    uint64_t last_edge, bit_time;
+    uint64_t changed;       // when the line got its level
+    uint64_t done;          // up to here it has been turned into bits
+    uint64_t bit_time;
+    uint64_t start;         // of a message
+    int edges;              // seen since then, while the bit time is not known
     int level;
     int bits;               // position in the current byte, 0 = waiting for a start bit
     uint8_t cur, msg[8];
@@ -161,25 +165,13 @@ static void
 uart_flush(struct board *b, uint64_t now)
 {
     struct tmc_uart *u = &b->uart;
-    uint64_t d = now - u->last_edge;
-    if (!u->msg_len && !u->bits) {
-        // The first start bit is one bit long and followed by a high one
-        if (!u->level)
-            u->bit_time = d;
-        else
-            return;
-    }
-    if (!u->bit_time)
+    if (!u->msg_len && !u->bits)
         return;
-    int n = (d + u->bit_time / 2) / u->bit_time;
-    int idle = n > 40;
-    if (idle) {
-        // After a message the line rests high, only its stop bit counts
-        n = u->level ? 10 : 0;
-        u->last_edge = now;
-    } else {
-        u->last_edge += n * u->bit_time;
-    }
+    int n = (now - u->done + u->bit_time / 2) / u->bit_time;
+    int pause = now - u->changed > 40 * u->bit_time;
+    if (n > 10)
+        n = 10; // at most a byte can end in a pause
+    u->done += n * u->bit_time;
     while (n--) {
         if (!u->bits) {
             if (!u->level) // start bit
@@ -199,8 +191,24 @@ uart_flush(struct board *b, uint64_t now)
             }
         }
     }
-    if (idle)
+    if (pause)
         u->msg_len = u->bits = 0;
+}
+
+// A message begins with 0 1 0 1 0: the first four of these bits tell the bit time
+static void
+uart_sync(struct board *b, uint64_t now, int level)
+{
+    struct tmc_uart *u = &b->uart;
+    if (!level && (!u->edges || now - u->start > b->freq / 2000)) {
+        u->start = now;
+        u->edges = 1;
+    } else if (u->edges && ++u->edges == 5) {
+        u->bit_time = (now - u->start) / 4;
+        u->bits = 4;
+        u->cur = 5;
+        u->edges = 0;
+    }
 }
 
 static void
@@ -209,15 +217,15 @@ uart_pin_changed(struct board *b, uint64_t now, int out, int level)
     struct tmc_uart *u = &b->uart;
     if (!out)
         level = 1;
-    if (level == u->level && out)
+    if (level == u->level)
         return;
     uart_flush(b, now);
-    if (level != u->level) {
-        u->level = level;
-        u->last_edge = now;
-        if (out && !level)
-            u->reply_at = 0;
-    }
+    if (!u->msg_len && !u->bits)
+        uart_sync(b, now, level);
+    u->level = level;
+    u->changed = u->done = now;
+    if (!level)
+        u->reply_at = 0;
 }
 
 static int
@@ -588,8 +596,8 @@ board_read_pin(struct board *b, uint64_t now, int pin)
     if (b->is_nozzle && pin == PIN('B', 0))
         return !world->filament;
     if (b->is_nozzle && pin == PIN('A', 1))
-        // Encoder wheel, only turns with filament
-        return world->filament && (int64_t)floor(world->axis[AX_E].pos / 0.93266) & 1;
+        // Encoder wheel, only turns with filament. High when there is none
+        return !world->filament || (int64_t)floor(world->axis[AX_E].pos / 0.93266) & 1;
     return b->level[pin] == 1;
 }
 
