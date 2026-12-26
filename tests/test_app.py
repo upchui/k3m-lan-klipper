@@ -1,4 +1,5 @@
 """The printer app under BusyBox ash, with Rinkhals' own tools.sh."""
+import json
 import re
 import time
 import unittest
@@ -7,6 +8,8 @@ import harness
 
 APP = "/useremain/home/rinkhals/apps/90-lan-tunnel-k3m"
 RINKHALS = ". /useremain/rinkhals/.current/tools.sh\n"
+PORTS = 7003, 7005, 7010, 7020, 7021
+GCODES = "/useremain/app/gk/gcodes"
 
 
 class App(unittest.TestCase):
@@ -57,7 +60,7 @@ class App(unittest.TestCase):
         self.set(bind_address=self.address)
         code, out = self.app("start")
         self.assertEqual(0, code, out)
-        self.wait(lambda: self.address + ":7010" in self.listeners())
+        self.wait(lambda: self.address + ":7021" in self.listeners())
 
     def assertRefuses(self, message):
         """start fails with the message and leaves everything as it was. So
@@ -104,7 +107,7 @@ class App(unittest.TestCase):
         self.app("start")
         harness.run("docker", "exec", self.box.name, "ip", "addr", "add",
                     self.address + "/16", "dev", "eth0")
-        self.wait(lambda: self.address + ":7010" in self.listeners(), 15)
+        self.wait(lambda: self.address + ":7021" in self.listeners(), 15)
 
     def test_two_wired_addresses(self):
         harness.run("docker", "exec", self.box.name, "sh", "-c",
@@ -170,14 +173,15 @@ class App(unittest.TestCase):
         before = self.box.changed_files()
 
         self.start()
-        self.assertEqual([self.address + ":%d" % p for p in (7003, 7005, 7010)],
+        self.assertEqual([self.address + ":%d" % p for p in PORTS],
                          [l for l in self.listeners() if not l.endswith(":7999")])
         self.assertEqual([], self.pids("gklib"))
         self.assertEqual("started", self.box.sh(
             RINKHALS + "get_app_status 90-lan-tunnel-k3m").strip())
         own = re.search("PIDs: (.*)", self.app("status")[1])[1].split()
-        self.assertEqual(4, len(own))
+        self.assertEqual(len(PORTS) + 1, len(own))
 
+        self.assertEqual("Mainsail", self.box.sh("ls " + GCODES).strip())
         self.wait(lambda: self.box.sh("ls /tmp/gkapi*").split() == ["/tmp/gkapi.log"])
 
         # A second start changes nothing
@@ -186,13 +190,14 @@ class App(unittest.TestCase):
 
         # A connected client is a child process, and has to go as well
         self.box.background("exec socat -u TCP4:%s:7003 STDOUT" % self.address)
-        self.wait(lambda: len(self.pids("socat")) == 6)
+        self.wait(lambda: len(self.pids("socat")) == len(PORTS) + 3)
         code, out = self.app("stop")
         self.assertEqual(0, code, out)
         self.assertEqual("stopped", self.box.sh(
             RINKHALS + "get_app_status 90-lan-tunnel-k3m").strip())
         self.wait(lambda: len(self.pids("socat")) == 1)
         self.assertEqual(["0.0.0.0:7999"], self.listeners())
+        self.assertEqual("", self.box.sh("ls " + GCODES))
         self.assertEqual(1, len(self.pids("tail")))
 
         # GoKlipper runs again, started as Rinkhals does it
@@ -209,7 +214,9 @@ class App(unittest.TestCase):
         self.assertEqual([], [f for f in new if not f.startswith("/tmp") and
                               not f.startswith("/useremain/home/rinkhals/apps/90-lan-tunnel-k3m.config")
                               and f not in ("/useremain", "/useremain/home", "/useremain/home/rinkhals",
-                                            "/useremain/home/rinkhals/apps")])
+                                            "/useremain/home/rinkhals/apps",
+                                            # The server's files were linked here
+                                            "/useremain/app", "/useremain/app/gk", GCODES)])
 
     def test_stop_resets_the_mcus(self):
         """Otherwise GoKlipper hangs when a Klipper has used them."""
@@ -225,7 +232,8 @@ class App(unittest.TestCase):
         self.assertEqual(1, log("resetting the MCUs"))
 
     def test_moonraker_stops_with_goklipper(self):
-        """And only starts again if it was running before."""
+        """And only starts again if it was running before. Right after power-on
+        it says "stopped", but its script is already starting it."""
         app = "/useremain/rinkhals/test/home/rinkhals/apps/40-moonraker"
         self.box.sh("mkdir -p %s && cp %s/app.json %s/ && cat > %s/app.sh" % (app, APP, app, app)
                     + """ << 'X'
@@ -233,12 +241,16 @@ class App(unittest.TestCase):
 case $1 in
     status) [ -e /tmp/moonraker ] && echo "Status: started" || echo "Status: stopped" ;;
     start) touch /tmp/moonraker ;;
-    stop) rm -f /tmp/moonraker ;;
+    stop) rm -f /tmp/moonraker; kill_by_name moonraker.sh 15 ;;
 esac
 X
-chmod +x %s/app.sh; touch /tmp/moonraker""" % app)
-        for running in 1, 0:
+sed -i '2i . /useremain/rinkhals/.current/tools.sh' %s/app.sh; chmod +x %s/app.sh
+echo 'sleep 4; touch /tmp/moonraker' > /tmp/moonraker.sh""" % (app, app))
+        for before, running in ("touch /tmp/moonraker", 1), ("exec sh /tmp/moonraker.sh", 1), ("true", 0):
+            self.box.background(before)
+            time.sleep(.5)
             self.start()
+            time.sleep(4)
             self.assertEqual("0", self.box.sh("ls /tmp | grep -cx moonraker; true").strip())
             # Rinkhals' functions change APP_ROOT
             self.assertIn("EXEC:%s/ace-relay.sh" % APP,
@@ -256,13 +268,13 @@ chmod +x %s/app.sh; touch /tmp/moonraker""" % app)
         out = self.box.sh(RINKHALS + "start_app 90-lan-tunnel-k3m 5")
         self.assertNotIn("Timeout", out)
         self.assertIn("Status: started", self.app("status")[1])
-        self.wait(lambda: len(self.listeners()) == 3, 15)
+        self.wait(lambda: len(self.listeners()) == len(PORTS), 15)
         self.assertEqual([], self.pids("gklib"))
 
     def test_kills_a_hanging_gklib(self):
         self.set(bind_address=self.address)
         self.app("start")
-        self.wait(lambda: len(self.listeners()) == 3, 25)
+        self.wait(lambda: len(self.listeners()) == len(PORTS), 25)
         self.assertEqual([], self.pids("gklib"))
 
     def test_stop_while_starting(self):
@@ -294,8 +306,8 @@ chmod +x %s/app.sh; touch /tmp/moonraker""" % app)
         self.set(allowed_client="192.0.2.50")
         code, out = self.app("start")
         self.assertEqual(0, code, out)
-        self.wait(lambda: len(self.listeners()) == 3)
-        self.assertEqual([self.address + ":%d" % p for p in (7003, 7005, 7010)],
+        self.wait(lambda: len(self.listeners()) == len(PORTS))
+        self.assertEqual([self.address + ":%d" % p for p in PORTS],
                          self.listeners())
 
     def test_allowed_client(self):
@@ -304,6 +316,28 @@ chmod +x %s/app.sh; touch /tmp/moonraker""" % app)
         out = self.box.sh("socat -u TCP4:%s:7003 STDOUT; true" % self.address)
         self.assertEqual("", out)
         self.assertIn("refusing connection", self.box.sh("cat /tmp/90-lan-tunnel-k3m/tunnel.log"))
+
+    def test_print_files(self):
+        """What the server may read and write through port 7021."""
+        def ask(request, content=""):
+            out = self.box.sh("printf '%%s\\n%%s' '%s' '%s' | %s/files.py /tmp/files" % (
+                json.dumps(request), content, APP))
+            line, _, rest = out.partition("\n")
+            return json.loads(line), rest
+        self.box.sh("mkdir -p /tmp/files; chmod +x %s/files.py; touch /tmp/files/preview.png;"
+                    " echo secret > /tmp/x.gcode; echo G28 > %s/a.gcode" % (APP, GCODES))
+        self.assertEqual({}, ask(dict(do="put", name="b/c.gcode", size=3, time=5), "G1\n")[0])
+        self.assertEqual({"files": {"b/c.gcode": [3, 5]}}, ask(dict(do="list"))[0])
+        self.assertEqual(({"size": 3}, "G1\n"), ask(dict(do="get", path="/tmp/files/b/c.gcode")))
+        self.assertEqual(({"size": 4}, "G28\n"), ask(dict(do="get", path=GCODES + "/a.gcode")))
+        for request in (dict(do="get", path="/tmp/x.gcode"), dict(do="get", path="/etc/passwd"),
+                        dict(do="get", path=GCODES + "/../../../../tmp/x.gcode"),
+                        dict(do="put", name="../x.gcode", size=0, time=5),
+                        dict(do="put", name="b/x.sh", size=0, time=5), dict(do="delete", name="/tmp/x.gcode")):
+            self.assertIn("not a print file", ask(request)[0].get("error", ""), request)
+        self.assertIn("ended within", ask(dict(do="put", name="d.gcode", size=9, time=5), "G1")[0]["error"])
+        self.assertEqual({}, ask(dict(do="delete", name="b/c.gcode"))[0])
+        self.assertEqual("preview.png", self.box.sh("ls /tmp/files").strip())
 
     # Installing
 

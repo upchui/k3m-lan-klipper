@@ -4,12 +4,15 @@
 # that runs on another computer. "stop" gives them back to GoKlipper.
 #
 #   7003 main MCU    7005 nozzle MCU    7010 ACE Pro
+#   7020 the printer's screen: what it says to GoKlipper goes to the server
+#   7021 print files for the screen, see files.py
 #
 # The tunnel has no login: anyone who reaches it controls motors and heaters.
 # So it only listens on one wired address: the one it is given, or, if it knows
 # which client to accept, the only one the printer has.
 #
-# Runs in BusyBox ash. Writes to /tmp only, and deletes old logs of gkapi there.
+# Runs in BusyBox ash. Writes to /tmp only, except for one link in the folder of
+# the print files, and deletes old logs of gkapi in /tmp.
 # shellcheck shell=dash
 
 # shellcheck source=/dev/null
@@ -23,6 +26,11 @@ PID_FILE=$STATE_DIR/pid
 LOG_FILE=$STATE_DIR/tunnel.log
 USED=$STATE_DIR/used            # exists when a Klipper may have set up the MCUs
 MOONRAKER=40-moonraker          # the app of Rinkhals
+GKLIB_SOCKET=/tmp/unix_uds1     # gkapi, the screen's partner, asks GoKlipper here
+# The screen shows this folder. Its content is in the memory: after "stop" or
+# without power nothing of it is left
+SERVER_FILES=$STATE_DIR/files
+SCREEN_FOLDER=/useremain/app/gk/gcodes/Mainsail
 
 fail() {
     log "/!\\ $APP_NAME: $*"
@@ -170,7 +178,7 @@ check_ports() {
     done
     users=$(serial_users)
     [ -z "$users" ] || fail "an MCU port is in use by $users"
-    for port in 7003 7005 7010; do
+    for port in 7003 7005 7010 7020 7021; do
         ! tcp_port_in_use $port || fail "TCP port $port is in use, is another tunnel running?"
     done
 }
@@ -196,8 +204,11 @@ stop_gklib() {
 
 # The printer's own Moonraker controls the printer through GoKlipper only.
 # In subshells, because Rinkhals' functions change APP_ROOT and the directory.
+# After power-on it is still starting: "stopped", but its script runs already. It
+# must not come up later, because it would take the socket of the screen.
 stop_moonraker() {
-    [ "$(get_app_status $MOONRAKER)" = "$APP_STATUS_STARTED" ] || return 0
+    [ "$(get_app_status $MOONRAKER)" = "$APP_STATUS_STARTED" ] ||
+        [ -n "$(get_by_name moonraker.sh)" ] || return 0
     log "$APP_NAME: stopping the printer's Moonraker"
     touch "$STATE_DIR/moonraker"
     (stop_app $MOONRAKER)
@@ -214,7 +225,7 @@ start_moonraker() {
 restore() {
     read_settings
     for try in 1 2; do
-        ! wait_for_socket /tmp/unix_uds1 30000 return || break
+        ! wait_for_socket $GKLIB_SOCKET 30000 return || break
         # The tunnel may be open again
         ! tunnel_group > /dev/null || return 0
         if [ $try = 2 ]; then
@@ -240,6 +251,16 @@ reset_used_mcus() {
     fi
 }
 
+# If the printer lost its power, the link is still there but leads nowhere
+show_server_files() {
+    mkdir -p "$SERVER_FILES"
+    [ -e "$SCREEN_FOLDER" ] || ln -sfn "$SERVER_FILES" "$SCREEN_FOLDER"
+}
+hide_server_files() {
+    [ ! -L "$SCREEN_FOLDER" ] || rm "$SCREEN_FOLDER"
+    rm -rf "$SERVER_FILES"
+}
+
 # As in Rinkhals' start.sh
 start_gklib() {
     [ -z "$(gklib_pids)" ] || return 0
@@ -249,19 +270,19 @@ start_gklib() {
     config=rinkhals_gklib.cfg
     [ -e $GK/$config ] || config=$GK/printer_data/config/printer.generated.cfg
     cd $GK || return 1
-    rm -f /tmp/unix_uds1
+    rm -f $GKLIB_SOCKET
     USE_MUTABLE_CONFIG=1 LD_LIBRARY_PATH=$GK:$LD_LIBRARY_PATH \
-        setsid nice -n -5 ./gklib -a /tmp/unix_uds1 $config \
+        setsid nice -n -5 ./gklib -a $GKLIB_SOCKET $config \
         < /dev/null >> "$RINKHALS_LOGS/gklib.log" 2>&1 &
     log "$APP_NAME: started gklib"
 }
 
-# listen PORT ADDRESS: one connection at a time, each opens ADDRESS anew.
+# listen PORT ADDRESS [NICE]: one connection at a time, each opens ADDRESS anew.
 # A server that vanished is noticed after 5 + 3 * 1 seconds by keepalive. While
 # data waits to be sent, keepalive is silent: TCP_USER_TIMEOUT (option 18 of
 # level 6), 8000 ms as raw bytes, covers that.
 listen() {
-    nice -n -20 socat -d "TCP4-LISTEN:$1,bind=$BIND_ADDRESS$RANGE,reuseaddr,fork,max-children=1,nodelay,keepalive,keepidle=5,keepintvl=1,keepcnt=3,setsockopt-listen=6:18:x401f0000" "$2" &
+    nice -n "${3:--20}" socat -d "TCP4-LISTEN:$1,bind=$BIND_ADDRESS$RANGE,reuseaddr,fork,max-children=1,nodelay,keepalive,keepidle=5,keepintvl=1,keepcnt=3,setsockopt-listen=6:18:x401f0000" "$2" &
     listeners="$listeners $!"
 }
 
@@ -286,6 +307,11 @@ run() {
     listen 7003 "FILE:$MAIN_DEVICE,$serial"
     listen 7005 "FILE:$NOZZLE_DEVICE,$serial"
     listen 7010 "EXEC:$APP_ROOT/ace-relay.sh,nofork"
+    # gkapi tries again every 1.5 seconds. If it does not come, let the server go,
+    # which else would not notice an end of this connection
+    listen 7020 "UNIX-LISTEN:$GKLIB_SOCKET,unlink-early,accept-timeout=10" 0
+    show_server_files
+    listen 7021 "EXEC:$APP_ROOT/files.py $SERVER_FILES,nofork" 10
     log "$APP_NAME: tunnel is open on $BIND_ADDRESS"
     # All or nothing: with a listener missing, "status" would be a lie
     # shellcheck disable=SC2086
@@ -311,7 +337,7 @@ start() {
     read_settings
     check_settings
     [ -z "$BIND_ADDRESS" ] || check_ports
-    chmod +x "$APP_ROOT/ace-relay.sh"
+    chmod +x "$APP_ROOT/ace-relay.sh" "$APP_ROOT/files.py"
     mkdir -p "$STATE_DIR"
     # Rinkhals gives an app 5 seconds to start and gklib may need longer to stop
     setsid "$APP_ROOT/app.sh" run "$BIND_ADDRESS" < /dev/null > "$LOG_FILE" 2>&1 &
@@ -333,6 +359,7 @@ stop() {
         done
     fi
     rm -f "$PID_FILE"
+    hide_server_files
     read_settings
     start_gklib
     [ ! -e "$STATE_DIR" ] || setsid "$APP_ROOT/app.sh" restore < /dev/null > /dev/null 2>&1 &

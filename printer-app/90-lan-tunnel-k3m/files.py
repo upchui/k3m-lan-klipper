@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+"""files.py DIRECTORY: answers one request of the server, for the printer's screen.
+
+The screen only shows and prints files that the printer has. So the server
+puts a short form of its own files into DIRECTORY (previews and comments, no
+commands), and fetches a file of the printer when it is to be printed.
+
+A request is one line of JSON, and so is the answer. The content of a file
+follows directly after the line that has its "size":
+
+  {"do": "list"}                               what DIRECTORY has: {"files": {name: [size, time]}}
+  {"do": "put", "name": ..., "size": ..., "time": ...}
+  {"do": "delete", "name": ...}
+  {"do": "get", "path": ...}                   a print file of the printer or of its USB stick
+  {"do": "show", "path": ...}                  Klipper has started to print this file
+"""
+import json
+import os
+import shutil
+import socket
+import sys
+
+READABLE = "/useremain/", "/mnt/udisk/"
+KINDS = ".gcode", ".acm"        # .acm: which spool the screen chose for each colour
+
+GKAPI = "127.0.0.1", 18086      # where the screen asks for everything
+
+
+def show(path):
+    """The screen opens the page of a print by itself. But it only knows the name and
+    the picture if gkapi was asked for this print, as the screen would do it. gkapi
+    passes that on to the server, which knows from the /./ that it must not print."""
+    script = 'SDCARD_PRINT_FILE FILENAME="%s/./%s"' % os.path.split(path)
+    request = {"id": 1, "method": "Printer/StartPrint", "params": {"script": script}}
+    with socket.create_connection(GKAPI, 5) as line:
+        line.sendall(json.dumps(request).encode() + b"\3")
+        data = b""
+        while b"\3" not in data:
+            part = line.recv(4096)
+            if not part:
+                raise ValueError("gkapi does not answer")
+            data += part
+
+
+def inside(directory, name):
+    path = os.path.realpath(os.path.join(directory, name))
+    if not path.startswith(directory + os.sep) or not path.endswith(KINDS):
+        raise ValueError("not a print file: %s" % name)
+    return path
+
+
+def answer(request, directory, source, target):
+    do = request["do"]
+    if do == "list":
+        files = {}
+        for place, _, names in os.walk(directory):
+            for path in (os.path.join(place, name) for name in names if name.endswith(KINDS)):
+                stat = os.stat(path)
+                files[os.path.relpath(path, directory)] = [stat.st_size, int(stat.st_mtime)]
+        return {"files": files}
+    if do == "get":
+        path = os.path.realpath(request["path"])
+        if not path.startswith((directory + os.sep, *READABLE)) or not path.endswith(KINDS):
+            raise ValueError("not a print file: %s" % path)
+        with open(path, "rb") as file:
+            size = os.fstat(file.fileno()).st_size
+            target.write(json.dumps({"size": size}).encode() + b"\n")
+            shutil.copyfileobj(file, target, 1 << 16)
+        return None
+    if do == "show":
+        show(request["path"])
+        return {}
+    path = inside(directory, request["name"])
+    if do == "delete":
+        os.unlink(path)
+        while os.path.dirname(path) != directory:
+            path = os.path.dirname(path)
+            if os.listdir(path):
+                break
+            os.rmdir(path)
+    elif do == "put":
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        part = directory + ".part"
+        left = request["size"]
+        with open(part, "wb") as file:
+            while left:
+                data = source.read(min(left, 1 << 16))
+                if not data:
+                    raise ValueError("the connection ended within a file")
+                file.write(data)
+                left -= len(data)
+        os.utime(part, (request["time"], request["time"]))
+        os.replace(part, path)
+    else:
+        raise ValueError("unknown request: %s" % do)
+    return {}
+
+
+def main():
+    source, target = sys.stdin.buffer, sys.stdout.buffer
+    line = source.readline()
+    if not line:
+        return
+    try:
+        result = answer(json.loads(line), os.path.realpath(sys.argv[1]), source, target)
+    except (OSError, ValueError, KeyError) as error:
+        result = {"error": str(error)}
+    if result is not None:
+        target.write(json.dumps(result).encode() + b"\n")
+    target.flush()
+
+
+if __name__ == "__main__":
+    main()

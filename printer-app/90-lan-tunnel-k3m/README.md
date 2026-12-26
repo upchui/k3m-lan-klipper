@@ -2,18 +2,22 @@
 
 Rinkhals app for the **Anycubic Kobra 3 Max** and no other model. It stops
 GoKlipper (`gklib`) and offers the printer's serial lines on the wired network,
-for a Klipper that runs on another computer.
+for a Klipper that runs on another computer. The printer's own screen shows and
+controls that Klipper.
 
 | TCP port | Device |
 |---|---|
 | 7003 | main MCU, `/dev/ttyS3` |
 | 7005 | nozzle MCU, `/dev/ttyS0` |
 | 7010 | ACE Pro, found by its USB id `28e9:018a` |
+| 7020 | the printer's screen: what it says to GoKlipper, `/tmp/unix_uds1` |
+| 7021 | print files for the screen, see `files.py` |
 
 > **Experimental, untested on hardware.** For the first time, follow
 > [docs/first-start.md](../../docs/first-start.md).
 >
-> **There is no login.** Whoever reaches these ports controls motors and heaters.
+> **There is no login.** Whoever reaches these ports controls motors and heaters, and
+> can read the print files on the printer.
 
 ## Install
 
@@ -64,7 +68,11 @@ printer is idle.
 |---|---|---|
 | GoKlipper (`gklib`) | stopped | starts again, after a reset of both MCUs |
 | Moonraker | stopped | starts again if it ran before |
-| Touchscreen, Rinkhals' menu and web page, camera | stay, to switch the tunnel off | |
+| Touchscreen (`K3SysUi` and `gkapi`) | runs unchanged, for the server's Klipper | runs, for GoKlipper |
+| Rinkhals' menu and web page, camera | stay, to switch the tunnel off | |
+
+**Do not start Moonraker in the Rinkhals menu while the tunnel is on.** It would take the
+connection of the screen.
 
 The reset is the firmware's own command, which Klipper also sends for "Firmware
 restart". It switches the heaters off at once. If GoKlipper does not come back within 30
@@ -74,6 +82,20 @@ switch the printer off and on. **Do not reboot it** by software, see
 
 The log is `/tmp/90-lan-tunnel-k3m/tunnel.log`. Messages about a refused start
 are in the Rinkhals log.
+
+## The screen while the tunnel is on
+
+It is Anycubic's own program. The server answers it in GoKlipper's place, see
+[docs/architecture.md](../../docs/architecture.md#the-printers-screen).
+
+- A print shows its name, picture, progress and time, wherever it was started. Pause,
+  resume, stop, temperatures, speed and fan work.
+- "Print" shows the printer's own files, the USB stick and a folder "Mainsail" with the
+  100 newest files of the server. A file from the printer is copied to the server
+  first, into the folder `from-printer`.
+- Moving the axes, homing, and the spools and the dryer of the ACE work.
+- What only GoKlipper can do is refused with a message: updates of the firmware,
+  calibrations, power loss recovery, time-lapse.
 
 ## It refuses to start when
 
@@ -88,8 +110,9 @@ are in the Rinkhals log.
   "Klipper (vanilla)" or "tunneled-klipper"
 - one of the TCP ports is taken
 
-It writes to `/tmp` only and changes no file of Anycubic or Rinkhals. The MCU reset is
-`reset-mcu.py`, for Rinkhals' own Python.
+It changes no file of Anycubic or Rinkhals. It writes to `/tmp`, and while the tunnel is
+on there is a link `Mainsail` in the folder of the print files. `reset-mcu.py` and
+`files.py` run in Rinkhals' own Python.
 
 ## Remove
 
