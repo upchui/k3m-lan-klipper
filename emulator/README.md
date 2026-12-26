@@ -45,7 +45,10 @@ Both pages have no login and are only reachable from this computer.
 - **Change the filament** from Klipper: in Mainsail, switch on "ACE Pro", home, heat the
   nozzle, then send `T0` to `T3`. Without Klipper, load a spool by hand with the button
   next to it. Nothing is printed without filament.
-
+- **Print from a USB stick**: drag a G-code file onto the page. It is copied to an emulated
+  stick, and the stick is plugged in. On the printer's screen: "Print", then the USB symbol.
+  Leave "Leveling" on for the first print of a new printer. An update package (`.swu`) goes
+  into the folder where the printer looks for updates, and the printer installs it.
 - **Clear the bed**, and give an empty slot of the filament box a **new spool**.
 
 ## Stop, continue, reset
@@ -57,18 +60,20 @@ docker compose down -v    # deletes everything, also Klipper's files and the dow
 ```
 
 Kept is what a real printer would keep without power: all it has stored (settings, files,
-Rinkhals), where its axes stand, what lies on the bed, the spools, and which cables are
-plugged in. It starts cold, and with GoKlipper.
+Rinkhals), where its axes stand, what lies on the bed, the spools, the USB stick, and
+which cables are plugged in. It starts cold, and with GoKlipper.
 
 **"Reset the printer"** in the 3D view makes it a new one that installs Rinkhals again. That
-takes some minutes. Klipper on the server keeps its files.
+takes some minutes. Klipper on the server and the USB stick keep their files.
 
 Two things are as on a real printer, and also apply to "Power cycle":
 
 - Its Linux writes files to the storage with a delay of up to a minute. What it has not
   written yet is lost.
 - If the power goes while Rinkhals is starting, Rinkhals stays off the next time. Then
-  "Who controls it" keeps saying that the printer does not answer. Here a reset helps.
+  "Who controls it" keeps saying that the printer does not answer. To switch it on again,
+  put an empty file with the name `.enable-rinkhals` on the USB stick, press "Power cycle",
+  and delete the file afterwards. A reset also helps.
 
 ## What is real and what is not
 
@@ -100,10 +105,10 @@ At most 3 processor cores and 1.4 GB of memory, set in `emulator.yaml` and
 `server.yaml`. Everything else on the computer goes first. When nothing moves, it is
 about a third of a core and 0.6 GB.
 
-The printer's processor is emulated on a single core, and everything has to happen in
-time. **A laptop in power-saving mode is too slow for that**: with its cores at 1 to 1.5 GHz,
-GoKlipper stopped at the start of a print with "Timer too close". Rinkhals can also give
-up while it starts. Choose another power mode before you print.
+Is the computer too slow for the printer's processor, for example a laptop in
+power-saving mode, then the whole printer runs in **slow motion** until it has caught up.
+"Speed" in the 3D view shows it. Only while Klipper on the server has the printer, time
+always runs normally, because that Klipper has a clock of its own.
 
 ## How it works
 
@@ -118,7 +123,9 @@ browser ── viewer ──┬── printer: QEMU ── serial lines ── M
 | `printer/firmware.py` | downloads the firmware and builds the storage of a new printer |
 | `printer/start.py` | power, USB stick, network cable; starts QEMU as the boot loader would |
 | `printer/qemu/` | the printer's chip as a QEMU machine |
+| `printer/stick.py` | the USB sticks |
 | `printer/ace.py` | the filament box |
+| `printer/clock.py` | the clock they all share, and why it can be slow: `printer/qemu/clock.h` |
 | `mcu/` | both MCU boards and the mechanics behind them |
 | `viewer/` | the 3D view |
 

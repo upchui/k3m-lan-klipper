@@ -10,6 +10,10 @@ const TEXTS = {
     bed: "Bed", nozzle: "Nozzle", heating: "on", off_for: s => `off for ${s} s`, never: "never on",
     position: "Position", stop: "Endstop", probe: "Probe", touched: "touches the bed",
     motors: "Motors", motors_on: "on", motors_off: "off", lag: "MCU delay",
+    stick: "USB stick", stick_in: "Plug in", stick_out: "Pull out", add_files: "Add files …",
+    no_files: "empty. Files can also be dropped anywhere on this page",
+    remove: name => `Delete ${name}`, copying: (name, part) => `Copying ${name} … ${part} %`,
+    speed: "Speed", slow: s => `slow motion, ${s} %`,
     unplug: "Pull the network cable", plug: "Plug in the network cable",
     power_cycle: "Power cycle", usb_out: "Unplug the box", usb_in: "Plug in the box",
     confirm: "Switch the printer off and on again? A running print is lost.",
@@ -20,7 +24,7 @@ const TEXTS = {
     control: "Who controls it", by_printer: "GoKlipper in the printer",
     by_server: "Klipper on the server, through the tunnel", by_unknown: "Printer does not answer",
     load: "load", unload: "pull out", new_spool: "new spool",
-    clear_bed: "Clear the bed", memory: "Memory (kept when the emulator stops)",
+    clear_bed: "Clear the bed",
     resetting: "Resetting …", reset: "Reset the printer",
     confirm_reset: "Reset the printer? It forgets everything it has stored, the bed is " +
       "cleared, and all spools are new. Then it installs Rinkhals again, which takes some " +
@@ -33,6 +37,11 @@ const TEXTS = {
     bed: "Bett", nozzle: "Düse", heating: "an", off_for: s => `seit ${s} s aus`, never: "noch nie an",
     position: "Position", stop: "Endschalter", probe: "Taster", touched: "berührt das Bett",
     motors: "Motoren", motors_on: "an", motors_off: "aus", lag: "Verzug der Platinen",
+    stick: "USB-Stick", stick_in: "Einstecken", stick_out: "Abziehen",
+    add_files: "Dateien hinzufügen …",
+    no_files: "leer. Dateien kann man auch irgendwo auf diese Seite ziehen",
+    remove: name => `${name} löschen`, copying: (name, part) => `Kopiere ${name} … ${part} %`,
+    speed: "Tempo", slow: s => `Zeitlupe, ${s} %`,
     unplug: "Netzwerkkabel ziehen", plug: "Netzwerkkabel einstecken",
     power_cycle: "Aus- und einschalten", usb_out: "Box abziehen", usb_in: "Box einstecken",
     confirm: "Drucker aus- und wieder einschalten? Ein laufender Druck geht verloren.",
@@ -43,7 +52,7 @@ const TEXTS = {
     control: "Wer steuert", by_printer: "GoKlipper im Drucker",
     by_server: "Klipper auf dem Server, durch den Tunnel", by_unknown: "Drucker antwortet nicht",
     load: "laden", unload: "ausziehen", new_spool: "neue Spule",
-    clear_bed: "Bett leeren", memory: "Speicher (bleibt beim Stoppen erhalten)",
+    clear_bed: "Bett leeren",
     resetting: "Setze zurück …", reset: "Drucker zurücksetzen",
     confirm_reset: "Drucker zurücksetzen? Er vergisst alles, was er gespeichert hat, das Bett " +
       "wird geleert, und alle Spulen sind neu. Danach installiert er Rinkhals noch einmal, das " +
@@ -155,7 +164,7 @@ addEventListener("pointerup", () => {
 
 // State
 
-let state = { world: null, printer: null, ace: null }, socket, shownBox = "";
+let state = { world: null, printer: null, ace: null }, socket, shownBox = "", shownFiles = "";
 let switching = false, resetting = false; // until the reply comes
 
 function message(text) {
@@ -211,14 +220,15 @@ function showState() {
     const [x, y, y1, z] = world.axis;
     const stops = [["X", x], ["Y", y], ["Y1", y1], ["Z", z]].filter(a => a[1].stalled)
       .map(a => a[0]).join(" ");
+    const speed = Math.round((printer?.speed ?? 1) * 100);
     const lag = Math.max(...world.mcu.map(m => m.lag)) * 1000;
     rows("motion", [
-      ["X", `${number(x.pos, 2)} mm`], ["Y", `${number(y.pos, 2)} mm`],
-      ["Z", `${number(z.pos, 2)} mm`],
+      ["X, Y, Z (mm)", [x, y, z].map(a => number(a.pos, 2)).join("  ")],
       [T.motors, world.axis.some(a => a.enabled) ? T.motors_on : T.motors_off],
       [T.stop, stops || "–", stops && "on"],
       [T.probe, world.strain > 0 ? T.touched : "–", world.strain > 0 && "on"],
       [T.lag, `${number(Math.max(0, lag), 1)} ms`, lag > 20 && "bad"],
+      [T.speed, speed < 95 ? T.slow(speed) : "100 %", speed < 95 && "on"],
     ]);
   }
   // New lines only when something is different: a click needs the button to stay
@@ -241,6 +251,22 @@ function showState() {
       : ace.dryer_status.status === "drying" ? T.drying(ace.temp) : "";
     $("box").replaceChildren(...lines, note);
   }
+  const files = printer?.files ?? [];
+  if (shownFiles !== (shownFiles = JSON.stringify(files))) {
+    $("files").replaceChildren(...files.map(name => {
+      const line = document.createElement("div"), text = document.createElement("span");
+      const remove = document.createElement("button");
+      line.className = "file";
+      text.textContent = text.title = name;
+      remove.textContent = "×";
+      remove.title = remove.ariaLabel = T.remove(name);
+      remove.onclick = () => { if (confirm(`${T.remove(name)}?`)) order("usb_remove", { name }); };
+      line.append(text, remove);
+      return line;
+    }), files.length ? "" : T.no_files);
+  }
+  $("stick").textContent = printer?.usb ? T.stick_out : T.stick_in;
+  $("stick").disabled = $("add").disabled = !printer?.power || !!printer.stick;
   $("cable").textContent = printer?.cable === false ? T.plug : T.unplug;
   $("power").disabled = $("reset").disabled = resetting || !printer;
   $("usb").textContent = ace?.plugged === false ? T.usb_in : T.usb_out;
@@ -256,6 +282,39 @@ $("cable").onclick = () => order("cable", { on: state.printer?.cable === false }
 $("usb").onclick = () => order("ace", { plugged: state.ace?.plugged === false });
 $("tunnel").onclick = () => { order("tunnel", { on: !state.tunnel }); switching = true; showState(); };
 $("power").onclick = () => { if (confirm(T.confirm)) order("power_cycle"); };
+$("stick").onclick = () => order("usb", { on: !state.printer?.usb });
+
+// Files for the USB stick, one after the other
+
+function upload(file) {
+  return new Promise((done, failed) => {
+    const request = new XMLHttpRequest();
+    request.open("PUT", "/upload");
+    request.upload.onprogress = event => message(T.copying(file.name,
+      Math.floor(event.loaded / (event.total || 1) * 100)));
+    request.onload = () => request.status === 200 ? done(JSON.parse(request.response))
+      : failed(Error(`${file.name}: ${request.status} ${request.statusText}`));
+    request.onerror = () => failed(Error(T.lost));
+    request.send(file);
+  });
+}
+async function addFiles(list) {
+  const files = [];
+  try {
+    for (const file of list) files.push({ file: await upload(file), name: file.name });
+    if (files.length) order("usb_add", { files });
+  } catch (e) {
+    message(e.message);
+  }
+}
+$("add").onclick = () => $("choose").click();
+$("choose").onchange = async () => {
+  await addFiles([...$("choose").files]);
+  $("choose").value = "";
+};
+addEventListener("dragover", event => event.preventDefault());
+addEventListener("drop", event => { event.preventDefault(); addFiles([...event.dataTransfer.files]); });
+
 $("clear").onclick = () => order("clear_bed");
 $("reset").onclick = () => {
   if (!confirm(T.confirm_reset)) return;

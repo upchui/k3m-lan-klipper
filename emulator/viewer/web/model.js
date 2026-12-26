@@ -163,6 +163,12 @@ export class Model {
     for (const x of [-70, 490]) {
       for (const z of [-30, 30]) cylinder(root, black, 18, 20, x, FLOOR + 10, z);
     }
+    // USB stick, in the front of the base next to the screen
+    this.stick = new THREE.Group();
+    this.stick.position.set(405, FLOOR + 50, 45);
+    root.add(this.stick);
+    box(this.stick, metal, 12, 5, 12, 0, 0, 6);
+    box(this.stick, plastic(0xe0483a), 18, 9, 38, 0, 0, 31);
   }
 
   moving() {
@@ -296,6 +302,7 @@ export class Model {
       this.lamps[1].material.color.set(0x52e07a); // the server
     }
     this.showCable(printer?.cable ?? true);
+    this.stick.visible = !!(printer?.usb || printer?.stick);
     const lit = printer?.power ? (printer.backlight ?? 0) / 255 : 0;
     this.screen.material.color.setScalar(lit ? 0.35 + 0.65 * lit : 0);
     if (ace) {

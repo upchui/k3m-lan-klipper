@@ -1,8 +1,10 @@
-"""Gives the emulated printer the address that Docker gave to the container.
+"""Gives the emulated printer the address that Docker gave to the container, and counts
+what it sends through the tunnel.
 
-A DHCP server on a raw socket, because the container has no address any more: it
+The DHCP server is on a raw socket, because the container has no address any more: it
 belongs to the printer. There is exactly one client and one lease.
 """
+import ctypes
 import ipaddress
 import socket
 import struct
@@ -71,3 +73,26 @@ def serve(device, interface, gateway, log):
             if reply:
                 s.send(reply)
                 log()
+
+
+class Counter:
+    """Counts the TCP packets from a port, without having to look at each of them."""
+
+    def __init__(self, device, port):
+        # For the kernel, see man 7 socket, SO_ATTACH_FILTER
+        program = b"".join(struct.pack("HBBI", *line) for line in (
+            (0x28, 0, 0, 12), (0x15, 0, 6, 0x0800),         # IPv4
+            (0x30, 0, 0, 23), (0x15, 0, 4, 6),              # TCP
+            (0xb1, 0, 0, 14), (0x48, 0, 0, 14),             # source port, behind the IP header
+            (0x15, 0, 1, port), (0x06, 0, 0, 1),            # keep one byte
+            (0x06, 0, 0, 0)))
+        code = ctypes.create_string_buffer(program, len(program))
+        self.socket = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, 0)
+        self.socket.setsockopt(socket.SOL_SOCKET, 26,       # SO_ATTACH_FILTER
+                               struct.pack("HP", len(program) // 8, ctypes.addressof(code)))
+        self.socket.bind((device, 3))   # all protocols: only so it sees what a bridge takes
+
+    def packets(self):
+        """Since the last call. They are never read, the kernel drops them."""
+        statistics = self.socket.getsockopt(263, 6, 8)      # SOL_PACKET, PACKET_STATISTICS
+        return struct.unpack("II", statistics)[0]

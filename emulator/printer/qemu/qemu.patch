@@ -174,6 +174,75 @@
  }
  
  static void sd_realize(DeviceState *dev, Error **errp)
+--- a/include/system/cpu-timers.h
++++ b/include/system/cpu-timers.h
+@@ -94,6 +94,14 @@
+  */
+ int64_t cpu_get_clock(void);
+ 
++/*
++ * What a machine can set to give QEMU_CLOCK_VIRTUAL another speed: its time in ns, how
++ * long a time on it takes in reality, and who wants to know when the CPU works or halts.
++ */
++extern int64_t (*machine_clock)(void);
++extern int64_t (*machine_clock_wait)(int64_t ns);
++extern void (*machine_cpu_busy)(bool busy);
++
+ void qemu_timer_notify_cb(void *opaque, QEMUClockType type);
+ 
+ /* get/set VIRTUAL clock and VM elapsed ticks via the cpus accel interface */
+--- a/system/cpu-timers.c
++++ b/system/cpu-timers.c
+@@ -70,13 +70,18 @@
+     return ticks;
+ }
+ 
++static int64_t clock_source(void)
++{
++    return machine_clock ? machine_clock() : get_clock();
++}
++
+ int64_t cpu_get_clock_locked(void)
+ {
+     int64_t time;
+ 
+     time = timers_state.cpu_clock_offset;
+     if (timers_state.cpu_ticks_enabled) {
+-        time += get_clock();
++        time += clock_source();
+     }
+ 
+     return time;
+@@ -109,7 +114,7 @@
+                        &timers_state.vm_clock_lock);
+     if (!timers_state.cpu_ticks_enabled) {
+         timers_state.cpu_ticks_offset -= cpu_get_host_ticks();
+-        timers_state.cpu_clock_offset -= get_clock();
++        timers_state.cpu_clock_offset -= clock_source();
+         timers_state.cpu_ticks_enabled = 1;
+     }
+     seqlock_write_unlock(&timers_state.vm_clock_seqlock,
+--- a/system/cpus.c
++++ b/system/cpus.c
+@@ -459,12 +459,18 @@
+         if (!slept) {
+             slept = true;
+             qemu_plugin_vcpu_idle_cb(cpu);
++            if (machine_cpu_busy) {
++                machine_cpu_busy(false);
++            }
+         }
+         qemu_cond_wait(cpu->halt_cond, &bql);
+     }
+     if (slept) {
+         qemu_plugin_vcpu_resume_cb(cpu);
+     }
++    if (machine_cpu_busy) {
++        machine_cpu_busy(true);
++    }
+ 
+     qemu_wait_io_event_common(cpu);
+ }
 --- a/target/arm/helper.c
 +++ b/target/arm/helper.c
 @@ -2451,7 +2451,9 @@
@@ -203,3 +272,26 @@
          }
          trace_arm_gt_recalc(timeridx, nexttick);
      } else {
+--- a/util/qemu-timer.c
++++ b/util/qemu-timer.c
+@@ -209,6 +209,10 @@
+  * as we know the result is always positive.
+  */
+ 
++int64_t (*machine_clock)(void);
++int64_t (*machine_clock_wait)(int64_t ns);
++void (*machine_cpu_busy)(bool busy);
++
+ int64_t timerlist_deadline_ns(QEMUTimerList *timer_list)
+ {
+     int64_t delta;
+@@ -238,6 +242,9 @@
+     if (delta <= 0) {
+         return 0;
+     }
++    if (machine_clock_wait && timer_list->clock->type == QEMU_CLOCK_VIRTUAL) {
++        delta = machine_clock_wait(delta);
++    }
+ 
+     return delta;
+ }

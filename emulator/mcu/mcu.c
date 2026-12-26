@@ -1,7 +1,7 @@
 // Runs the Kobra 3 Max's own MCU firmware: an STM32F103 on Unicorn, with the
-// peripherals that Klipper uses, in step with the clock on the wall.
+// peripherals that Klipper uses, in step with the clock they share with the printer.
 //
-//   mcu FIRMWARE WORLD_FILE MAIN_PORT NOZZLE_PORT
+//   mcu FIRMWARE WORLD_FILE CLOCK_FILE MAIN_PORT NOZZLE_PORT
 //
 // Starts two of them, main and nozzle, that share one world (world.h). A port
 // is a unix socket that QEMU offers for a serial line of the printer, or "pty:"
@@ -33,6 +33,7 @@
 #include <time.h>
 #include <unicorn/unicorn.h>
 #include <unistd.h>
+#include "clock.h"
 #include "devices.h"
 #include "world.h"
 
@@ -87,10 +88,11 @@ struct mcu {
     uint64_t adc_done;
 
     uint64_t idle, next_tick, next_wall, stat_from, next_poll;
-    double wall_start;
+    double started;
 };
 
 struct world *world;
+static struct shared_clock *shared_clock;
 static volatile sig_atomic_t power_cycles;
 
 /****************************************************************
@@ -642,20 +644,27 @@ run_events(struct mcu *m)
     return next;
 }
 
-// Stay in step with the clock on the wall
+static double
+now(void)
+{
+    return shared_clock_ns(shared_clock) * 1e-9;
+}
+
+// Stay in step with the shared clock
 static void
 sync_time(struct mcu *m)
 {
-    double ahead = (double)m->cyc / m->freq - (wall_time() - m->wall_start);
+    double ahead = (double)m->cyc / m->freq - (now() - m->started);
     world->mcu[m->index].lag = -ahead;
     if (ahead < -1) {
         // This computer had no time for us. Go on from here.
-        m->wall_start -= ahead;
+        m->started -= ahead;
         return;
     }
     if (ahead <= 0.0001)
         return;
-    struct timespec ts = { 0, ahead * 1e9 };
+    int64_t wait = shared_clock_wait(shared_clock, ahead * 1e9);
+    struct timespec ts = { wait / 1000000000, wait % 1000000000 };
     struct pollfd p = { m->fd, POLLIN, 0 };
     if (m->fd >= 0 && m->rx.head == m->rx.tail)
         ppoll(&p, 1, &ts, NULL);
@@ -667,7 +676,7 @@ static void
 run(struct mcu *m)
 {
     int seen_power = power_cycles;
-    m->wall_start = wall_time();
+    m->started = now();
     m->fd = -1;
     start_cpu(m);
     for (;;) {
@@ -793,8 +802,9 @@ keep_from(const char *last)
 int
 main(int argc, char **argv)
 {
-    if (argc != 5) {
-        fprintf(stderr, "Usage: %s FIRMWARE WORLD_FILE MAIN_PORT NOZZLE_PORT\n", argv[0]);
+    if (argc != 6) {
+        fprintf(stderr, "Usage: %s FIRMWARE WORLD_FILE CLOCK_FILE MAIN_PORT NOZZLE_PORT\n",
+                argv[0]);
         return 1;
     }
     static uint8_t image[FLASH_SIZE];
@@ -805,6 +815,12 @@ main(int argc, char **argv)
         return 1;
     }
     fclose(f);
+
+    shared_clock = shared_clock_open(argv[3]);
+    if (!shared_clock) {
+        perror(argv[3]);
+        return 1;
+    }
 
     // The new file takes the place of the last one when it is complete
     char part[256];
@@ -833,7 +849,7 @@ main(int argc, char **argv)
         struct mcu *m = &mcus[i];
         m->name = i ? "nozzle" : "main";
         m->index = i;
-        m->port = argv[3 + i];
+        m->port = argv[4 + i];
         m->freq = 72000000;
         m->flash = aligned_alloc(0x1000, FLASH_SIZE);
         m->ram = aligned_alloc(0x1000, RAM_SIZE);

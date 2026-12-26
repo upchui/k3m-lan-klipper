@@ -166,8 +166,22 @@ static void k3m_init(MachineState *machine)
     arm_load_kernel(ARM_CPU(first_cpu), machine, &boot);
 }
 
+static void set_clock(Object *machine, const char *path, Error **errp)
+{
+    rv1106_clock_open(path);
+}
+
+static void set_real_time(Object *machine, bool on, Error **errp)
+{
+    rv1106_clock_set_real_time(on);
+}
+
 static void k3m_machine_init(MachineClass *mc)
 {
+    ObjectClass *class = OBJECT_CLASS(mc);
+
+    object_class_property_add_str(class, "clock", NULL, set_clock);
+    object_class_property_add_bool(class, "real-time", NULL, set_real_time);
     mc->desc = "Anycubic Kobra 3 Max (RV1106, Cortex-A7)";
     mc->init = k3m_init;
     mc->block_default_type = IF_SD;

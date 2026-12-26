@@ -4,6 +4,8 @@
   /state   websocket: JSON with the state ten times per second, and the printed
            path as binary messages. Takes commands for the printer as JSON.
   /screen  websocket: the printer's screen, VNC
+  /upload  takes a file for the USB stick and answers with a name for the command
+           usb_add
 Everything else are the files in web/. What it reads is described in
 printer/start.py and mcu/world.h.
 """
@@ -16,6 +18,7 @@ import socket
 import struct
 import sys
 import time
+import uuid
 
 from aiohttp import ClientError, ClientSession, ClientTimeout, WSMsgType, web
 
@@ -218,6 +221,21 @@ async def screen_socket(request):
     return ws
 
 
+async def upload(request):
+    if not same_origin(request):
+        raise web.HTTPForbidden()
+    path = RUN / "upload" / uuid.uuid4().hex
+    path.parent.mkdir(exist_ok=True)
+    try:
+        with open(path, "wb") as f:
+            async for data in request.content.iter_chunked(1 << 16):
+                f.write(data)
+    except BaseException:       # also when the browser has gone
+        path.unlink()
+        raise
+    return web.json_response(path.name)
+
+
 async def index(request):
     return web.FileResponse(WEB / "index.html")
 
@@ -226,7 +244,8 @@ def main():
     app = web.Application()
     app.cleanup_ctx.append(tunnel.watch)
     app.add_routes([web.get("/", index), web.get("/state", state_socket),
-                    web.get("/screen", screen_socket), web.static("/", WEB)])
+                    web.get("/screen", screen_socket),
+                    web.put("/upload", upload), web.static("/", WEB)])
     web.run_app(app, port=int(sys.argv[1]) if len(sys.argv) > 1 else 8090, access_log=None)
 
 

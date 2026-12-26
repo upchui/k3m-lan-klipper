@@ -11,7 +11,6 @@ feeds with 25 mm/s and gives up after 80 s.
 import asyncio
 import json
 import struct
-import time
 
 # Way of the filament, in mm from the box. Every slot has its own tube to a hub in
 # front of the head: only there two filaments can meet. In the head it reaches the
@@ -45,8 +44,8 @@ class Slot:
 
 
 class Box:
-    def __init__(self, world):
-        self.world = world
+    def __init__(self, world, clock):
+        self.world, self.clock = world, clock
         self.slots = [Slot(*s) for s in SLOTS]
         self.move = None        # [slot, direction, mm to go, mm/s]
         self.assist = None      # slot that follows the extruder
@@ -56,7 +55,7 @@ class Box:
         self.temp = 25.0
         self.dryer = None       # [target, minutes, end]
         self.extruder = world.axis[4].pos
-        self.last = time.monotonic()
+        self.last = self.clock.now()
 
     # Filament
 
@@ -89,7 +88,7 @@ class Box:
             slot.tip = HEAD + 60 if i == index and not slot.empty else 0.0
 
     def tick(self):
-        now, extruder = time.monotonic(), self.world.axis[4].pos
+        now, extruder = self.clock.now(), self.world.axis[4].pos
         dt, pulled = now - self.last, extruder - self.extruder
         self.last, self.extruder = now, extruder
         # The extruder moves what is between its gears. When it pulls, the box can help.
@@ -129,7 +128,7 @@ class Box:
                     rfid=2 if known else 0)
 
     def status(self):
-        now = time.monotonic()
+        now = self.clock.now()
         dryer = dict(status="stop", target_temp=0, duration=0, remain_time=0)
         if self.dryer:
             dryer = dict(status="drying", target_temp=self.dryer[0], duration=self.dryer[1],
@@ -159,7 +158,7 @@ class Box:
 
     def set_dryer(self, params):
         self.dryer = params and [params["temp"], params["duration"],
-                                 time.monotonic() + params["duration"] * 60]
+                                 self.clock.now() + params["duration"] * 60]
         self.fan = params.get("fan_speed", 7000) if params else 0
 
     def set_rfid(self, on):
@@ -266,7 +265,7 @@ class UsbDevice:
     def arrive(self):
         self.config, self.line_coding = 0, struct.pack("<IBBB", 115200, 0, 0, 8)
         self.received, self.to_send, self.readers = b"", b"", []
-        self.last_request = time.monotonic()
+        self.last_request = self.box.clock.now()
         table = lambda default, **values: bytes(
             values.get("e%d" % i, default) for i in range(32))
         self.send(INTERFACES, struct.pack("<I", 2) + table(0, e1=1) + table(0, e0=2, e1=10)
@@ -294,7 +293,7 @@ class UsbDevice:
                 continue
             if not self.plugged:
                 self.leave("unplugged")
-            elif time.monotonic() - self.last_request > IDLE_LIMIT:
+            elif self.box.clock.now() - self.last_request > IDLE_LIMIT:
                 self.leave("no request")
             else:
                 continue
@@ -350,7 +349,7 @@ class UsbDevice:
             if len(self.received) < end:
                 return
             frame, self.received = self.received[start:end], self.received[end:]
-            self.last_request = time.monotonic()
+            self.last_request = self.box.clock.now()
             if self.ignored:
                 self.log("the ACE gets requests")
                 self.ignored = False

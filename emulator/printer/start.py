@@ -8,6 +8,7 @@ and it goes on from there:
   world         what the hardware does, see emulator/mcu/world.h
   printer.json  what the printer's computer does
   ace.json      what the filament box does
+  clock         the time for all of them, see emulator/printer/qemu/clock.h
   screen.sock   its screen, VNC
   control.sock  commands, one JSON object per line, see Printer.command()
 """
@@ -17,18 +18,20 @@ import json
 import os
 import pathlib
 import signal
-import struct
 import subprocess
 import threading
 import time
 
 import ace
+import clock
 import dhcp
 import firmware
+import stick
 import world
 
 FILES = pathlib.Path("/firmware")        # made by firmware.py
 STATE = pathlib.Path("/state")           # what this printer has stored
+USB = STATE / "usb.img"                 # a stick, see stick.py
 RUN = pathlib.Path("/run/k3m")
 HERE = pathlib.Path(__file__).parent
 MAC = "00:0e:c6:4b:33:4d"                # of the network adapter
@@ -102,10 +105,12 @@ class Qmp:
 class Printer:
     def __init__(self):
         self.status = dict(power=False, booted=False, address=None, cable=True, stick=None,
-                           backlight=0, buzzer=0, installed=[], started=None)
+                           usb=None, files=[],
+                           backlight=0, buzzer=0, installed=[], started=None, speed=1)
         self.signals = asyncio.Queue()   # "beep" (a long one), "reboot", "power"
         self.booted = asyncio.Event()
         self.switch = asyncio.Lock()     # for whoever turns the power on or off
+        self.changing_usb = asyncio.Lock()
 
     @staticmethod
     def left(name):
@@ -154,7 +159,8 @@ class Printer:
         path = RUN / "world"
         last = path.stat().st_ino if path.exists() else None
         self.boards = subprocess.Popen(
-            [HERE / "mcu", FILES / "mcu.bin", path, RUN / "main.sock", RUN / "nozzle.sock"])
+            [HERE / "mcu", FILES / "mcu.bin", path, RUN / "clock",
+             RUN / "main.sock", RUN / "nozzle.sock"])
         for _ in range(100):
             await asyncio.sleep(0.1)
             if path.exists() and path.stat().st_ino != last:  # a new file
@@ -187,7 +193,7 @@ class Printer:
             "qemu-system-arm", "-nodefaults", "-display", "none",
             # One core and 256 MB, see qemu/k3m.c. Without a limit, QEMU takes up to
             # 1 GB for translated code
-            "-M", "k3m", "-accel", "tcg,tb-size=96",
+            "-M", "k3m,clock=%s" % (RUN / "clock"), "-accel", "tcg,tb-size=96",
             # Each start goes through the boot loader
             "-action", "reboot=shutdown",
             "-kernel", RUN / "kernel", "-dtb", RUN / "fdt", "-append", arguments,
@@ -208,8 +214,11 @@ class Printer:
         self.qmp = Qmp(self.on_event)
         await asyncio.wait_for(self.qmp.connect(RUN / "qmp.sock"), 30)
         self.received = self.world.mcu[0].rx_bytes
+        self.real_time = False
         self.update(power=True, booted=False, address=None, stick=None, buzzer=0,
                     started=time.time())
+        if self.status["usb"]:
+            await self.plug("usb", USB)
 
     async def power_off(self):
         """For the printer this comes without a warning. But QEMU is asked to end, so that
@@ -244,11 +253,12 @@ class Printer:
             await self.power_off()
             self.boards.terminate()
             await asyncio.to_thread(self.boards.wait)
+            self.status["usb"] = None       # it is not part of the printer, so it stays
             for path in (RUN / "world", STATE / "installed.json", STATE / "stick.img",
                          STATE / "emmc.qcow2"):
                 path.unlink(missing_ok=True)
             await self.start_boards()
-            self.ace.box, self.ace.plugged = ace.Box(self.world), True
+            self.ace.box, self.ace.plugged = ace.Box(self.world, self.clock), True
             self.set_cable(True)
             self.installing = asyncio.create_task(self.install())
             await self.power_on()
@@ -259,9 +269,11 @@ class Printer:
 
     async def watch(self):
         """Starts the computer again when it wants that, and looks at its outputs."""
-        beep = None
+        beep, tunnel, looked = None, -99, 0     # when
         while True:
             await asyncio.sleep(0.2)
+            if self.tunnel.packets():
+                tunnel = time.monotonic()
             if not self.status["power"]:
                 continue
             async with self.switch:
@@ -275,16 +287,23 @@ class Printer:
             try:
                 pulses = [await self.qmp.call("qom-get", path="/machine/pwm", property=name)
                           for name in ("period0", "period1", "duty1")]
+                # Klipper at the other end of the tunnel has a clock of its own
+                if self.real_time != (time.monotonic() - tunnel < 10):
+                    self.real_time = not self.real_time
+                    await self.qmp.call("qom-set", path="/machine", property="real-time",
+                                        value=self.real_time)
             except (OSError, RuntimeError):
                 continue  # it is ending
             state = dict(buzzer=round(1e9 / pulses[0]) if pulses[0] else 0,
                          backlight=round(255 * pulses[2] / pulses[1]) if pulses[1] else 0)
             if state["buzzer"]:
-                beep = beep or time.time()
+                beep = beep or self.clock.now()
             elif beep:
-                if time.time() - beep > 0.3:
+                if self.clock.now() - beep > 0.3:
                     self.signals.put_nowait("beep")
                 beep = None
+            if time.monotonic() - looked > 2:
+                looked, state["speed"] = time.monotonic(), round(self.clock.speed(), 1)
             # Its programs have started when they talk to the MCU
             if not self.booted.is_set() and self.world.mcu[0].rx_bytes - self.received > 2000:
                 log("the printer has started")
@@ -293,39 +312,60 @@ class Printer:
             if any(self.status[name] != value for name, value in state.items()):
                 self.update(**state)
 
-    # USB stick
+    # USB sticks. "stick" is the one for the installation, "usb" belongs to whoever
+    # looks at the 3D view.
 
-    async def plug_stick(self, package):
-        """A FAT stick with an update package in the folder the printer looks in.
-
-        It has a partition table like one from a shop. Without it the printer finds
-        two sticks, and the second one deletes what the first one is installing.
-        """
-        image, first, sectors = STATE / "stick.img", 2048, 1 << 20
-        image.unlink(missing_ok=True)
-        with open(image, "wb") as f:
-            f.truncate(sectors * 512)
-            f.seek(0x1be)
-            f.write(struct.pack("<B3sB3sII", 0, b"\xfe\xff\xff", 0x0c, b"\xfe\xff\xff",
-                                first, sectors - first))
-            f.seek(0x1fe)
-            f.write(b"\x55\xaa")
-        partition = "%s@@%d" % (image, first * 512)
-        sh("mformat", "-i", partition, "-F", "-v", "K3M", "-T", sectors - first,
-           "-h", 64, "-s", 32, "-H", first, "::")
-        sh("mmd", "-i", partition, "::aGVscF9zb3Nf")
-        sh("mcopy", "-i", partition, package, "::aGVscF9zb3Nf/update.swu")
-        await self.qmp.call("blockdev-add", driver="raw", **{"node-name": "stick"},
+    async def plug(self, name, image):
+        await self.qmp.call("blockdev-add", driver="raw", **{"node-name": name},
                             file=dict(driver="file", filename=str(image)))
-        await self.qmp.call("device_add", driver="usb-storage", id="stick", drive="stick",
+        await self.qmp.call("device_add", driver="usb-storage", id=name, drive=name,
                             removable=True)
+
+    async def unplug(self, name):
+        await self.qmp.call("device_del", id=name)
+        await asyncio.sleep(1)
+        await self.qmp.call("blockdev-del", **{"node-name": name})
+        self.update(**{name: None})
+
+    async def plug_update(self, package):
+        image = STATE / "stick.img"
+        stick.make(image, 512)
+        stick.add(image, package, package.name)
+        await self.plug("stick", image)
         self.update(stick=package.name)
 
-    async def pull_stick(self):
-        await self.qmp.call("device_del", id="stick")
-        await asyncio.sleep(1)
-        await self.qmp.call("blockdev-del", **{"node-name": "stick"})
-        self.update(stick=None)
+    async def set_usb(self, on):
+        if on and self.status["stick"]:
+            raise ValueError("the printer is being installed from another stick")
+        if on and not self.status["usb"]:
+            if not USB.exists():
+                stick.make(USB, 4096)
+            await self.plug("usb", USB)
+            self.update(usb=True)
+        elif not on and self.status["usb"]:
+            await self.unplug("usb")
+        self.update(files=stick.names(USB) if USB.exists() else [])
+
+    async def change_usb(self, files=(), remove=None):
+        """Pulls the stick out for it, as one would have to. With new files, it is
+        plugged in afterwards."""
+        plugged = self.status["usb"]
+        await self.set_usb(False)
+        if not USB.exists():
+            stick.make(USB, 4096)
+        try:
+            if remove is not None:
+                stick.remove(USB, remove)
+            for file in files:
+                source = RUN / "upload" / pathlib.Path(file["file"]).name
+                try:
+                    await asyncio.to_thread(stick.add, USB, source, file["name"])
+                finally:
+                    source.unlink(missing_ok=True)
+        finally:
+            if plugged:
+                await asyncio.sleep(2)      # the printer has to notice that it was away
+            await self.set_usb(bool(plugged or files) and not self.status["stick"])
 
     async def install(self):
         """What is missing on a new printer, one after the other."""
@@ -342,17 +382,19 @@ class Printer:
                 log("installing %s from a USB stick" % name)
                 while not self.signals.empty():
                     self.signals.get_nowait()
-                await self.plug_stick(package)
+                if self.status["usb"]:
+                    await self.set_usb(False)
+                await self.plug_update(package)
                 heard = [await self.signals.get()]
                 while heard[-1] == "beep" and (end == "reboot" or len(heard) < 2):
                     heard.append(await self.signals.get())
                 if len(heard) < 2 or heard[-1] != end:
                     log("this did not work, trying again")
                     if self.status["stick"]:
-                        await self.pull_stick()
+                        await self.unplug("stick")
                     continue
                 if end == "beep":  # after a reboot, QEMU starts without the stick
-                    await self.pull_stick()
+                    await self.unplug("stick")
                 installed.append(name)
                 done.write_text(json.dumps(installed))
                 self.update(installed=installed)
@@ -360,7 +402,7 @@ class Printer:
 
     # Commands from the viewer and the tests
 
-    async def command(self, name, **arguments):
+    async def command(self, name, /, **arguments):
         if name == "power_cycle":
             await self.power_cycle()
         elif name == "reset":
@@ -369,6 +411,14 @@ class Printer:
             self.world.path_head = 0
         elif name == "cable":
             self.set_cable(bool(arguments["on"]))
+        elif name in ("usb", "usb_add", "usb_remove"):
+            async with self.changing_usb:
+                if name == "usb":
+                    await self.set_usb(bool(arguments["on"]))
+                elif name == "usb_add":
+                    await self.change_usb(files=arguments["files"])
+                else:
+                    await self.change_usb(remove=arguments["name"])
         elif name == "ace":
             self.ace.plugged = bool(arguments["plugged"])
         elif name == "load":
@@ -399,11 +449,17 @@ class Printer:
         asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, stop.set)
         RUN.mkdir(parents=True, exist_ok=True)
         STATE.mkdir(parents=True, exist_ok=True)
-        cable, box = self.left("printer.json").get("cable", True), self.left("ace.json")
+        last, box = self.left("printer.json"), self.left("ace.json")
+        self.status["usb"] = last.get("usb") and USB.exists() or None
+        self.status["files"] = stick.names(USB) if USB.exists() else []
+        for file in (RUN / "upload").glob("*"):
+            file.unlink()
         self.setup_network()
-        self.set_cable(cable)
+        self.set_cable(last.get("cable", True))
+        self.clock = clock.Clock(RUN / "clock")
+        self.tunnel = dhcp.Counter("tap0", 7003)
         await self.start_boards()
-        self.ace = ace.UsbDevice(ace.Box(self.world), RUN / "ace.sock", log)
+        self.ace = ace.UsbDevice(ace.Box(self.world, self.clock), RUN / "ace.sock", log)
         if box:
             self.ace.box.restore(box)
             self.ace.plugged = box["plugged"]

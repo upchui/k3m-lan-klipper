@@ -14,23 +14,27 @@
     background: #1f242bee; border: 1px solid #353c46;
   }
   h1 { font-size: 15px; margin: 0 0 2px; }
-  h2 { font-size: 12px; margin: 10px 0 4px; color: #a9b1bc; font-weight: 600; }
+  h2 { font-size: 12px; margin: 8px 0 2px; color: #a9b1bc; font-weight: 600; }
   #status, #control { color: #a9b1bc; margin: 0; }
-  dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 0; }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: 1px 10px; margin: 0; }
   dt { color: #c3c9d1; }
   dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
   .on { color: #ffb35c; font-weight: 600; }
   .bad { color: #ff8f85; font-weight: 600; }
-  .buttons { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .buttons { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 4px; }
   button, a.button {
-    font: inherit; color: inherit; text-decoration: none; cursor: pointer; padding: 5px 7px;
+    font: inherit; color: inherit; text-decoration: none; cursor: pointer; padding: 3px 7px;
     border-radius: 6px; border: 1px solid #4a535f; background: #2b313a;
   }
   button:hover, a.button:hover { background: #38404b; }
   button:disabled { opacity: .55; cursor: default; background: #2b313a; }
   #reset { border-color: #a3524b; color: #ffb4ac; }
   button:focus-visible, a.button:focus-visible { outline: 2px solid #7ab7ff; outline-offset: 1px; }
-  .slot { display: flex; align-items: center; gap: 8px; margin: 3px 0; }
+  #files { max-height: 96px; overflow-y: auto; }
+  .file { display: flex; gap: 8px; margin: 2px 0; }
+  .file span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .file button { padding: 0 7px; font-size: 12px; }
+  .slot { display: flex; align-items: center; gap: 8px; margin: 2px 0; }
   .slot i { width: 14px; height: 14px; border-radius: 50%; border: 1px solid #7d8794; flex: none; }
   .slot span:nth-of-type(2) { margin-left: auto; font-variant-numeric: tabular-nums; }
   .slot button { padding: 1px 7px; font-size: 12px; width: 82px; white-space: nowrap; }
@@ -50,6 +54,12 @@
   </div>
   <h2 data-text="motion"></h2><dl id="motion"></dl>
   <h2 data-text="box"></h2><div id="box"></div>
+  <h2 data-text="stick"></h2><div id="files"></div>
+  <div class="buttons">
+    <button id="stick"></button>
+    <button id="add" data-text="add_files"></button>
+    <input id="choose" type="file" multiple hidden>
+  </div>
   <h2 data-text="look"></h2>
   <div class="buttons">
     <button data-view="printer" data-text="view_printer"></button>
@@ -63,9 +73,6 @@
     <button id="usb"></button>
     <button id="power" data-text="power_cycle"></button>
     <button id="clear" data-text="clear_bed"></button>
-  </div>
-  <h2 data-text="memory"></h2>
-  <div class="buttons">
     <button id="reset" data-text="reset"></button>
   </div>
 </div>

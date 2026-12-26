@@ -18,6 +18,9 @@
 #define TYPE_RV1106_I2C   "rv1106-i2c"
 #define TYPE_XPT7603      "xpt7603"
 
+void rv1106_clock_open(const char *path);
+void rv1106_clock_set_real_time(bool on);
+
 /* Most registers have 16 bits. The upper half of what is written says which
  * of them change, so that no driver has to read before it writes. */
 static inline uint32_t rv1106_masked(uint32_t old, uint32_t value)

@@ -28,7 +28,7 @@ RUN ../configure --target-list=arm-softmmu --without-default-features --without-
 FROM ${PYTHON_RUN_IMAGE} AS mcu
 RUN apt-get update \
  && apt-get install -y --no-install-recommends gcc libc6-dev libunicorn-dev
-COPY emulator/mcu/ /src/
+COPY emulator/mcu/ emulator/printer/qemu/clock.h /src/
 RUN gcc -O2 -Wall -o /mcu /src/mcu.c /src/devices.c -lunicorn -lpthread -lm -lutil
 
 # Our app as the package that goes on the USB stick, see printer-app/build-swu.sh
