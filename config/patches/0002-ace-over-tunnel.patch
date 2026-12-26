@@ -2,6 +2,8 @@ Look for the ACE behind the tunnel, and start with the ACE switched off, so
 that the first prints run from a plain spool. Switch it on in Mainsail with
 the output pin "ACE Pro".
 
+The driver does not write its spools to Moonraker, docker/moonraker/k3m_lanes.py does.
+
 --- a/config/ace_K3M.cfg
 +++ b/config/ace_K3M.cfg
 @@ -38,7 +38,7 @@
@@ -13,12 +15,13 @@ the output pin "ACE Pro".
  shutdown_value: 0
  
  # Dashboard slider for tangle detection (see [ace] section below).
-@@ -59,6 +59,8 @@
+@@ -59,6 +59,9 @@
  ace_count: 1
  baud: auto            # auto = 115200 for ACE1, 230400 for ACE2 - always correct
  #protocol: auto       # auto = detect from connected USB devices (ace1_json | ace2_proto | auto)
 +protocol: ace1_json   # a virtual port has no USB description to detect it from
 +virtual_port: /run/k3m/ace
++moonraker_lane_sync_enabled: False  # Moonraker fetches the spools itself
  #Mapping of filament runout sensors in ACE to printer sensors (K3 has no RDM sensor)
  #filament_runout_sensor_name_rdm: filament_runout_rdm
  filament_runout_sensor_name_nozzle: filament_runout_nozzle

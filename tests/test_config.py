@@ -48,7 +48,8 @@ class Config(unittest.TestCase):
             "+  PRINT_BED_MESH BEDTEMP={BEDTEMP|int}",
         ], self.changes("printer_K3M.cfg", "printer.cfg"))
         self.assertEqual(
-            ["-value: 1", "+value: 0", "+protocol: ace1_json", "+virtual_port: /run/k3m/ace"],
+            ["-value: 1", "+value: 0", "+protocol: ace1_json", "+virtual_port: /run/k3m/ace",
+             "+moonraker_lane_sync_enabled: False"],
             [line.split(" #")[0].rstrip() for line in self.changes("ace_K3M.cfg", "ace_K3M.cfg")])
         for name in "ace_macros_generic.cfg", "printer_generic_macros.cfg":
             self.assertEqual([], self.changes(name, name))

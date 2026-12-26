@@ -92,8 +92,21 @@ manufacturers, so measure. Then:
 This fallback is written down only. No ACE, real or simulated, has been used with
 it.
 
-## Known gap
+## Spools in OrcaSlicer
 
-The driver can copy its spools to Moonraker for some slicers ("lane sync"). It
-expects Moonraker at `127.0.0.1`, which is not true between containers, so it
-logs that this is unavailable. Nothing else depends on it.
+OrcaSlicer can take over material and color of the slots. Moonraker keeps them in its database
+under `lane_data`, where OrcaSlicer looks (read in the source of 2.5.4, not yet tried with the
+program):
+
+1. In the printer's settings, set "Printer Agent" to "Moonraker", and as host Mainsail's
+   address and port.
+2. Click the button "Synchronize filament list from AMS" at the list of filaments.
+
+OrcaSlicer picks a preset by the material only, not by the maker. T0 is the first slot. A
+spool without an RFID tag needs its material and color set on the page "ACE Pro" or on the
+printer's screen first.
+
+This is done by [k3m_lanes.py](../docker/moonraker/k3m_lanes.py). The driver's own "lane sync" does
+the same, but expects Moonraker in its own container. It is off in the default config. In an
+older `ace_K3M.cfg`, it only logs once that it is unavailable. To stop that, add
+`moonraker_lane_sync_enabled: False` below `[ace]`.

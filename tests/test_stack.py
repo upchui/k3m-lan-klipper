@@ -102,7 +102,24 @@ print(json.dumps([problems(dict(info, model="K3M", wired=["192.0.2.10"], free_kb
         found = json.loads(self.stack.exec("klipper", "/opt/venv/bin/python", "-c", code, *states))
         self.assertEqual([[]] * 4 + [[["printing", ""]]] * 4, found)
 
-    def test_6_untrusted_clients_are_refused(self):
+    def test_6_spools_for_orcaslicer(self):
+        """What OrcaSlicer reads, also after a change of a spool."""
+        def lanes():
+            return self.http("/server/database/item?namespace=lane_data")["value"]
+
+        self.assertEqual({"lane%d" % n: str(n - 1) for n in (1, 2, 3, 4)},
+                         {key: lane["lane"] for key, lane in lanes().items()})
+        for color, material, expected in ("255,128,0", "PETG", "#FF8000"), ("0,0,255", "PLA", "#0000FF"):
+            self.stack.gcode('ACE_SET_SLOT INSTANCE=0 INDEX=2 COLOR=%s MATERIAL="%s" TEMP=230' % (color, material))
+            for _ in range(20):
+                lane = lanes()["lane3"]
+                if lane["color"] == expected:
+                    break
+                time.sleep(0.25)
+            self.assertEqual((material, expected, 230), (lane["material"], lane["color"], lane["nozzle_temp"]))
+        self.assertNotIn("lane sync unavailable", self.stack.klippy_log())
+
+    def test_7_untrusted_clients_are_refused(self):
         self.stack.configure(TRUSTED_CLIENTS="203.0.113.0/24")
         self.stack.compose("up", "-d", "--no-build", "moonraker")
         # A client cannot talk its way in by claiming a trusted address
