@@ -19,6 +19,7 @@ const TEXTS = {
     lost: "No connection to the emulator", box_off: "not connected",
     control: "Who controls it", by_printer: "GoKlipper in the printer",
     by_server: "Klipper on the server, through the tunnel", by_unknown: "Printer does not answer",
+    load: "load", unload: "pull out",
     take: "Klipper takes over", give: "Back to GoKlipper", switching: "Switching …",
   },
   de: {
@@ -36,6 +37,7 @@ const TEXTS = {
     lost: "Keine Verbindung zum Emulator", box_off: "nicht verbunden",
     control: "Wer steuert", by_printer: "GoKlipper im Drucker",
     by_server: "Klipper auf dem Server, durch den Tunnel", by_unknown: "Drucker antwortet nicht",
+    load: "laden", unload: "ausziehen",
     take: "Klipper übernimmt", give: "Zurück zu GoKlipper", switching: "Schalte um …",
   },
 };
@@ -143,7 +145,7 @@ addEventListener("pointerup", () => {
 
 // State
 
-let state = { world: null, printer: null, ace: null }, socket, switching = false;
+let state = { world: null, printer: null, ace: null }, socket, switching = false, shownBox = "";
 
 function message(text) {
   $("message").textContent = text;
@@ -207,15 +209,20 @@ function showState() {
       [T.lag, `${number(Math.max(0, lag), 1)} ms`, lag > 20 && "bad"],
     ]);
   }
-  if (ace) {
+  // New lines only when something is different: a click needs the button to stay
+  if (ace && shownBox !== (shownBox = JSON.stringify(ace))) {
     const lines = ace.slots.map((slot, i) => {
       const line = document.createElement("div"), dot = document.createElement("i");
       const name = document.createElement("span"), value = document.createElement("span");
+      const hand = document.createElement("button"), loaded = slot.tip >= ace.head;
+      hand.textContent = loaded ? T.unload : T.load;
+      hand.disabled = slot.empty;
+      hand.onclick = () => order("load", { index: loaded ? null : i });
       line.className = "slot";
       dot.style.background = slot.empty ? "none" : `rgb(${slot.color})`;
       name.textContent = `${i + 1}  ${slot.empty ? T.empty : slot.type}`;
       value.textContent = slot.empty ? "" : `${number(slot.tip, 0)} mm`;
-      line.append(dot, name, value);
+      line.append(dot, name, value, hand);
       return line;
     });
     const note = !ace.plugged || !ace.on_bus ? T.box_off

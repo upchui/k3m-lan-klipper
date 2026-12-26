@@ -43,8 +43,8 @@ Both pages have no login and are only reachable from this computer.
   stay on.
 - **Unplug the filament box**, or switch the printer **off and on**.
 
-Filament goes from the box to the nozzle only as far as the printer moves it: nothing
-is loaded at the beginning.
+Nothing is printed without filament. The box pushes it to the nozzle when the printer
+asks for it, or you load a spool by hand with the button next to it.
 
 ## Stop
 

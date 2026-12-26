@@ -20,8 +20,9 @@ WORLD = """
 import json, pathlib, sys, time
 sys.path.insert(0, "/emulator")
 import world
-w = world.plain(world.attach(pathlib.Path("/run/k3m/world")))
-print(json.dumps(dict(w, now=time.monotonic())))
+w = world.attach(pathlib.Path("/run/k3m/world"))
+printed = sum(w.path[i][3] > 0 for i in range(min(w.path_head, world.PATH_POINTS)))
+print(json.dumps(dict(world.plain(w), now=time.monotonic(), printed=printed)))
 """
 SWITCH = """
 import asyncio, sys
@@ -128,11 +129,16 @@ def main():
     assert all(abs(a - b) < 0.5 for a, b in zip(axis, (100, 120, 120, 20))), axis
     step("homed, and the motors have moved to where Klipper wants them", start)
 
-    gcode("SET_HEATER_TEMPERATURE HEATER=heater_bed TARGET=45\n"
-          "SET_HEATER_TEMPERATURE HEATER=extruder TARGET=200")
-    time.sleep(5)
+    control("load", index=0)
+    gcode("M140 S50\nM104 S200")
+    wait("the nozzle to get hot", lambda: hardware()["nozzle"]["temp"] > 190, 120)
+    gcode("G1 X100 Y100 Z0.2 F9000\nM83\n" + "".join(
+        "G1 X%d Y%d E3 F3000\n" % p for p in ((160, 100), (160, 160), (100, 160), (100, 100)))
+        + "M400")
     before = hardware()
-    assert before["bed"]["temp"] > 26 and before["nozzle"]["temp"] > 40, before
+    assert before["bed"]["temp"] > 30 and before["printed"] > 3, before
+    step("heated, and printed a square with filament from the box", start)
+
     control("cable", on=False)
     pulled = hardware()["now"]
     time.sleep(8)
