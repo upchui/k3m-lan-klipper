@@ -1,0 +1,22 @@
+Start a print without the line at the front of the bed.
+
+The nozzle is purged and wiped by then. It waits where the line has ended, because the file
+goes down to the first layer before its first move.
+
+--- a/config/printer_K3M.cfg
++++ b/config/printer_K3M.cfg
+@@ -919,8 +919,12 @@
+   G1 E-1 F7000
+   G92 E0
+   
+-  RESPOND TYPE=echo MSG="Purge line"
+-  UNDERLINE
++  # The file goes down to the first layer right here, so this has to be above the bed
++  G90
++  G1 X180 Y4 F9600
++  G1 Z2 F600
++  G1 E1 F300
++  G92 E0
+ 
+   # --- Clear startup_toolchange flag ---
+   {% if printer["gcode_macro _ACE_STATE"] is defined %}

@@ -59,7 +59,9 @@ hint while Klipper is not ready. What is changed on the printer's screen shows h
   for your spools. Raise it if the old color still shows in the print, lower it to save
   filament and time. It is kept, counts from the next change on, and is the same as "Purge
   Volume" on the printer's screen. The same color again always gets 10 mm. Another material gets at least
-  the length for unknown spools, 50 mm. Untested on hardware so far.
+  the length for unknown spools, 50 mm. Loading a spool pushes out 60 mm before that. Up to 150 mm
+  together are thrown off as one blob, more as two or three. On a real printer, only the change
+  from red to blue has been looked at so far: it was clean after 120 mm with the loading.
 - **Load** homes, heats and purges, and takes some minutes.
 
 It opens in Mainsail because of `.theme/navi.json` among the config files. Delete the

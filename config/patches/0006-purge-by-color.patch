@@ -1,8 +1,7 @@
 Purge as much as the change of color needs, and not the same length every time.
 
-The colors are the ones of the spools in the ACE. The same color again takes 10 mm, and a spool
-that is in the head already is only primed with 20 mm, because the start of a print draws a
-line of 40 mm anyway.
+The colors are the ones of the spools in the ACE. The same color again takes 10 mm more
+than loading. A spool that is in the head already is primed with 60 mm: less would not fall off.
 
 --- a/config/printer_K3M.cfg
 +++ b/config/printer_K3M.cfg
@@ -29,7 +28,7 @@ line of 40 mm anyway.
      MOVE_FLUSH_POS
      G92 E0
 -    G1 E80 F300
-+    G1 E20 F300
++    G1 E60 F300
      FLUSH_POOP
    {% endif %}
  

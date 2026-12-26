@@ -175,7 +175,8 @@ devices, the G-code folder, the path and protocol of the ACE, the ACE switched o
 and the first tool of a print, which `docker/klipper/print_first_tool.py` reads from the
 file when the start G-code does not name it. Purged filament is thrown off with the
 positions and speeds of Anycubic's own config, because upstream's left it at the nozzle on a
-real printer, and only once at the start of a print. How much is purged for a change of color
+real printer. What is too much for one blob of 150 mm is divided into equal parts, because a
+small rest does not fall off. A print starts without the line at the front of the bed. How much is purged for a change of color
 comes from `docker/klipper/color_purge.py`. It uses the formula of Anycubic's slicer for each
 pair of colors, times the "Purge amount" of the ACE page. That is the same setting as "Purge
 Volume" on the printer's screen. A test compares the result with upstream line by line.

@@ -3,37 +3,120 @@ Throw off the purged filament the way Anycubic's own software does it.
 On a real printer it stayed at the nozzle. All values come from Anycubic's config:
 purge at X445, at most 120 mm at a time, cool it for 3 seconds, throw it off with a
 quick move to X420 and back, then wipe at X457, far to the right, and return to X445.
+
+A small blob is too light to fall off: 18 mm stayed at the nozzle of a real printer. So what is
+too much for one blob is divided into equal parts, and the limit is 150 mm. Anycubic takes that
+for the Kobra 3. For the K3M it is 120 mm, but then most changes of color need two.
+
 Now this follows every purge, also the one after a pause. At the start of a print there is
 only one: loading a spool purges already, so the start macro does not do it again.
 
 --- a/config/ace_K3M.cfg
 +++ b/config/ace_K3M.cfg
 @@ -158,7 +158,7 @@
-
+ 
  default_color_change_purge_length: 50
  default_color_change_purge_speed: 300
 -purge_max_chunk_length: 250
-+purge_max_chunk_length: 120
++purge_max_chunk_length: 150
  purge_multiplier: 1.0
  # How much filament to feed incrementally as a retry if initial loading failed
  # (stops if total_max_feeding_length is reached).
 --- a/config/printer_generic_macros.cfg
 +++ b/config/printer_generic_macros.cfg
-@@ -395,15 +395,11 @@
+@@ -294,66 +294,23 @@
+ ######################################################################
+ 
+ [gcode_macro PURGE_IN_CHUNKS]
+-description: Purges, splits long extrudes into smaller ones and poops. Accounts for pre-purged amount.
++description: Purges and poops, in equal parts if it is too much for one. Accounts for pre-purged amount.
+ gcode:
+-  # --- Configurable purge ---
+   {% set purge = params.PURGELENGTH|default(100)|float %}
+   {% set speed = params.PURGESPEED|default(300)|float %}
+   {% set already_purged = params.ALREADY_PURGED|default(0)|float %}
+   {% set max_chunk = params.PURGE_MAX_CHUNK_LENGTH|default(300)|float %}
+-  
+-  # Calculate total amount that will be purged (for chunk boundary calculations)
+-  {% set total_purge = purge + already_purged %}
+-  
+-  # Calculate how many chunks we need for the TOTAL amount
+-  {% set full_chunks = (total_purge / max_chunk)|int %}
+-  
+-  # Calculate how much of the first chunk was already done
+-  {% set first_chunk_done = already_purged % max_chunk %}
+-  {% set first_chunk_remaining = max_chunk - first_chunk_done %}
+-  
+-  # If no purge needed
+-  {% if purge <= 0 %}
+-    {action_respond_info("ANY[m]: No purge needed")}
+-  
+-  # If total is less than one chunk
+-  {% elif full_chunks == 0 %}
+-    {action_respond_info("ANY[m]: Purging single chunk: %.1fmm (%.1fmm already done)" % (purge, already_purged))}
+-    PURGE_AND_POOP PURGELENGTH={purge} PURGESPEED={speed}
+-  
+-  # Multiple chunks needed - account for chunk boundaries
+-  {% else %}
+-    {% set remaining_to_purge = purge %}
+-    
+-    # First partial chunk (if we're in the middle of one)
+-    {% if first_chunk_done > 0 and first_chunk_remaining <= remaining_to_purge %}
+-      {action_respond_info("ANY[m]: Completing chunk %d: %.1fmm (%.1fmm already done)" % (1, first_chunk_remaining, first_chunk_done))}
+-      PURGE_AND_POOP PURGELENGTH={first_chunk_remaining} PURGESPEED={speed}
+-      {% set remaining_to_purge = remaining_to_purge - first_chunk_remaining %}
+-      {% set chunk_offset = 1 %}
+-    {% else %}
+-      {% set chunk_offset = 0 %}
+-    {% endif %}
+-    
+-    # Remaining full chunks
+-    {% set remaining_full_chunks = (remaining_to_purge / max_chunk)|int %}
+-    {% for i in range(remaining_full_chunks) %}
+-      {action_respond_info("ANY[m]: Purging chunk %d/%d: %.1fmm" % (
+-        i + 1 + chunk_offset, 
+-        remaining_full_chunks + chunk_offset + (1 if (remaining_to_purge - (remaining_full_chunks * max_chunk)) > 0 else 0),
+-        max_chunk))}
+-      PURGE_AND_POOP PURGELENGTH={max_chunk} PURGESPEED={speed}
+-    {% endfor %}
+-    
+-    # Final remainder chunk
+-    {% set final_remainder = remaining_to_purge - (remaining_full_chunks * max_chunk) %}
+-    {% if final_remainder > 0 %}
+-      {action_respond_info("ACE[M]: Purging final chunk %d: %.1fmm" % (
+-        remaining_full_chunks + chunk_offset + 1,
+-        final_remainder))}
+-      PURGE_AND_POOP PURGELENGTH={final_remainder} PURGESPEED={speed}
++
++  # A small remainder would be too light to fall off the nozzle
++  {% set count = ((purge + already_purged) / max_chunk)|round(0, 'ceil')|int %}
++  {% set part = (purge + already_purged) / [count, 1]|max %}
++  {% for i in range(count) %}
++    {% set length = part * (i + 1) - [already_purged, part * i]|max %}
++    {% if length > 0 %}
++      {action_respond_info("ANY[m]: Purging part %d/%d: %.1fmm" % (i + 1, count, length))}
++      PURGE_AND_POOP PURGELENGTH={length} PURGESPEED={speed}
+     {% endif %}
+-  {% endif %}
++  {% endfor %}
+ 
+ 
+ [gcode_macro PURGE_AND_POOP]
+@@ -395,15 +352,11 @@
      {action_respond_info("ANY[m]: Nozzle already above min_extrude_temp (%.1f°C >= %d°C)" % (cur_temp, min_ext))}
    {% endif %}
-
+ 
 -  M83
 -  G92 E0
    M400
    {action_respond_info("ANY[m]: Extruding 150mm...")}
 -  G1 E150 F300
 -  G92 E0
-+  PURGE_IN_CHUNKS PURGELENGTH=150 PURGESPEED=300 PURGE_MAX_CHUNK_LENGTH=120
-
++  PURGE_IN_CHUNKS PURGELENGTH=150 PURGESPEED=300 PURGE_MAX_CHUNK_LENGTH=150
+ 
    RESTORE_GCODE_STATE NAME=LOAD_FILAMENT_STATE MOVE=0
 -  FLUSH_POOP
-
+ 
  [gcode_macro UNLOAD_FILAMENT]
  description: Unload filament with cutter and retract
 --- a/config/printer_K3M.cfg
@@ -48,17 +131,17 @@ only one: loading a spool purges already, so the start macro does not do it agai
 -        G92 E0
 -        FLUSH_POOP
 +        MOVE_FLUSH_POS
-+        PURGE_IN_CHUNKS PURGELENGTH=150 PURGESPEED=300 PURGE_MAX_CHUNK_LENGTH=120
++        PURGE_IN_CHUNKS PURGELENGTH=150 PURGESPEED=300 PURGE_MAX_CHUNK_LENGTH=150
          RESPOND TYPE=command MSG="action:prompt_begin Filament Loaded"
          RESPOND TYPE=command MSG="action:prompt_text Filament detected. Choose next action:"
          RESPOND TYPE=command MSG="action:prompt_button Extrude 50mm|INSERT_EXTRUDE_50"
 @@ -496,21 +493,31 @@
-
+ 
  [gcode_macro RESUME_NOZZLE_WIPE_SEQUENCE]
  gcode:
 -    TO_THROW_POSITION SPEED=2000
      TO_THROW_POSITION
-
+ 
 +# The positions and speeds below are the ones of Anycubic's own config ([filament_hub]:
 +# sweep_position, pre_sweep_position, throw_position, throw_speed, delay_before_throw)
  [gcode_macro MOVE_FLUSH_POS]
@@ -66,8 +149,8 @@ only one: loading a spool purges already, so the start macro does not do it agai
      G90
 -    G1 X456 F9600
 +    G1 X445 F9600
-
-
+ 
+ 
 +# Throws off what hangs at the nozzle, then wipes: far to the right and back
  [gcode_macro TO_THROW_POSITION]
  gcode:
@@ -83,12 +166,14 @@ only one: loading a spool purges already, so the start macro does not do it agai
 +gcode:
 +    SAVE_GCODE_STATE NAME=resume_purge_state
      MOVE_FLUSH_POS
-+    PURGE_IN_CHUNKS PURGELENGTH={params.PURGE} PURGESPEED=300 PURGE_MAX_CHUNK_LENGTH=120
++    PURGE_IN_CHUNKS PURGELENGTH={params.PURGE} PURGESPEED=300 PURGE_MAX_CHUNK_LENGTH=150
 +    RESTORE_GCODE_STATE NAME=resume_purge_state
-
-
+ 
+ 
  [gcode_macro CUT_TIP]
-@@ -891,8 +898,5 @@
+@@ -889,10 +896,7 @@
+   M400
+   
    {% if not local_skip_purge %}
 -    RESPOND TYPE=echo MSG="Prime nozzle"
 -    G92 E0
@@ -98,9 +183,10 @@ only one: loading a spool purges already, so the start macro does not do it agai
    {% else %}
      RESPOND TYPE=echo MSG="ACE: Purge skipped"
    {% endif %}
-@@ -915,15 +919,29 @@
+@@ -914,16 +918,30 @@
+ 
    RESPOND TYPE=echo MSG="G9111 complete."
-
+ 
 +# Loading a spool purges and throws off already, and sets startup_toolchange back to 0
 +[gcode_macro _PRIME_NOZZLE]
 +gcode:
@@ -133,6 +219,6 @@ only one: loading a spool purges already, so the start macro does not do it agai
 +  G4 P3000
 +  TO_THROW_POSITION
 +  M106 S{(printer.fan.speed * 255)|round|int}
-
+ 
  #*# <---------------------- SAVE_CONFIG ---------------------->
  #*# DO NOT EDIT THIS BLOCK OR BELOW. The contents are auto-generated.
