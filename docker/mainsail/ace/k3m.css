@@ -80,3 +80,23 @@
 .dryer-row.actions .value {
     white-space: nowrap;
 }
+
+/* Inside Mainsail there is less room */
+.slot-card {
+    padding: 14px;
+}
+
+.slot-actions .btn {
+    padding: 6px 2px;
+    min-width: 0;
+    letter-spacing: 0;
+    text-transform: none;
+}
+
+.slot-sub {
+    white-space: nowrap;
+}
+
+.info-item .label {
+    margin-right: 8px;
+}
