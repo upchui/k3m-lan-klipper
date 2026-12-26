@@ -4,8 +4,9 @@ On a real printer it stayed at the nozzle. The values come from Anycubic's confi
 cool it for 3 seconds, throw it off with a quick move to X420 and back to X445, then wipe at
 X457, far to the right, and return to X445.
 
-The place to purge stays the one of upstream, X456, to the right of the wiper blade. Anycubic
-purges to the left of it, at X445. There the filament fell down beside the bed of a real printer.
+The place to purge is X448, close to the left side of the wiper blade. At Anycubic's X445 the
+filament fell down beside the bed of a real printer. At upstream's X456, to the right of the blade,
+it was not always thrown off.
 
 A small blob is too light to fall off: 18 mm stayed at the nozzle of a real printer. So what is
 too much for one blob is divided into equal parts, and the limit is 150 mm. Anycubic takes that
@@ -145,12 +146,13 @@ only one: loading a spool purges already, so the start macro does not do it agai
 -    TO_THROW_POSITION SPEED=2000
      TO_THROW_POSITION
  
-+# Here the filament is purged. The wiper blade is at about X452. Anycubic purges to the left of
-+# it, at X445, but there the filament also falls down beside the bed
++# Here the filament is purged. The wiper blade is at about X452, and what is purged to the right
++# of it cannot be thrown off. Anycubic purges at X445, but there it also falls down beside the bed
  [gcode_macro MOVE_FLUSH_POS]
  gcode:
      G90
-     G1 X456 F9600
+-    G1 X456 F9600
++    G1 X448 F9600
  
  
 +# Throws off what hangs at the nozzle, then wipes: far to the right and back. The positions and
