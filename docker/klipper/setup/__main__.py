@@ -39,6 +39,9 @@ TESTED = {"rinkhals": "20261214_01_test", "firmware": "2.5.3.4"}    # in emulati
 NAME = re.compile(r"[A-Za-z0-9]([A-Za-z0-9.-]{0,250}[A-Za-z0-9])?")
 ADDRESS = re.compile(r"\d{1,3}(\.\d{1,3}){3}")
 HEATERS = "extruder", "heater_bed"
+# GoKlipper has more states than Klipper while it prepares a print, for example "heating".
+# So every other one counts as a print. Empty: it does not answer, or the tunnel is on
+IDLE = "", "standby", "complete", "cancelled", "error"
 
 
 # The server's side
@@ -146,7 +149,7 @@ def problems(info):
     found += [("same_network", name) for name in info["same_network"]]
     if int(info.get("free_kb") or 0) < 1024:
         found.append(("space", info.get("free_kb", "")))
-    if info.get("print_state") in ("printing", "paused"):
+    if info.get("print_state", "") not in IDLE:
         found.append(("printing", ""))
     return found
 
@@ -262,7 +265,7 @@ class Job:
     async def remove(self):
         self.step("connect")
         await self.look()
-        if self.info.get("print_state") in ("printing", "paused"):
+        if self.info.get("print_state", "") not in IDLE:
             raise SetupError("printing")
         said = await self.remote("remove.sh")
         if "goklipper" not in said:

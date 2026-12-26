@@ -81,7 +81,7 @@ class EndToEnd(unittest.TestCase):
         return self.http("/server/k3m/setup", json.dumps(request).encode() if request else None,
                          **{"Content-Type": "application/json"})
 
-    def test_5_the_setup_page_refuses_what_is_no_address(self):
+    def test_5_the_setup_page_refuses_wrong_input_and_busy_printers(self):
         """Without SSH, so nothing here reaches the printer."""
         shown = self.setup_page()
         self.assertEqual((self.stack.printer_ip, "ready"), (shown["settings"]["PRINTER_IP"], shown["klipper"]["state"]))
@@ -91,6 +91,16 @@ class EndToEnd(unittest.TestCase):
             self.assertEqual({"code": next(iter(wrong)), "detail": ""},
                              self.setup_page(**dict(good, **wrong))["error"], wrong)
         self.assertIsNone(self.setup_page()["job"])
+
+        # What the page makes of the states of GoKlipper, which has more of them than Klipper
+        states = "", "standby", "complete", "cancelled", "printing", "paused", "heating", "leveling"
+        code = """import json, runpy, sys
+problems = runpy.run_path("/opt/setup", run_name="setup")["problems"]
+info = dict.fromkeys(("missing", "no_device", "port_user", "same_network"), ())
+print(json.dumps([problems(dict(info, model="K3M", wired=["192.0.2.10"], free_kb="9999", print_state=state))
+                  for state in sys.argv[1:]]))"""
+        found = json.loads(self.stack.exec("klipper", "/opt/venv/bin/python", "-c", code, *states))
+        self.assertEqual([[]] * 4 + [[["printing", ""]]] * 4, found)
 
     def test_6_untrusted_clients_are_refused(self):
         self.stack.configure(TRUSTED_CLIENTS="203.0.113.0/24")

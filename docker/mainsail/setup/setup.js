@@ -171,9 +171,12 @@ Vue.createApp({
         facts() {
             const { info, t } = this;
             const app = t.appStates[!info.app ? 'none' : info.tunnel === 'started' ? 'on' : 'off'];
+            // The printer has more words for it while it prepares a print
+            const state = t.printStates[info.print_state]
+                || info.print_state && `${t.printStates.printing} (${info.print_state})`;
             const values = {
                 ...info, model: info.model_name, wired: info.wired.join(', '),
-                app: app.replace('{}', info.app || this.version), print_state: t.printStates[info.print_state]
+                app: app.replace('{}', info.app || this.version), print_state: state
             };
             return Object.entries(t.facts).map(([name, title]) => [title, values[name]]).filter(([, value]) => value);
         },
