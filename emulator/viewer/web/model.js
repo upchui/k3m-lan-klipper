@@ -82,6 +82,7 @@ class Path {
 
   clear() {
     this.lines?.geometry.dispose();
+    this.lines = null;    // grow() would copy its many vertices into a small one
     this.group.clear();
     this.count = 0;       // vertices
     this.last = null;
@@ -112,7 +113,7 @@ class Path {
     const start = new DataView(message).getUint32(0, true);
     const points = new Float32Array(message.slice(4));
     if (start < this.known - 1) this.clear();
-    const tone = new THREE.Color();
+    const tone = new THREE.Color(), before = this.count;
     // The last point is sent again, because it may have moved
     const vertex = p => [p[0], p[2], -p[1]];
     for (let i = 0; i < points.length; i += 4) {
@@ -134,8 +135,11 @@ class Path {
       this.last = Float32Array.from(point);
     }
     this.known = start + points.length / 4;
+    if (this.count === before) return;
     for (const name of ["position", "color"]) {
-      this.lines.geometry.attributes[name].needsUpdate = true;
+      const attribute = this.lines.geometry.attributes[name];
+      attribute.addUpdateRange(before * 3, (this.count - before) * 3);
+      attribute.needsUpdate = true;
     }
     this.lines.geometry.setDrawRange(0, this.count);
   }
