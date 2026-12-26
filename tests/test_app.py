@@ -39,6 +39,7 @@ class App(unittest.TestCase):
         """Returns exit code and output."""
         out = self.box.sh("cd /; %s/app.sh %s; echo \"exit $?\"" % (APP, command))
         code = re.search(r"exit (\d+)\n$", out)
+        self.assertTrue(code, "no exit code in " + repr(out))
         return int(code[1]), out[:code.start()]
 
     def listeners(self):
@@ -136,6 +137,8 @@ class App(unittest.TestCase):
         # the other is somebody else's socat
         self.box.background("exec tail -f /tmp/rinkhals/gklib.log")
         self.box.background("exec socat TCP4-LISTEN:7999 STDOUT")
+        # gkapi keeps its old logs, which would fill the memory. The current one stays.
+        self.box.sh("touch /tmp/gkapi.log /tmp/gkapi-1970-01-01T00-00-00.000.log")
         self.assertIn("Status: stopped", self.app("status")[1])
         before = self.box.changed_files()
 
@@ -147,6 +150,8 @@ class App(unittest.TestCase):
             RINKHALS + "get_app_status 90-lan-tunnel-k3m").strip())
         own = re.search("PIDs: (.*)", self.app("status")[1])[1].split()
         self.assertEqual(4, len(own))
+
+        self.wait(lambda: self.box.sh("ls /tmp/gkapi*").split() == ["/tmp/gkapi.log"])
 
         # A second start changes nothing
         self.assertIn("already running", self.app("start")[1])

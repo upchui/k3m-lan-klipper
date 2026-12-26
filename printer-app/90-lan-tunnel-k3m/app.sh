@@ -8,7 +8,7 @@
 # The tunnel has no login: anyone who reaches it controls motors and heaters.
 # So it only listens on the one wired address it is given.
 #
-# Runs in BusyBox ash. Writes to /tmp only.
+# Runs in BusyBox ash. Writes to /tmp only, and deletes old logs of gkapi there.
 # shellcheck shell=dash
 
 # shellcheck source=/dev/null
@@ -184,6 +184,9 @@ run() {
     # All or nothing: with a listener missing, "status" would be a lie
     # shellcheck disable=SC2086
     while kill -0 $listeners 2> /dev/null; do
+        # Without gklib, gkapi writes about 7 MB of errors per day. It starts a new
+        # file after 1 MB but keeps the old ones, and /tmp is the printer's memory.
+        rm -f /tmp/gkapi-[0-9]*.log
         sleep 5
     done
     log "/!\\ $APP_NAME: a listener has died, closing the tunnel"
