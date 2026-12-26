@@ -37,7 +37,7 @@ docker compose up -d --build     # then open http://localhost:8090
 |---|---|
 | Klipper with the K3M config, Moonraker, Mainsail, the tunnel, ACE driver | the real programs, **tested in simulation** |
 | Printer app | the real script, **tested in simulation** under BusyBox `ash` with Rinkhals' own `tools.sh`, and **in emulation** on Anycubic's firmware 2.5.3.4 with the real Rinkhals |
-| Page "Setup": install, set and remove the app over SSH | the real program, **tested by hand in emulation**, on firmware 2.5.3.4 with the real Rinkhals. There is no automatic test yet |
+| Page "Setup": install, set and remove the app over SSH | the real program, **tested by hand in emulation**, on firmware 2.5.3.4 with the real Rinkhals. What happens on the printer has no automatic test yet |
 | Probe script | the real script, **tested in simulation** |
 | Firmware of the main and the nozzle MCU, `gklib`, touchscreen program | Anycubic's own files, **tested in emulation**. Most tests use simple stand-ins |
 | ACE Pro | **simulated**: answers the known commands |
