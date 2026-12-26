@@ -10,6 +10,10 @@ controller stays silent. It came back right after a reset of the main controller
 of whose pins is called "power_pin" in the maker's config. So a restart in the state
 "shutdown" is always one of the firmware.
 
+When the line itself is gone, that reset reaches no controller. Klipper tries it only once,
+and so it went into "error" when the line was back. Now a reset that did not arrive does not
+count, and the next start resets the controllers.
+
 Applies to Klipper3d/klipper, see versions.env for the commit.
 
 --- a/klippy/gcode.py
@@ -26,3 +30,37 @@ Applies to Klipper3d/klipper, see versions.env for the commit.
          with self.mutex:
              self._process_commands(script.split('\n'), need_ack=False)
      def get_mutex(self):
+--- a/klippy/klippy.py
++++ b/klippy/klippy.py
+@@ -190,7 +190,9 @@
+         run_result = self.run_result
+         try:
+             if run_result == 'firmware_restart':
+-                self.send_event("klippy:firmware_restart")
++                if False in self.send_event("klippy:firmware_restart"):
++                    # Did not reach every MCU, so the next start may reset them
++                    run_result = 'restart'
+             self.send_event("klippy:disconnect")
+         except:
+             logging.exception("Unhandled exception during post run")
+--- a/klippy/mcu.py
++++ b/klippy/mcu.py
+@@ -732,7 +732,8 @@
+             or not self._clocksync.is_active()):
+             logging.info("Unable to issue reset command on MCU '%s'",
+                          self._name)
+-            return
++            # False: it has one, but does not hear it
++            return self._reset_cmd is None and self._config_reset_cmd is None
+         if self._reset_cmd is None:
+             # Attempt reset via config_reset command
+             logging.info("Attempting MCU '%s' config_reset command", self._name)
+@@ -757,7 +758,7 @@
+         if self._restart_method == 'rpi_usb':
+             self._restart_rpi_usb()
+         elif self._restart_method == 'command':
+-            self._restart_via_command()
++            return self._restart_via_command()
+         elif self._restart_method == 'cheetah':
+             self._restart_cheetah()
+         else:

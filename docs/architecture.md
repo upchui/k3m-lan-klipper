@@ -145,7 +145,8 @@ that is in shutdown. `docker/klipper/wait-for-printer.patch` changes both.
 On a real printer the nozzle MCU was silent after every stop, also after an emergency stop. G-code that
 waited for its answer then blocked every restart. `docker/klipper/restart-after-stop.patch`
 restarts without waiting, and always with a reset of the main MCU, after which the nozzle MCU
-answered again.
+answered again. A reset that reaches no MCU, because the line is gone, is made up for at the next
+start, so that Mainsail shows no error on the way.
 And if the connection ends again while Klipper connects, it waits forever for an
 answer. `reconnect.py` notices that too, and restarts it once the connection has been
 back for 3 seconds.
