@@ -4,7 +4,7 @@ Run Klipper for an **Anycubic Kobra 3 Max** in Docker on a server. A small
 [Rinkhals](https://github.com/rinkhals-community/Rinkhals) app on the printer
 passes the serial lines of its two MCUs, and of the ACE Pro, over wired LAN.
 
-> **Experimental.** Most of it was tested in simulation and emulation, and so far it has
+> **Read this first.** Most of it was tested in simulation and emulation, and so far it has
 > run on one printer, for a few small prints. It moves motors and switches heaters, so the first start
 > has to follow [docs/first-start.md](docs/first-start.md), with someone next to
 > the printer and a hand on the power switch.
@@ -46,7 +46,7 @@ docker compose up -d --build     # then open http://localhost:8090
 | What happens on a real printer when the connection fails while it heats | **untested on hardware**, see [docs/first-start.md](docs/first-start.md) |
 
 The K3M config comes from [ACEPRO](https://github.com/Kobra-S1/ACEPRO), which
-calls it beta. Its filament detection is experimental. What only the printer can
+calls it beta, also its filament detection. What only the printer can
 answer is in [docs/open-questions.md](docs/open-questions.md).
 
 ## What changes when you use it

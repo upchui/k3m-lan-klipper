@@ -95,7 +95,7 @@ Printer at room temperature. Everything has to be plausible:
 - [ ] `ACCELEROMETER_QUERY` for the nozzle, `ACCELEROMETER_QUERY CHIP=bed` for the
       bed: three values, together about 9800 mm/s².
 - [ ] Filament sensor: note what it shows with and without filament. It is
-      experimental on this printer.
+      still beta on this printer.
 
 ## 4. Cut the network while heating
 

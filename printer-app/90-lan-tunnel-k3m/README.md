@@ -13,7 +13,7 @@ controls that Klipper.
 | 7020 | the printer's screen: what it says to GoKlipper, `/tmp/unix_uds1` |
 | 7021 | print files for the screen, see `files.py` |
 
-> **Experimental.** So far it has run on one printer, for a few small prints. For the
+> **Read this first.** So far it has run on one printer, for a few small prints. For the
 > first time, follow [docs/first-start.md](../../docs/first-start.md).
 >
 > **There is no login.** Whoever reaches these ports controls motors and heaters, and
