@@ -5,7 +5,7 @@ goes down to the first layer before its first move.
 
 --- a/config/printer_K3M.cfg
 +++ b/config/printer_K3M.cfg
-@@ -928,8 +928,12 @@
+@@ -929,8 +929,12 @@
    G1 E-1 F7000
    G92 E0
    

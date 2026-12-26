@@ -5,7 +5,7 @@ than loading. A spool that is in the head already is primed with 60 mm: less wou
 
 --- a/config/printer_K3M.cfg
 +++ b/config/printer_K3M.cfg
-@@ -512,6 +512,17 @@
+@@ -516,6 +516,17 @@
      G1 X457 F1200
      G1 X445 F1200
  
@@ -23,7 +23,7 @@ than loading. A spool that is in the head already is primed with 60 mm: less wou
  [gcode_macro _RESUME_PURGE]
  gcode:
      SAVE_GCODE_STATE NAME=resume_purge_state
-@@ -935,7 +946,7 @@
+@@ -936,7 +947,7 @@
      RESPOND TYPE=echo MSG="Prime nozzle"
      MOVE_FLUSH_POS
      G92 E0
