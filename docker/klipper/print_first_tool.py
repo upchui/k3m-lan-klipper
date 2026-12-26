@@ -1,8 +1,8 @@
 """printer.print_first_tool.tool: the tool that the file being printed starts with.
 
 The start G-code of Anycubic's slicer does not name it, but the macro G9111 loads
-its filament before the file's first T command. -1: there is no such command near
-the file's beginning.
+its filament before the file's first T command. A file with one colour has none:
+then it is the filament that is in the nozzle, or T0. -1: no file is loaded.
 """
 import os
 import re
@@ -14,7 +14,8 @@ BYTES = 2 * 1024 * 1024
 
 class PrintFirstTool:
     def __init__(self, config):
-        self.sdcard = config.get_printer().load_object(config, "virtual_sdcard")
+        self.printer = config.get_printer()
+        self.sdcard = self.printer.load_object(config, "virtual_sdcard")
         self.file = self.tool = None
 
     def get_status(self, eventtime):
@@ -26,8 +27,11 @@ class PrintFirstTool:
         if file != self.file:
             with open(path, "rb") as handle:
                 found = TOOL.search(handle.read(BYTES))
-            self.file, self.tool = file, int(found.group(1)) if found else -1
-        return {"tool": self.tool}
+            self.file, self.tool = file, int(found.group(1)) if found else None
+        if self.tool is not None:
+            return {"tool": self.tool}
+        ace = self.printer.lookup_object("ace", None)
+        return {"tool": max(0, ace.get_status(eventtime)["current_index"]) if ace else 0}
 
 
 def load_config(config):

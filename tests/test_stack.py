@@ -340,7 +340,8 @@ class Ace(unittest.TestCase):
         self.wait_stays()
 
     def test_3_first_tool_of_a_file(self):
-        for tool, text in (2, "; T1\\nG28\\nT2\\nT0\\n"), (-1, "G28\\n"):
+        # Without one it is T0, as nothing is loaded
+        for tool, text in (2, "; T1\\nG28\\nT2\\nT0\\n"), (0, "G28\\n"):
             self.stack.exec("klipper", "sh", "-c",
                             "printf '%s' > /opt/printer_data/gcodes/t%d.gcode" % (text, tool))
             self.stack.gcode("M23 t%d.gcode" % tool)
