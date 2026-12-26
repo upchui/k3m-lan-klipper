@@ -1,8 +1,11 @@
 Throw off the purged filament the way Anycubic's own software does it.
 
-On a real printer it stayed at the nozzle. All values come from Anycubic's config:
-purge at X445, at most 120 mm at a time, cool it for 3 seconds, throw it off with a
-quick move to X420 and back, then wipe at X457, far to the right, and return to X445.
+On a real printer it stayed at the nozzle. The values come from Anycubic's config:
+cool it for 3 seconds, throw it off with a quick move to X420 and back to X445, then wipe at
+X457, far to the right, and return to X445.
+
+The place to purge stays the one of upstream, X456, to the right of the wiper blade. Anycubic
+purges to the left of it, at X445. There the filament fell down beside the bed of a real printer.
 
 A small blob is too light to fall off: 18 mm stayed at the nozzle of a real printer. So what is
 too much for one blob is divided into equal parts, and the limit is 150 mm. Anycubic takes that
@@ -135,23 +138,24 @@ only one: loading a spool purges already, so the start macro does not do it agai
          RESPOND TYPE=command MSG="action:prompt_begin Filament Loaded"
          RESPOND TYPE=command MSG="action:prompt_text Filament detected. Choose next action:"
          RESPOND TYPE=command MSG="action:prompt_button Extrude 50mm|INSERT_EXTRUDE_50"
-@@ -496,21 +493,31 @@
+@@ -496,21 +493,34 @@
  
  [gcode_macro RESUME_NOZZLE_WIPE_SEQUENCE]
  gcode:
 -    TO_THROW_POSITION SPEED=2000
      TO_THROW_POSITION
  
-+# The positions and speeds below are the ones of Anycubic's own config ([filament_hub]:
-+# sweep_position, pre_sweep_position, throw_position, throw_speed, delay_before_throw)
++# Here the filament is purged. The wiper blade is at about X452. Anycubic purges to the left of
++# it, at X445, but there the filament also falls down beside the bed
  [gcode_macro MOVE_FLUSH_POS]
  gcode:
      G90
--    G1 X456 F9600
-+    G1 X445 F9600
+     G1 X456 F9600
  
  
-+# Throws off what hangs at the nozzle, then wipes: far to the right and back
++# Throws off what hangs at the nozzle, then wipes: far to the right and back. The positions and
++# speeds are the ones of Anycubic's own config ([filament_hub]: sweep_position,
++# pre_sweep_position, throw_position, throw_speed, delay_before_throw)
  [gcode_macro TO_THROW_POSITION]
  gcode:
 -    {% set speed = params.SPEED|default(12000)|float %}
@@ -161,6 +165,7 @@ only one: loading a spool purges already, so the start macro does not do it agai
 +    G1 X445 F18000
 +    G1 X457 F1200
 +    G1 X445 F1200
++    MOVE_FLUSH_POS
 +
 +[gcode_macro _RESUME_PURGE]
 +gcode:
@@ -171,7 +176,16 @@ only one: loading a spool purges already, so the start macro does not do it agai
  
  
  [gcode_macro CUT_TIP]
-@@ -889,10 +896,7 @@
+@@ -540,7 +550,7 @@
+     G90
+     M400
+     # Making the cut 
+-    MOVE_FLUSH_POS
++    G1 X445 F9600
+     G1 X474 F600
+     M400
+     
+@@ -889,10 +899,7 @@
    M400
    
    {% if not local_skip_purge %}
@@ -183,7 +197,7 @@ only one: loading a spool purges already, so the start macro does not do it agai
    {% else %}
      RESPOND TYPE=echo MSG="ACE: Purge skipped"
    {% endif %}
-@@ -914,16 +918,30 @@
+@@ -914,16 +921,30 @@
  
    RESPOND TYPE=echo MSG="G9111 complete."
  
