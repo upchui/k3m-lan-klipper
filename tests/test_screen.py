@@ -201,8 +201,13 @@ class Gkapi:
 
     def wait(self, what, condition, seconds=40):
         """Reports only come in while something is asked."""
+        def holds():
+            try:
+                return condition(self.status)
+            except TypeError:       # the ACE has left the USB bus for a moment
+                return False
         end = time.monotonic() + seconds
-        while not condition(self.status):
+        while not holds():
             if time.monotonic() > end:
                 raise AssertionError("%s: %s" % (what, json.dumps(self.status)[:2000]))
             self.ask("info")

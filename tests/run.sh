@@ -10,7 +10,7 @@ cd "$(dirname "$0")/.."
 echo "== shellcheck"
 # shellcheck disable=SC2046
 docker run --rm -v "$PWD:/repo:ro" -w /repo "$SHELLCHECK_IMAGE" -x \
-    $(grep -rlE '^#!/bin/(ba)?sh' --exclude-dir=.git --exclude-dir=dist --exclude='*.py' .)
+    $(grep -rlIE '^#!/bin/(ba)?sh' --exclude-dir=.git --exclude-dir=dist --exclude='*.py' .)
 
 echo "== build"
 # Placeholders: the settings are only needed to read the Compose files

@@ -8,6 +8,7 @@ place: it passes on what is pressed, and reports what Klipper does.
 It is one more client of Klipper, beside Moonraker. Prints run without it.
 """
 import asyncio
+import contextlib
 import json
 import os
 import re
@@ -167,6 +168,7 @@ class Screen:
         self.requests.update(boxes.Boxes(klipper).methods)
         self.wanted, self.sent = {}, {}
         self.active = self.known = False    # there is a print, the screen knows its file
+        self.named = asyncio.Event()        # the screen has the name of a print from Mainsail
         self.over = None        # how the last print ended, if that was before a new connection
         self.calibration = {}   # what is chosen on the page of a file, for the next print
 
@@ -223,6 +225,7 @@ class Screen:
     async def print_file(self, line):
         path = re.search(r'FILENAME="?([^"\n]*)', line)[1]
         if "/./" in path:   # Klipper prints it already, see files.py
+            asyncio.get_running_loop().call_soon(self.named.set)    # when this is answered
             return
         box = self.now()["filament_hub"]["filament_hubs"]
         name = await self.files.prepare(path, bool(box))
@@ -359,7 +362,11 @@ class Screen:
                 self.known = False
             elif self.active and not self.known and self.wanted:
                 self.known = True       # and before it hears that a print has started
+                self.named.clear()
                 await self.files.show(self.print.path)
+                # That took another connection, which may be faster than the answer on this one
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(self.named.wait(), 2)
                 shown = True
             now = self.now()
             # The page of the print opens at "leveling", which locks its buttons until "heating"
