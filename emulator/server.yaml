@@ -1,0 +1,16 @@
+# What the server's part, docker/stack.yaml, needs here in addition: the network
+# cable to the printer, and limits, so that everything together gets at most 3 CPUs.
+services:
+  klipper:
+    networks:
+      default:
+      lan:
+        aliases: [server]
+    cpus: 0.6
+    mem_limit: 256m
+  moonraker:
+    cpus: 0.25
+    mem_limit: 192m
+  mainsail:
+    cpus: 0.15
+    mem_limit: 64m

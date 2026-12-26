@@ -2,8 +2,8 @@
 """Downloads Anycubic's firmware and Rinkhals, checks them, and builds the eMMC
 of a printer as it leaves the factory: firmware.py DIRECTORY
 
-Writes emmc.img, mcu.bin and rinkhals.swu to DIRECTORY and does nothing if they
-are there. The addresses and checksums come from versions.env.
+Writes emmc.img, mcu.bin, rinkhals.swu and rinkhals.login to DIRECTORY and does
+nothing if they are there. The addresses and checksums come from versions.env.
 """
 import hashlib
 import os
@@ -54,12 +54,23 @@ def download(url, sha256, path):
     part.rename(path)
 
 
-def password():
-    """Of the update packages, from the documentation of Rinkhals."""
-    url = "%s/raw/%s/docs/docs/printers/kobra-3-max.md" % (
-        os.environ["RINKHALS_REPO"].removesuffix(".git"), os.environ["RINKHALS_COMMIT"])
+def from_rinkhals(path, pattern):
+    """Passwords that Rinkhals has published. They are read there, not copied here."""
+    url = "%s/raw/%s/%s" % (os.environ["RINKHALS_REPO"].removesuffix(".git"),
+                            os.environ["RINKHALS_COMMIT"], path)
     with urllib.request.urlopen(url, timeout=60) as reply:
-        return re.search(r"SWU password\*\*: `([^`]+)`", reply.read().decode())[1]
+        return re.search(pattern, reply.read().decode()).groups()
+
+
+def password():
+    """Of Anycubic's update packages."""
+    return from_rinkhals("docs/docs/printers/kobra-3-max.md", r"SWU password\*\*: `([^`]+)`")[0]
+
+
+def login():
+    """Which Rinkhals' web page asks for on a new printer."""
+    return from_rinkhals("files/4-apps/home/rinkhals/apps/65-rinkhals-web/web_server.go",
+                         r'defaultAuth := "([^"]+)"')[0]
 
 
 def write(image, name, source):
@@ -144,6 +155,8 @@ def main():
     target.mkdir(parents=True, exist_ok=True)
     download(os.environ["EMULATOR_RINKHALS_URL"], os.environ["EMULATOR_RINKHALS_SHA256"],
              target / "rinkhals.swu")
+    if not (target / "rinkhals.login").exists():
+        (target / "rinkhals.login").write_text(login())
     if (target / "emmc.img").exists():
         return
     swu = target / "firmware.swu"

@@ -17,6 +17,9 @@ const TEXTS = {
     installing: n => `Installs ${n} from a USB stick …`, running: "Running",
     unplugged: "Running, network cable is pulled", empty: "empty", drying: t => `Drying, ${t} °C`,
     lost: "No connection to the emulator", box_off: "not connected",
+    control: "Who controls it", by_printer: "GoKlipper in the printer",
+    by_server: "Klipper on the server, through the tunnel", by_unknown: "Printer does not answer",
+    take: "Klipper takes over", give: "Back to GoKlipper", switching: "Switching …",
   },
   de: {
     heaters: "Heizungen", motion: "Bewegung", box: "Filamentbox", look: "Ansicht", do: "Hardware",
@@ -31,6 +34,9 @@ const TEXTS = {
     installing: n => `Installiert ${n} vom USB-Stick …`, running: "Läuft",
     unplugged: "Läuft, Netzwerkkabel gezogen", empty: "leer", drying: t => `Trocknet, ${t} °C`,
     lost: "Keine Verbindung zum Emulator", box_off: "nicht verbunden",
+    control: "Wer steuert", by_printer: "GoKlipper im Drucker",
+    by_server: "Klipper auf dem Server, durch den Tunnel", by_unknown: "Drucker antwortet nicht",
+    take: "Klipper übernimmt", give: "Zurück zu GoKlipper", switching: "Schalte um …",
   },
 };
 const german = navigator.language.startsWith("de");
@@ -137,7 +143,7 @@ addEventListener("pointerup", () => {
 
 // State
 
-let state = { world: null, printer: null, ace: null }, socket;
+let state = { world: null, printer: null, ace: null }, socket, switching = false;
 
 function message(text) {
   $("message").textContent = text;
@@ -153,7 +159,7 @@ function connect() {
       model.path.add(event.data, model.color(state.ace));
     } else {
       const data = JSON.parse(event.data);
-      if (data.reply) message(data.reply.ok ? "" : data.reply.error);
+      if (data.reply) { switching = false; message(data.reply.ok ? "" : data.reply.error); }
       else { state = data; showState(); }
     }
     touched();
@@ -218,11 +224,17 @@ function showState() {
   }
   $("cable").textContent = printer?.cable === false ? T.plug : T.unplug;
   $("usb").textContent = ace?.plugged === false ? T.usb_in : T.usb_out;
+  const { tunnel } = state;
+  $("control").textContent = switching ? T.switching
+    : tunnel == null ? T.by_unknown : tunnel ? T.by_server : T.by_printer;
+  $("tunnel").textContent = tunnel ? T.give : T.take;
+  $("tunnel").disabled = switching || tunnel == null;
   $("mainsail").hidden = !state.mainsail;
   if (state.mainsail) $("mainsail").href = `http://${location.hostname}:${state.mainsail}/`;
 }
 $("cable").onclick = () => order("cable", { on: state.printer?.cable === false });
 $("usb").onclick = () => order("ace", { plugged: state.ace?.plugged === false });
+$("tunnel").onclick = () => { order("tunnel", { on: !state.tunnel }); switching = true; showState(); };
 $("power").onclick = () => { if (confirm(T.confirm)) order("power_cycle"); };
 
 // Draws only when something has changed, and not more than 30 times per second

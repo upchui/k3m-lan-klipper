@@ -230,6 +230,7 @@ class UsbDevice:
         self.plugged = True     # the cable, for the viewer and the tests
         self.on_bus = False
         self.writer = None
+        self.ignored = False    # nobody asks, so it comes and goes
 
     def send(self, kind, body=b"", packet_id=0):
         header = "<III" if kind == HELLO else "<IIQ"
@@ -260,7 +261,9 @@ class UsbDevice:
     def leave(self, reason):
         self.send(DISCONNECT)
         self.on_bus = False
-        self.log("the ACE leaves the USB bus: %s" % reason)
+        if not self.ignored:
+            self.log("the ACE leaves the USB bus: %s" % reason)
+        self.ignored = reason == "no request"
 
     async def supervise(self):
         while True:
@@ -327,6 +330,9 @@ class UsbDevice:
                 return
             frame, self.received = self.received[start:end], self.received[end:]
             self.last_request = time.monotonic()
+            if self.ignored:
+                self.log("the ACE gets requests")
+                self.ignored = False
             if crc16_mcrf4xx(frame[4:-3]) == struct.unpack("<H", frame[-3:-1])[0]:
                 self.to_send += self.box.answer(frame[4:-3])
 
