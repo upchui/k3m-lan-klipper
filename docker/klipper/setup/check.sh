@@ -97,5 +97,16 @@ for section in "extruder", "heater_bed":
     values = [found.get(section, {}).get("pid_k" + part) for part in "pid"]
     if all(values):
         print("pid_%s=%s" % (section, " ".join(values)))
+
+# The spools in the ACE without a chip, as they were set on the printer's screen
+spools = {}
+try:
+    with open("/userdata/app/gk/config/ams_config.cfg") as file:
+        for slot, spool in json.load(file)["filaments"].items():
+            if slot in ("0", "1", "2", "3") and spool["type"]:
+                spools[slot] = {"type": spool["type"], "color": [int(part) for part in spool["color"][:3]]}
+except (OSError, ValueError, AttributeError, KeyError, TypeError):
+    pass
+print("spools=%s" % json.dumps(spools))
 EOF
 say end 1

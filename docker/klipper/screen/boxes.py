@@ -5,6 +5,10 @@ import re
 TEMPERATURES = {"PLA": 210, "PETG": 240, "TPU": 220, "ABS": 250, "ASA": 250, "PA": 260, "PC": 260}
 
 
+def temperature(material):
+    return TEMPERATURES.get(re.match(r"[A-Z]*", material.upper())[0], 210)
+
+
 class Boxes:
     def __init__(self, klipper):
         self.klipper = klipper
@@ -46,10 +50,9 @@ class Boxes:
         slot = self.box(params["id"])["slots"][params["index"]]
         # The ACE driver wants one temperature. The slicer's one is used for printing
         degrees = slot.get("temp") if slot.get("material") == material else None
-        kind = re.match(r"[A-Z]*", material.upper())[0]
         await self.klipper.run('ACE_SET_SLOT INSTANCE=%d INDEX=%d COLOR=%s MATERIAL="%s" TEMP=%d' % (
             params["id"], params["index"], ",".join(str(params["color"][c]) for c in "RGB"),
-            material, degrees or TEMPERATURES.get(kind, 210)))
+            material, degrees or temperature(material)))
         return {}
 
     async def refills(self):

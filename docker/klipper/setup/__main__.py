@@ -22,8 +22,9 @@ import time
 import ssh
 from ssh import SetupError
 
-sys.path.append("/usr/local/bin")
+sys.path += "/usr/local/bin", "/opt/screen"
 import reconnect    # noqa: E402
+from boxes import temperature    # noqa: E402
 
 DATA = pathlib.Path("/opt/printer_data")
 SOCKET = DATA / "run/setup.sock"
@@ -211,6 +212,7 @@ class Job:
                        for heater in HEATERS if "pid_" + heater in info and heater in ours}
         # The ones in the default config are someone else's. Others may be from a calibration here
         info["pid_foreign"] = bool(ours) and ours == pid_values(DEFAULT_CONFIG.read_text())
+        info["spools"] = json.loads(info.get("spools", "{}"))
         info["problems"] = problems(info)
         info["untested"] = {name: version for name, version in TESTED.items() if info.get(name) != version}
         self.info = info
@@ -261,6 +263,9 @@ class Job:
         if self.options.get("start"):
             self.step("klipper")
             await self.wait_for_klipper()
+            if self.options.get("ace") and self.options.get("spools"):
+                self.step("spools")
+                await asyncio.to_thread(self.take_spools)
 
     async def remove(self):
         self.step("connect")
@@ -286,6 +291,19 @@ class Job:
             # The same name that Klipper gives to its copies
             (CONFIG.with_name(time.strftime("printer-%Y%m%d_%H%M%S.cfg"))).write_text(old)
             replace(CONFIG, text)
+
+    def take_spools(self):
+        """The ones that are stored here may be from another printer. The driver reads the
+        spools with a chip by itself."""
+        lines = ["ACE_RESET_PERSISTENT_INVENTORY INSTANCE=0"]
+        for slot, spool in self.info["spools"].items():
+            material = re.sub(r"[^\w+. -]", "", spool["type"])
+            lines.append('ACE_SET_SLOT INSTANCE=0 INDEX=%d COLOR=%d,%d,%d MATERIAL="%s" TEMP=%d' % (
+                int(slot), *spool["color"], material, temperature(material)))
+        try:
+            klipper("gcode/script", script="\n".join(lines))
+        except (OSError, ValueError) as error:
+            self.note("spools", str(error))
 
     async def wait_for_klipper(self):
         end = time.monotonic() + 180

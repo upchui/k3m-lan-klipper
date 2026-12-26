@@ -61,10 +61,11 @@
             <label v-if="info.wired.length > 1" class="option">{{ t.address }}
                 <select v-model="options.address"><option v-for="address in info.wired">{{ address }}</option></select>
             </label>
-            <label v-for="name in ['start', 'autostart', 'screen', 'ace', 'pid']" v-show="name !== 'pid' || pid.length" class="option">
+            <label v-for="name in ['start', 'autostart', 'screen', 'ace', 'spools', 'pid']" v-show="name === 'pid' ? pid.length : name !== 'spools' || options.ace && options.start" class="option">
                 <input type="checkbox" v-model="options[name]">
                 <span><b>{{ t.options[name][0] }}</b><br>{{ t.options[name][1] }}
                     <span v-if="name === 'pid'" v-for="line in pid"><br>{{ line }}</span>
+                    <span v-if="name === 'spools'" v-for="(spool, slot) in info.spools"><br><i class="spool" :style="{ background: `rgb(${spool.color})` }"></i>{{ t.slot.replace('{}', +slot + 1) }}: {{ spool.type }}</span>
                 </span>
             </label>
         </template>

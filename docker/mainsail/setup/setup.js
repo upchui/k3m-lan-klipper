@@ -39,8 +39,10 @@ const EN = {
         autostart: ['Start the tunnel whenever the printer is switched on', 'Leave this off until you trust it: then a power cycle always brings back the printer\'s own software.'],
         screen: ['The printer\'s screen shows and controls this Klipper', 'Anycubic\'s program stays as it is and gets its answers from here.'],
         ace: ['Connect the ACE Pro too', 'Leave this off for the first prints from a plain spool.'],
+        spools: ['Use the spools that are set on the printer', 'They replace the ones stored on this server. The ACE Pro reads spools with a chip by itself. What is missing then can be set on the page "ACE Pro".'],
         pid: ['Use this printer\'s own values for its heaters (PID)', 'The ones in the config come from someone else\'s printer. A copy of the old config is kept.']
     },
+    slot: 'Slot {}',
     heaters: { extruder: 'Nozzle', heater_bed: 'Bed' },
     pidLine: '{name}: {printer} instead of {server}',
     versions: { rinkhals: 'This was tested with Rinkhals {}. Yours is another version.', firmware: 'This was tested with firmware {}. Yours is another version.' },
@@ -48,14 +50,14 @@ const EN = {
     steps: {
         connect: 'Connect and look around', cable: 'Connect through the cable', copy: 'Copy the app', stop: 'Close the tunnel, GoKlipper takes over',
         files: 'Put the app in place', settings: 'Set the app', start: 'Stop GoKlipper and open the tunnel', server: 'Set the server',
-        klipper: 'Klipper connects to the printer', goklipper: 'Check GoKlipper', delete: 'Remove the app'
+        klipper: 'Klipper connects to the printer', spools: 'Set the spools', goklipper: 'Check GoKlipper', delete: 'Remove the app'
     },
     finished: {
         install: 'Done. The first time, go on with step 2 of docs/first-start.md before you heat or move anything.',
         remove: 'Done. The printer is as it was before the installation.',
         forget: 'Done. The server does not connect to a printer any more.'
     },
-    notes: { goklipper: 'GoKlipper does not answer. Switch the printer off and on at its power switch, do not reboot it by software.' },
+    notes: { spools: 'The spools could not be set: {}', goklipper: 'GoKlipper does not answer. Switch the printer off and on at its power switch, do not reboot it by software.' },
     problems: {
         model: 'This is only for the Kobra 3 Max, but this printer is: {}', missing: 'A program is missing on the printer: {}',
         no_device: 'The printer has no serial port {}.', port_user: 'Another program uses the printer\'s controllers: {}. Switch off other Klipper apps in Rinkhals.',
@@ -114,8 +116,10 @@ const DE = {
         autostart: ['Tunnel bei jedem Einschalten des Druckers starten', 'Lass das aus, bis du der Sache vertraust: Dann bringt Aus- und Einschalten immer die eigene Software des Druckers zurück.'],
         screen: ['Der Bildschirm des Druckers zeigt und steuert dieses Klipper', 'Anycubics Programm bleibt, wie es ist, und bekommt seine Antworten von hier.'],
         ace: ['Auch den ACE Pro verbinden', 'Lass das für die ersten Drucke von einer einfachen Spule aus.'],
+        spools: ['Die am Drucker eingestellten Spulen übernehmen', 'Sie ersetzen die auf diesem Server gespeicherten. Spulen mit Chip liest der ACE Pro selbst. Was dann noch fehlt, stellst du auf der Seite „ACE Pro“ ein.'],
         pid: ['Die Heizwerte dieses Druckers übernehmen (PID)', 'Die in der Konfiguration stammen von einem fremden Drucker. Von der alten Konfiguration bleibt eine Kopie.']
     },
+    slot: 'Platz {}',
     heaters: { extruder: 'Düse', heater_bed: 'Bett' },
     pidLine: '{name}: {printer} statt {server}',
     versions: { rinkhals: 'Getestet wurde mit Rinkhals {}. Deins hat eine andere Version.', firmware: 'Getestet wurde mit Firmware {}. Deine hat eine andere Version.' },
@@ -123,14 +127,14 @@ const DE = {
     steps: {
         connect: 'Verbinden und umsehen', cable: 'Über das Kabel verbinden', copy: 'App kopieren', stop: 'Tunnel schließen, GoKlipper übernimmt',
         files: 'App einsetzen', settings: 'App einstellen', start: 'GoKlipper anhalten und Tunnel öffnen', server: 'Server einstellen',
-        klipper: 'Klipper verbindet sich mit dem Drucker', goklipper: 'GoKlipper prüfen', delete: 'App entfernen'
+        klipper: 'Klipper verbindet sich mit dem Drucker', spools: 'Spulen eintragen', goklipper: 'GoKlipper prüfen', delete: 'App entfernen'
     },
     finished: {
         install: 'Fertig. Mach beim ersten Mal mit Schritt 2 aus docs/first-start.md weiter, bevor du etwas heizt oder bewegst.',
         remove: 'Fertig. Der Drucker ist wieder wie vor der Installation.',
         forget: 'Fertig. Der Server verbindet sich mit keinem Drucker mehr.'
     },
-    notes: { goklipper: 'GoKlipper antwortet nicht. Schalte den Drucker am Netzschalter aus und wieder ein, starte ihn nicht per Software neu.' },
+    notes: { spools: 'Die Spulen ließen sich nicht eintragen: {}', goklipper: 'GoKlipper antwortet nicht. Schalte den Drucker am Netzschalter aus und wieder ein, starte ihn nicht per Software neu.' },
     problems: {
         model: 'Das hier ist nur für den Kobra 3 Max, dieser Drucker ist aber: {}', missing: 'Auf dem Drucker fehlt ein Programm: {}',
         no_device: 'Der Drucker hat keinen seriellen Anschluss {}.', port_user: 'Ein anderes Programm benutzt die Steuerungen des Druckers: {}. Schalte andere Klipper-Apps in Rinkhals aus.',
@@ -156,7 +160,7 @@ Vue.createApp({
         t: navigator.language.startsWith('de') ? DE : EN,
         host: '', user: 'root', password: '', port: 22,
         settings: {}, version: '', klipper: {}, job: null, info: null, failure: '', sending: false,
-        options: { address: '', start: true, autostart: false, screen: true, ace: false, pid: false }
+        options: { address: '', start: true, autostart: false, screen: true, ace: false, spools: false, pid: false }
     }),
 
     computed: {
@@ -233,6 +237,8 @@ Vue.createApp({
                     address: info.wired.includes(info.reached) ? info.reached : info.wired[0] || '',
                     start: true, autostart: info.enabled === '1',
                     screen: this.settings.SCREEN !== '0', ace: this.settings.ACE_TUNNEL === '1',
+                    // The stored ones belong to another printer, or there are none yet
+                    spools: ![this.host, ...info.wired].includes(this.settings.PRINTER_IP),
                     pid: info.pid_foreign
                 };
             }
