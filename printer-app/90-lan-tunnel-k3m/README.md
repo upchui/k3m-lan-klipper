@@ -89,7 +89,9 @@ It is Anycubic's own program. The server answers it in GoKlipper's place, see
 [docs/architecture.md](../../docs/architecture.md#the-printers-screen).
 
 - A print shows its name, picture, progress and time, wherever it was started. Pause,
-  resume, stop, temperatures, speed and fan work.
+  resume, stop, temperatures, speed and fan work. While a print prepares (heating, wiping,
+  measuring the bed, loading), Klipper only does what is pressed when it has finished that,
+  in Mainsail too. An emergency stop in Mainsail works at once.
 - "Print" shows the printer's own files, the USB stick and a folder "Mainsail" with the
   100 newest files of the server. A file from the printer is copied to the server
   first, into the folder `from-printer`.

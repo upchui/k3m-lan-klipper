@@ -156,7 +156,6 @@ class Screen:
         self.requests = {name: method.__get__(self) for name, method in self.methods.items()}
         self.requests.update(boxes.Boxes(klipper).methods)
         self.wanted, self.sent = {}, {}
-        self.speed_mode = 1
         self.active = self.known = False    # there is a print, the screen knows its file
         self.over = None        # how the last print ended, if that was before a new connection
 
@@ -243,7 +242,6 @@ class Screen:
 
     async def set_velocity(self, params):
         await self.klipper.run("M220 S%d" % params["speed"])
-        self.speed_mode = params.get("speed_mode", 1)
         return {}
 
     async def extruder_temperature(self, params):
@@ -309,7 +307,7 @@ class Screen:
 
     def now(self):
         now = status.translate(self.klipper.status, self.print.file, self.print.path,
-                               self.speed_mode, self.klipper.instances, self.klipper.nozzle)
+                               self.klipper.instances, self.klipper.nozzle)
         if now["print_stats"]["state"] != self.over:
             self.over = None
         else:       # or the screen would open the window of its end again
@@ -330,8 +328,12 @@ class Screen:
                 await self.files.show(self.print.path)
                 shown = True
             now = self.now()
-            if shown and now["print_stats"]["state"] == "heating":
-                now["print_stats"]["state"] = "leveling"    # only with this the page opens
+            # The page of the print opens at "leveling", which locks its buttons until "heating"
+            if shown:
+                now["print_stats"]["state"] = "leveling"
+            elif (self.sent.get("print_stats", {}).get("state") == "leveling"
+                  and now["print_stats"]["state"] in ("printing", "paused")):
+                now["print_stats"]["state"] = "heating"
             # An update of a filament box, even one of 0 %, opens a window on the screen
             now = {name: now[name] for name in self.wanted if name in now and name != "ota_filament_hub"}
             new = status.changes(self.sent, now)

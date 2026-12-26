@@ -77,7 +77,8 @@ beside Moonraker: prints do not depend on it, and Klipper cannot tell who has pr
 - **A print that was started in Mainsail:** `gkapi` tells the screen the name of a print only
   if it has started it. So the app asks `gkapi` to start the same file. This request comes
   back to the server, marked by `/./` in its path, and is answered but not carried out.
-  The page of the print opens at the state "leveling", so the server reports this first.
+  The page of the print opens at the state "leveling", so the server reports this first. It
+  also locks the buttons of the page, until "heating". So this comes before "printing".
 
 The protocol is not documented. It was read from what the programs of firmware 2.5.3.4
 say to each other in the [emulated printer](../emulator/README.md). Another version may

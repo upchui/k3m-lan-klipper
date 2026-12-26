@@ -110,7 +110,7 @@ G1 X100 Y100 Z20 F9000
 G4 P20000
 ;LAYER_CHANGE
 G1 X120
-G4 P9000
+G4 P15000
 ;LAYER_CHANGE
 G1 X100
 """
@@ -200,6 +200,11 @@ def stop_button():
     return red > 200 and green < 100 and blue < 100
 
 
+def pause_button():
+    """It is dark while it is locked."""
+    return stop_button() and int(python("viewer", DOT, "40", "447").split()[2]) > 200
+
+
 def ready():
     return klipper("info")["state"] == "ready"
 
@@ -239,6 +244,7 @@ def main():
     assert not stop_button(), "the screen shows a print"
     gcode("SDCARD_PRINT_FILE FILENAME=screen.gcode")
     wait("the page of the print on the printer's own screen", stop_button, 25)
+    wait("the button for a pause", pause_button, 30)
     wait("the end of the print", lambda: query("print_stats")["state"] == "complete", 60)
     step("the printer's own screen shows a print that was started on the server", start)
 

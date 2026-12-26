@@ -56,7 +56,7 @@ def preparing(status):
     return "leveling"
 
 
-def translate(status, print_file=None, path="", speed_mode=1, instances=(), nozzle=0.4):
+def translate(status, print_file=None, path="", instances=(), nozzle=0.4):
     """status: what Klipper reports. print_file: the PrintFile, path: where the
     screen finds the same print on the printer."""
     stats = status.get("print_stats") or {}
@@ -67,6 +67,8 @@ def translate(status, print_file=None, path="", speed_mode=1, instances=(), nozz
     state = stats.get("state", "standby")
     active = state in ("printing", "paused")
     position = sdcard.get("file_position", 0)
+    speed = move.get("speed_factor", 1)     # quiet, standard and sport. The screen sets 130 % for sport
+    speed_mode = 0 if speed < .85 else 2 if speed > 1.15 else 1
     layer = layers = done = left = total = size = 0
     if print_file and (active or state in FINISHED):
         layers, total, size = len(print_file.layers), print_file.total_time, print_file.size
@@ -91,7 +93,7 @@ def translate(status, print_file=None, path="", speed_mode=1, instances=(), nozz
             "gcode_position": [round(v, 3) for v in move.get("gcode_position") or (0,) * 4],
             "homing_origin": [round(v, 3) for v in move.get("homing_origin") or (0,) * 4],
             "position": [round(v, 3) for v in move.get("position") or (0,) * 4],
-            "speed": move.get("speed", 1500), "speed_factor": move.get("speed_factor", 1),
+            "speed": move.get("speed", 1500), "speed_factor": speed,
             "speed_mode": speed_mode},
         "print_stats": {
             "filament_used": round(stats.get("filament_used", 0), 1), "filename": name,
