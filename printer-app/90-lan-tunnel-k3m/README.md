@@ -101,8 +101,12 @@ connected, orange while it is not. Without the tunnel it is not there.
   first, into the folder `from-printer`.
 - Moving the axes, homing, and the spools, the dryer and the "Filament Backup" of the ACE
   work. What is changed here shows in Mainsail and the other way round.
-- "Auto-leveling" measures the bed. The result is not kept, because the K3M config
-  measures it again for each print.
+- "Auto-leveling" measures the whole bed. The result is for the prints that do not measure
+  it themselves.
+- The button "Leveling" on the page of a file decides whether this one print measures the
+  bed. Anycubic's program switches it on each time the page opens. What is usual for prints
+  from Mainsail, and whether they measure the vibrations, is set
+  [in Mainsail](../../README.md#everyday-use).
 - The PID calibration and the vibration compensation are refused. The screen can only
   show its own messages, so it says "failed" or "inspect the accelerometer", although
   nothing is broken. Do them in Mainsail, where the result can be saved.

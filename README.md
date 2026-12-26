@@ -126,6 +126,20 @@ These are the macros of the K3M config, see ACEPRO's README for their options.
   Rinkhals menu. Once you trust it, you can enable the app there, and it starts by
   itself. Switching it off there gives the printer back to GoKlipper.
 - **Starting the tunnel ends a print that GoKlipper is running.**
+- **Calibration before a print**: Mainsail has two switches for it in the panel
+  "Miscellaneous". They stay as you set them, also after a restart.
+  - "Bed Mesh Before Print", on by default: each print measures the bed where it will be.
+    Off: it uses the last mesh of the whole bed. If there is none yet, the first print
+    measures it. Measure again when you have changed the plate or the nozzle, with
+    `BED_MESH_CALIBRATE` or with "Auto-leveling" on the printer's screen. A mesh that you
+    have saved as `BED_60` goes first for a bed of 60 °C.
+  - "Resonance Test Before Print", off by default: each print measures the vibrations of X
+    and Y, which takes some minutes. Off: the last result counts, or the values of the
+    config if there is none.
+
+  For a print from the printer's screen, its button "Leveling" decides about the bed. It is
+  on each time you open a file. Without these switches your config is from before they
+  existed, see "Update".
 - **Your config** is in the volume `config`, edit it in Mainsail. An update never
   overwrites it. The defaults of a new version are in the image under
   `/opt/default-config`.
@@ -139,7 +153,9 @@ These are the macros of the K3M config, see ACEPRO's README for their options.
   and color when one runs out. The ACE is off by default. How to switch it on, and the alternative with a cable:
   [ace/README.md](ace/README.md).
 - **Update**: `git pull`, then `docker compose up -d --build` in `docker/`, while
-  nothing is printing.
+  nothing is printing. What is new in the default config has to be copied into yours by
+  hand. This shows the differences:
+  `docker compose exec klipper diff /opt/printer_data/config/printer.cfg /opt/default-config/printer.cfg`
 
 ## Uninstall
 

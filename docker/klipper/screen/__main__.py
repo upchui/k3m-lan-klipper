@@ -28,7 +28,7 @@ OBJECTS = ("webhooks", "print_stats", "virtual_sdcard", "gcode_move", "toolhead"
 BOX = ["connection_state", "dryer_status", "firmware", "model", "slots", "status", "temp"]
 EVERY = .25         # seconds between two reports, as GoKlipper does it
 # The three steps of "Auto-leveling", with the macros and temperatures of G9111 in the
-# K3M config. The mesh is not saved: G9111 makes a new one for each print
+# K3M config. The mesh is of the whole bed, so print_calibration.py keeps it
 LEVELING = {
     "LEVIQ_AUTO_ZOFFSET_ON_OFF": (),
     "LEVIQ_PREHEATING": ("M140 S60", "M104 S140", "M106 S255", "TEMPERATURE_WAIT SENSOR=extruder MAXIMUM=142",
@@ -86,6 +86,13 @@ class Klipper:
         """Returns when they are done."""
         await self.call("gcode/script", {"script": "\n".join(commands)})
 
+    async def has(self, command):
+        """The list may be older than Klipper's last start, so it is not enough for a no."""
+        if command not in self.commands:
+            gcode = await self.call("objects/query", {"objects": {"gcode": ["commands"]}})
+            self.commands = gcode["status"]["gcode"]["commands"]
+        return command in self.commands
+
     async def subscribe(self):
         there = (await self.call("objects/list"))["objects"]
         self.instances = sorted(int(name[13:]) for name in there if re.fullmatch(r"ace_instance_\d+", name))
@@ -95,8 +102,7 @@ class Klipper:
             settings = (await self.call("objects/query", {"objects": {"configfile": ["settings"]}}))
             settings = settings["status"]["configfile"].get("settings") or {}
             self.nozzle = settings.get("extruder", {}).get("nozzle_diameter", self.nozzle)
-        gcode = await self.call("objects/query", {"objects": {"gcode": ["commands"]}})
-        self.commands = gcode["status"]["gcode"]["commands"]
+        self.commands = {}
         answer = await self.call("objects/subscribe", {
             "objects": {name: BOX if name.startswith("ace_instance_") else None for name in wanted},
             "response_template": {"method": "status"}})
@@ -162,6 +168,7 @@ class Screen:
         self.wanted, self.sent = {}, {}
         self.active = self.known = False    # there is a print, the screen knows its file
         self.over = None        # how the last print ended, if that was before a new connection
+        self.calibration = {}   # what is chosen on the page of a file, for the next print
 
     # What GoKlipper would do for each request of gkapi
 
@@ -201,7 +208,7 @@ class Screen:
             return {}
         # Klipper does not call an unknown command an error, and the screen would wait
         for command in (line.split()[0].upper() for line in script.splitlines() if line.strip()):
-            if command in REFUSED or command not in self.klipper.commands:
+            if command in REFUSED or not await self.klipper.has(command):
                 raise KlipperError("%s is not possible with Klipper on the server" % command)
         try:
             await self.klipper.run(script)
@@ -220,8 +227,14 @@ class Screen:
         box = self.now()["filament_hub"]["filament_hubs"]
         name = await self.files.prepare(path, bool(box))
         self.known = True
+        commands = ['SDCARD_PRINT_FILE FILENAME="%s"' % name]
+        # An older config does not have it
+        if self.calibration and await self.klipper.has("NEXT_PRINT_CALIBRATION"):
+            commands.insert(0, "NEXT_PRINT_CALIBRATION " + " ".join(
+                "%s=%d" % choice for choice in self.calibration.items()))
+        self.calibration = {}
         try:
-            await self.klipper.run('SDCARD_PRINT_FILE FILENAME="%s"' % name)
+            await self.klipper.run(*commands)
         except KlipperError:
             self.known = False
             raise
@@ -233,11 +246,27 @@ class Screen:
     async def unload(self, line):
         await self.klipper.run("ACE_CHANGE_TOOL TOOL=-1")
 
+    async def home_xy(self, line):
+        await self.klipper.run("G28 X Y")
+
+    async def home_y(self, line):
+        await self.klipper.run("G28 Y")
+
     async def save(self, line):
         """Klipper would restart, even while it prints."""
 
     commands = {"SDCARD_PRINT_FILE": print_file, "FEED_FILAMENT": load, "UNWIND_FILAMENT": unload,
-                "UNWIND_CUT_FILAMENT": unload, "SAVE_CONFIG": save}
+                "UNWIND_CUT_FILAMENT": unload, "HOME_XY": home_xy, "HOME_Y": home_y, "SAVE_CONFIG": save}
+
+    async def choose_leveling(self, params):
+        """The button "Leveling". The screen also sends this when it opens the page of a
+        file, where the button is always on at first."""
+        self.calibration["BED_MESH"] = int(bool(params.get("S")))
+        return {}
+
+    async def choose_resonance(self, params):
+        self.calibration["RESONANCE"] = int(bool(params.get("S")))
+        return {}
 
     async def resume_after_power_loss(self, params):
         return {"hasResume": 0, "gcode": "", "gcodePath": "", "reason": "Print record does not exist",
@@ -288,7 +317,8 @@ class Screen:
         "pause_resume/pause": pause, "pause_resume/resume": resume, "pause_resume/cancel": cancel,
         "print/query_resume_print": resume_after_power_loss, "move/set_velocity": set_velocity,
         "temp/extruder_temp": extruder_temperature, "temp/heaterbed_temp": bed_temperature,
-        "fan/set_fan": set_fan, "level/auto_level": nothing, "config/save_config": nothing,
+        "fan/set_fan": set_fan, "level/auto_level": choose_leveling,
+        "reson/resonance_detect": choose_resonance, "config/save_config": nothing,
         "exclude_object/get_objects": objects_of_the_print, "exclude_object/set_objects": exclude,
         "emergency_stop": emergency_stop,
     }

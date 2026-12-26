@@ -225,7 +225,7 @@ class Screen(unittest.TestCase):
 
     def setUp(self):
         self.screen = Gkapi(self.stack)
-        self.addCleanup(self.screen.close)
+        self.addCleanup(lambda: self.screen.close())
         for _ in range(100):
             if self.screen.ask("info")["state"] == "ready":
                 break
@@ -278,6 +278,9 @@ class Screen(unittest.TestCase):
             self.screen.script("PID_CALIBRATE HEATER=extruder TARGET=230 WRITE_FILE=0")
         with self.assertRaisesRegex(RuntimeError, "not possible"):
             self.screen.script("G28\nNO_SUCH_COMMAND")
+        # GoKlipper's own names for homing. Without an answer the screen waits forever
+        self.screen.script("HOME_XY")
+        self.screen.script("HOME_Y")
         before = self.stack.query("toolhead")["estimated_print_time"]
         self.screen.script("SAVE_CONFIG")
         self.assertGreater(self.stack.query("toolhead")["estimated_print_time"], before, "Klipper has restarted")
@@ -395,6 +398,73 @@ class Screen(unittest.TestCase):
         self.screen.wait("the end", lambda s: s["print_stats"]["state"] == "cancelled")
         self.assertEqual([0, 0], [self.stack.query(name)["target"] for name in ("extruder", "heater_bed")])
         self.assertEqual(0, self.stack.query("gcode_macro _ACE_STATE")["startup_toolchange"])
+
+    def test_9_calibration_before_a_print(self):
+        """The switches, what is kept, and the choice on the screen. The axes are not homed,
+        so nothing is really measured here: Klipper refuses that after the first message."""
+        kept = "/opt/printer_data/config/print_calibration.json"
+        switches = ["output_pin Bed_Mesh_Before_Print", "output_pin Resonance_Test_Before_Print"]
+        measures = ("Measuring the bed", "Measuring the resonances", "using the mesh 'whole-bed'")
+
+        def says(run):
+            """What Klipper says to a command, or to a print until its end."""
+            before = len(self.stack.klippy_log())
+            try:
+                run()
+            except RuntimeError as e:
+                self.assertIn("Must home", str(e))
+            for _ in range(100):
+                if self.stack.query("print_stats")["state"] != "printing":
+                    break
+                time.sleep(.1)
+            text = self.stack.klippy_log()[before:]
+            return [measure in text for measure in measures]
+
+        self.assertEqual([1, 0], [self.stack.query(name)["value"] for name in switches])
+        # Klipper itself forgets the switches when it starts again
+        self.stack.gcode("SET_PIN PIN=Bed_Mesh_Before_Print VALUE=0\n"
+                         "SET_PIN PIN=Resonance_Test_Before_Print VALUE=1")
+        values = json.loads(self.stack.exec("klipper", "cat", kept))
+        self.assertEqual({"bed_mesh": False, "resonance": True}, values["switches"])
+        shaper = self.stack.query("configfile")["settings"]["input_shaper"]
+        values["resonance"] = {
+            "config": {a: [shaper["shaper_type_" + a], "%.3f" % shaper["shaper_freq_" + a]] for a in "xy"},
+            "result": {"x": ["ei", "44.200"], "y": ["zv", "33.300"]}}
+        values["mesh"] = {"points": [[.1, .2, .3]] * 3, "mesh_params": dict(
+            min_x=10., max_x=300., min_y=10., max_y=300., x_count=3, y_count=3, mesh_x_pps=2,
+            mesh_y_pps=2, algo="lagrange", tension=.2)}
+        self.write("klipper", kept, json.dumps(values))
+        self.screen.close()
+        self.stack.gcode("RESTART")
+        time.sleep(1)
+        self.stack.wait_state("ready")
+        self.assertEqual([0, 1], [self.stack.query(name)["value"] for name in switches])
+        self.assertEqual(["whole-bed"], list(self.stack.query("bed_mesh")["profiles"]))
+        before = len(self.stack.klippy_log())
+        self.stack.gcode("SET_INPUT_SHAPER")
+        for text in "shaper_type_x:ei shaper_freq_x:44.200", "shaper_type_y:zv shaper_freq_y:33.300":
+            self.assertIn(text, self.stack.klippy_log()[before:])
+
+        self.assertEqual([False, False, True], says(lambda: self.stack.gcode("PRINT_BED_MESH BEDTEMP=60")))
+        self.assertEqual("whole-bed", self.stack.query("bed_mesh")["profile_name"])
+        # The buttons on the page of a file are for one print only
+        self.write("klipper", SERVER + "calibration.gcode",
+                   "PRINT_BED_MESH BEDTEMP=60\nPRINT_RESONANCE_TEST AXIS=X\n")
+        for _ in range(60):
+            if self.stack.printer('[ ! -e "%sMainsail/calibration.gcode" ] || echo yes' % GCODES):
+                break
+            time.sleep(.2)
+        screen = self.screen = Gkapi(self.stack)
+        screen.subscribe()
+        for leveling, resonance, expected in (0, 0, [False, False, True]), (1, 0, [True, False, False]):
+            screen.ask("level/auto_level", S=leveling)
+            screen.ask("reson/resonance_detect", S=resonance)
+            self.assertEqual(expected, says(lambda: screen.script(
+                'SDCARD_PRINT_FILE FILENAME="%sMainsail/calibration.gcode"' % GCODES)))
+        self.assertEqual([False, True, True], says(
+            lambda: self.stack.gcode("SDCARD_PRINT_FILE FILENAME=calibration.gcode")))
+        self.stack.gcode("SET_PIN PIN=Bed_Mesh_Before_Print VALUE=1\n"
+                         "SET_PIN PIN=Resonance_Test_Before_Print VALUE=0")
 
 
 if __name__ == "__main__":

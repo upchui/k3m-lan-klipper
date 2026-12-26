@@ -1,0 +1,48 @@
+Two switches in Mainsail say whether a print starts with measuring the bed and the
+resonances, see docker/klipper/print_calibration.py. Before, the bed was measured unless
+a mesh with the name BED_<temperature> had been saved.
+
+--- a/config/printer_K3M.cfg
++++ b/config/printer_K3M.cfg
+@@ -717,6 +717,19 @@
+ # =======================
+ [print_first_tool]
+ 
++# Two switches in Mainsail: does a print start with these calibrations?
++# "value" only counts until the switch is used for the first time.
++[print_calibration]
++file: ~/printer_data/config/print_calibration.json
++
++[output_pin Bed_Mesh_Before_Print]
++pin: print_calibration:bed_mesh
++value: 1
++
++[output_pin Resonance_Test_Before_Print]
++pin: print_calibration:resonance
++value: 0
++
+ [gcode_macro G9111]
+ description: "Startup: G9111 BEDTEMP=<°C> EXTRUDERTEMP=<°C> [WIPETEMP=<°C>] [PROBING_TEMP=<°C>] [TOOL=<initial tool index>] [SKIP_PURGE_FOR_ALREADY_LOADED_TOOL=0|1] (TOOL required only when ACE Pro is active)"
+ variable_travel_speed: 200  # mm/s
+@@ -852,17 +865,10 @@
+   G90
+   G28 Z
+     
+-    # --- BED MESH LOGIC (Temperature Based) ---
+-  {% set bed_int = BEDTEMP|int %}
+-  {% set MESH_NAME = "BED_" ~ bed_int %}
+-
+-  {% if printer.bed_mesh.profiles[MESH_NAME] is defined %}
+-      RESPOND TYPE=echo MSG="Bed mesh '{MESH_NAME}' found. Loading profile..."
+-      BED_MESH_PROFILE LOAD={MESH_NAME}
+-  {% else %}
+-      RESPOND TYPE=echo MSG="Bed mesh '{MESH_NAME}' not found. Generating adaptive mesh..."
+-      BED_MESH_CALIBRATE PROFILE=adaptive ADAPTIVE=1
+-  {% endif %}
++    # --- CALIBRATION, see [print_calibration] ---
++  PRINT_RESONANCE_TEST AXIS=X
++  PRINT_RESONANCE_TEST AXIS=Y
++  PRINT_BED_MESH BEDTEMP={BEDTEMP|int}
+ 
+   # Final nozzle temp (wait)
+   nozzle_light_on

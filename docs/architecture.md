@@ -80,6 +80,9 @@ beside Moonraker: prints do not depend on it, and Klipper cannot tell who has pr
   The page of the print opens at the state "leveling", so the server reports this first. It
   also locks the buttons of the page, until "heating". So this comes before "printing".
 
+- **Leveling:** the screen sends the state of this button when the page of a file opens, and
+  when it is pressed. The server keeps that for the next print from the screen only.
+
 - **Bridge symbol:** the app paints it, `icon.py`, straight into the memory of the screen
   `/dev/fb0`, because `K3SysUi` has no place for something new. It only paints where the bar
   is black, beside the other symbols, and repairs it when `K3SysUi` has painted over it.

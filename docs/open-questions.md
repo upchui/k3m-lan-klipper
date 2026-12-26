@@ -172,3 +172,14 @@ task. To be looked at with the printer:
   could not answer is in `docker compose logs klipper`, in the lines with `screen:`.
 - **Until then:** Mainsail does everything. If the screen disturbs, set `SCREEN=0` in
   `docker/.env` and run `docker compose up -d`.
+
+### 14. Does the measurement of the vibrations work through the tunnel?
+
+It is off by default, see [README](../README.md#everyday-use). During it, the sensors (X on the
+nozzle MCU, Y on the main MCU) send values without a pause.
+
+- **In emulation:** yes, for both axes, also as a part of the start of a print. The vibrations
+  there are made up, so the values say nothing about a real printer.
+- **How to find out:** after step 6 `SHAPER_CALIBRATE AXIS=X`, then `AXIS=Y`, and compare with
+  the values in `[input_shaper]`, which belong to someone else's printer.
+- **Until then:** leave "Resonance Test Before Print" off.

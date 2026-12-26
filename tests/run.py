@@ -1,5 +1,5 @@
 """Runs the test classes, called by run.sh. Those that depend on timing run
-alone, the others at the same time."""
+alone, the others at the same time: TEST_JOBS says how many of them."""
 import concurrent.futures
 import io
 import os
@@ -39,7 +39,7 @@ def run(name, suite):
     return ok, result.testsRun
 
 
-jobs = max(2, min(8, os.cpu_count() // 2))
+jobs = int(os.environ.get("TEST_JOBS", max(2, min(8, os.cpu_count() // 2))))
 with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
     results = list(pool.map(lambda unit: run(*unit), PARALLEL))
 results += [run(*unit) for unit in ALONE]
