@@ -23,6 +23,9 @@ SOCKET = "/opt/printer_data/run/klippy.sock"
 SCREEN_PORT, FILES_PORT = 7020, 7021
 OBJECTS = ("webhooks", "print_stats", "virtual_sdcard", "gcode_move", "toolhead", "extruder",
            "heater_bed", "fan", "exclude_object")
+# Klipper would otherwise only report the fields that are there at the time of the question,
+# and the driver has most of these when a box has answered for the first time
+BOX = ["connection_state", "dryer_status", "firmware", "model", "slots", "status", "temp"]
 EVERY = .25         # seconds between two reports, as GoKlipper does it
 # The three steps of "Auto-leveling", with the macros and temperatures of G9111 in the
 # K3M config. The mesh is not saved: G9111 makes a new one for each print
@@ -95,7 +98,8 @@ class Klipper:
         gcode = await self.call("objects/query", {"objects": {"gcode": ["commands"]}})
         self.commands = gcode["status"]["gcode"]["commands"]
         answer = await self.call("objects/subscribe", {
-            "objects": dict.fromkeys(wanted), "response_template": {"method": "status"}})
+            "objects": {name: BOX if name.startswith("ace_instance_") else None for name in wanted},
+            "response_template": {"method": "status"}})
         self.status = answer["status"]
         await self.call("gcode/subscribe_output", {"response_template": {"method": "console"}})
 

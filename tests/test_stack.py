@@ -61,8 +61,8 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual("complete", state)
 
     def test_3_mainsail_and_the_page_for_the_ace_are_served(self):
-        for path, content in (("/", "<html"), ("/ace/ace.html", "k3m.js"),
-                              ("/ace/k3m.js", "dryerPresets"), ("/ace/k3m.css", ".k3m-presets"),
+        for path, content in (("/", "<html"), ("/ace/ace.html", "switchBackup("),
+                              ("/ace/k3m.js", "switchBackup("), ("/ace/k3m.css", ".k3m-presets"),
                               ("/server/files/config/.theme/navi.json", "/ace/ace.html")):
             with urllib.request.urlopen(self.url + path) as reply:
                 self.assertIn(content, reply.read().decode())

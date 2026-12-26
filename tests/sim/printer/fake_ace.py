@@ -18,6 +18,8 @@ import tty
 MODE = "/tmp/ace.mode"
 SLOTS = [dict(index=i, status="ready", sku="", brand="", type="PLA",
               color=[0, 0, 0], rfid=0) for i in range(4)]
+DRYER_OFF = dict(status="stop", target_temp=0, duration=0, remain_time=0)
+dryer = dict(DRYER_OFF)
 
 
 def crc16_mcrf4xx(data):
@@ -37,8 +39,13 @@ def answer(request):
     elif request["method"] == "get_status":
         result = dict(status="ready", action="", temp=25, enable_rfid=1,
                       fan_speed=0, feed_assist_count=0, cont_assist_time=0.0,
-                      slots=SLOTS, dryer_status=dict(
-                          status="stop", target_temp=0, duration=0, remain_time=0))
+                      slots=SLOTS, dryer_status=dryer)
+    elif request["method"] == "drying":     # minutes, but it says seconds
+        wish = request["params"]
+        dryer.update(status="drying", target_temp=wish["temp"], duration=wish["duration"],
+                     remain_time=wish["duration"] * 60)
+    elif request["method"] == "drying_stop":
+        dryer.update(DRYER_OFF)
     payload = json.dumps(dict(id=request["id"], code=0, msg="success",
                               result=result)).encode()
     return (b"\xff\xaa" + struct.pack("<H", len(payload)) + payload

@@ -134,8 +134,9 @@ These are the macros of the K3M config, see ACEPRO's README for their options.
   includes a browser on the server itself, and every client with rootless Docker
   or Docker Desktop: Docker then hides the real address.
 - **ACE Pro**: the entry "ACE Pro" in Mainsail's menu shows what is in the slots. There
-  you set material and color, load and unload, and dry with presets of your own. The ACE is
-  off by default. How to switch it on, and the alternative with a cable:
+  you set material and color, load and unload, dry with presets of your own, and switch the
+  filament backup on or off: with it, a print goes on with another spool of the same material
+  and color when one runs out. The ACE is off by default. How to switch it on, and the alternative with a cable:
   [ace/README.md](ace/README.md).
 - **Update**: `git pull`, then `docker compose up -d --build` in `docker/`, while
   nothing is printing.

@@ -74,13 +74,17 @@
                                      {{ t('dryer.buttons.start') }}
                                  </button>
                                  <button @click="stopDrying" :disabled="dryerStatus.status === 'stop'" class="btn btn-danger">
-@@ -122,11 +136,15 @@
+@@ -122,11 +136,19 @@
              <!-- Slots Grid -->
              <div class="card slots-card">
                  <h2>{{ t('cards.slots') }}</h2>
-+                <label class="k3m-rfid">
++                <label class="k3m-option">
 +                    <input type="checkbox" :checked="rfidSyncEnabled" @change="switchRfid($event.target.checked)">
 +                    {{ t('k3m.rfidSync') }}
++                </label>
++                <label class="k3m-option">
++                    <input type="checkbox" :checked="backup" :disabled="aceEnabled === null" @change="switchBackup($event.target.checked)">
++                    {{ t('k3m.backup') }}
 +                </label>
                  <div class="current-tool-indicator" :class="{ none: currentTool < 0 }">
 -                    Current Loaded: {{ currentTool >= 0 ? `T${currentTool}` : 'None' }}
@@ -92,7 +96,7 @@
                  </div>
                  <div class="instances-wrapper">
                      <div 
-@@ -154,8 +172,8 @@
+@@ -154,8 +176,8 @@
                                  <div class="slot-header">
                                      <h3 class="tool-title" v-if="slot.tool !== null && slot.tool !== undefined">T{{ slot.tool }} <span class="slot-sub" v-if="slot.index !== undefined">({{ t('slots.slot') }} {{ slot.index }})</span></h3>
                                      <h3 v-else>{{ t('slots.slot') }} {{ slot.index }}</h3>
@@ -103,7 +107,7 @@
                                      <span v-if="isRfidIdentified(slot.rfid)" class="rfid-badge">{{ t('slots.rfid') }}</span>
                                      <span class="slot-status-badge" :class="slot.status">
                                          {{ getSlotStatusText(slot.status) }}
-@@ -187,7 +205,9 @@
+@@ -187,7 +209,9 @@
                                      <div class="info-item">
                                          <span class="label">{{ t('slots.type') }}:</span>
                                          <select class="material-select" :value="slot.material || slot.type || ''" @change="setSlotMaterial(slot.index, inst.index, slot.tool, $event.target.value, slot.color, slot.temp)" :disabled="isSlotLocked(inst, slot)">
@@ -113,7 +117,7 @@
                                          </select>
                                      </div>
                                      <div class="info-item">
-@@ -309,6 +329,7 @@
+@@ -309,6 +333,7 @@
          </div>
      </div>
  

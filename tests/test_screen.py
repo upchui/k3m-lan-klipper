@@ -363,8 +363,22 @@ class Screen(unittest.TestCase):
         for refill in 1, 0:
             self.screen.ask("filament_hub/set_config", auto_refill=refill)
             self.assertEqual(refill, self.screen.ask("filament_hub/get_config")["auto_refill"])
+        # What is changed in Mainsail. The box has come after the subscription, so its fields
+        # were not there then
+        def dryer(status):
+            return tuple(status["filament_hub"]["filament_hubs"][0]["dryer_status"].values())
+        self.stack.gcode("ACE_ENABLE_ENDLESS_SPOOL\nACE_START_DRYING INSTANCE=0 TEMP=50 DURATION=30")
+        self.screen.wait("the dryer", lambda s: dryer(s) == ("drying", 50, 30, 1800))
+        self.screen.wait("the filament backup", lambda s: s["filament_hub"]["auto_refill"] == 1)
+        self.stack.gcode("ACE_DISABLE_ENDLESS_SPOOL\nACE_STOP_DRYING INSTANCE=0")
+        self.screen.wait("the dryer's end", lambda s: dryer(s) == ("stop", 0, 0, 0))
+        self.screen.wait("the end of the backup", lambda s: s["filament_hub"]["auto_refill"] == 0)
+        self.assertTrue(self.screen.ask("filament_hub/info")["infos"][0]["firmware"])
         self.screen.ask("filament_hub/start_drying", id=0, temp=45, duration=240, dry_mode=0, fan_speed=0)
+        self.screen.wait("the dryer", lambda s: dryer(s)[:3] == ("drying", 45, 240))
+        self.assertEqual(45, self.stack.query("ace_instance_0")["dryer_status"]["target_temp"])
         self.screen.ask("filament_hub/stop_drying", id=0)
+        self.screen.wait("the dryer's end", lambda s: dryer(s)[0] == "stop")
         self.stack.gcode("SET_PIN PIN=ACE_Pro VALUE=0")
         self.screen.wait("the spool holder", lambda s: s["filament_hub"]["filament_hubs"] is None)
 

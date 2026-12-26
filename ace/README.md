@@ -41,7 +41,8 @@ first slot.
 ## The page "ACE Pro" in Mainsail
 
 It is ACEPRO's page, extended by [docker/mainsail/ace](../docker/mainsail/ace) with
-the dryer presets, the ACE's switch, German texts and a hint while Klipper is not ready.
+the dryer presets, the switches of the ACE and of the filament backup, German texts and a
+hint while Klipper is not ready. What is changed on the printer's screen shows here at once.
 
 - **Material and color**: click the spool for the color, and choose the material below it.
   A spool with an RFID tag keeps the values of the tag, unless you untick the box above
@@ -49,6 +50,9 @@ the dryer presets, the ACE's switch, German texts and a hint while Klipper is no
 - **Dryer**: one click on a preset starts it. "+ Preset" keeps the temperature and duration
   below under a name of your choice, × deletes a preset. They are stored in Moonraker. The
   ones at the start are a suggestion, not Anycubic's values: follow the filament's maker.
+- **Filament backup**: when a spool runs out, the print goes on with another one of the same
+  material and color. It is ACEPRO's "endless spool" and the same as "Filament Backup" on the
+  printer's screen.
 - **Load** homes, heats and purges, and takes some minutes.
 
 It opens in Mainsail because of `.theme/navi.json` among the config files. Delete the

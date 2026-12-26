@@ -1,5 +1,5 @@
-// Additions to ACEPRO's page: dryer presets, the ACE's switch, German texts and
-// a hint while Klipper is not ready. Loaded before ace-dashboard.js, whose
+// Additions to ACEPRO's page: dryer presets, the switches of the ACE and of the filament
+// backup, German texts and a hint while Klipper is not ready. Loaded before ace-dashboard.js, whose
 // component it extends on its way into Vue.createApp. ace.html.patch has the HTML.
 
 const EN = {
@@ -15,6 +15,7 @@ const EN = {
     none: 'nothing',
     changing: 'Changing to T{tool}, not confirmed yet',
     rfidSync: 'Take material and color from the spool\'s tag. Untick it to change tagged spools by hand.',
+    backup: 'Filament backup: when a spool runs out, go on with another one of the same material and color.',
     otherMaterial: 'Other…',
     materialName: 'Name of the material:',
     presetStart: 'Dry with these values now',
@@ -137,6 +138,7 @@ const DE = {
         none: 'nichts',
         changing: 'Wechselt zu T{tool}, noch nicht bestätigt',
         rfidSync: 'Material und Farbe vom Chip der Spule nehmen. Ohne Haken lassen sich auch Spulen mit Chip von Hand ändern.',
+        backup: 'Filament-Backup: Ist eine Spule leer, mit einer anderen mit gleichem Material und gleicher Farbe weiterdrucken.',
         otherMaterial: 'Anderes …',
         materialName: 'Name des Materials:',
         presetStart: 'Jetzt mit diesen Werten trocknen',
@@ -184,9 +186,12 @@ const methods = {
             if (info.state !== 'ready') {
                 throw new Error(info.state_message);
             }
-            const { status } = await this.request('/printer/objects/query?print_stats&ace');
+            const box = `ace_instance_${this.selectedInstance}`;
+            const { status } = await this.request(`/printer/objects/query?print_stats&ace&${box}=dryer_status`);
             this.printing = ['printing', 'paused'].includes(status.print_stats.state);
             this.aceEnabled = status.ace.ace_pro_enabled;
+            this.backup = status.ace.endless_spool_enabled;
+            this.dryerSeconds = status[box]?.dryer_status?.remain_time || 0;
             this.hint = this.aceEnabled ? '' : this.t('k3m.isOff');
         } catch (error) {
             this.waiting = false;
@@ -211,6 +216,10 @@ const methods = {
 
     async switchRfid(on) {
         await this.executeCommand(on ? 'ACE_ENABLE_RFID_SYNC' : 'ACE_DISABLE_RFID_SYNC');
+    },
+
+    async switchBackup(on) {
+        await this.executeCommand(on ? 'ACE_ENABLE_ENDLESS_SPOOL' : 'ACE_DISABLE_ENDLESS_SPOOL');
     },
 
     async loadPresets() {
@@ -256,13 +265,36 @@ const methods = {
 const createAppOfVue = Vue.createApp;
 Vue.createApp = component => {
     const { data, mounted } = component;
-    const { executeCommand, loadStatus, setSlotMaterial } = component.methods;
+    const { executeCommand, handleWebSocketMessage, loadStatus, setSlotMaterial } = component.methods;
     Object.assign(component.methods, methods, {
         async loadStatus() {
             await this.loadPrinter();
             // Without Klipper there is no answer, only an error message every few seconds
             if (this.aceEnabled !== null) {
                 await loadStatus.call(this);
+                // ACEPRO's page guesses whether it got seconds or minutes
+                this.dryerStatus.remain_time = this.dryerSeconds / 60;
+            }
+        },
+        // What was changed elsewhere, as on the printer's screen, shows at once and not only
+        // with the next question. Klipper forgets who listens when it starts again
+        subscribeToStatus() {
+            const objects = { ace: null };
+            for (const index of [0, 1, 2, 3]) {     // what is not there is never reported
+                objects[`ace_instance_${index}`] = ['connection_state', 'dryer_status', 'feed_assist_slot', 'rfid_sync_enabled', 'slots', 'status'];
+            }
+            this.ws.send(JSON.stringify({ jsonrpc: '2.0', method: 'printer.objects.subscribe', params: { objects }, id: 5434 }));
+        },
+        handleWebSocketMessage(data) {
+            handleWebSocketMessage.call(this, data);
+            if (data.method === 'notify_klippy_ready') {
+                this.subscribeToStatus();
+            }
+            if (/^notify_(klippy|status_update)/.test(data.method) && !this.loadingSoon) {
+                this.loadingSoon = setTimeout(() => {
+                    this.loadingSoon = null;
+                    this.loadStatus();
+                }, 200);
             }
         },
         // Loading a spool takes minutes, and Klipper only answers when it is done
@@ -290,7 +322,7 @@ Vue.createApp = component => {
             values.translations.en.k3m = EN;
             values.translations.de = DE;
             values.currentLanguage = navigator.language.startsWith('de') ? 'de' : 'en';
-            return { ...values, dryerPresets: PRESETS, aceEnabled: null, printing: false, waiting: false, hint: '' };
+            return { ...values, dryerPresets: PRESETS, aceEnabled: null, backup: false, dryerSeconds: 0, loadingSoon: null, printing: false, waiting: false, hint: '' };
         },
         mounted() {
             mounted.call(this);
