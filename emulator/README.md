@@ -65,7 +65,7 @@ Both pages have no login and are only reachable from this computer.
 
 ```sh
 docker compose down       # everything is kept
-docker compose up -d      # goes on from there, also after a restart of this computer
+docker compose up -d      # goes on from there. After a restart of this computer, it does so by itself
 docker compose down -v    # deletes everything, also Klipper's files and the download
 ```
 
