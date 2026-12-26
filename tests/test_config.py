@@ -1,6 +1,7 @@
 """The Klipper config: what differs from upstream, and whether Klipper accepts
 it for a Kobra MCU."""
 import difflib
+import re
 import unittest
 
 import harness
@@ -13,45 +14,71 @@ def cat(image, path):
 
 
 class Config(unittest.TestCase):
-    def changes(self, upstream, ours):
-        diff = difflib.unified_diff(
-            cat(SIM, "/sim/reference/" + upstream).split("\n"),
-            cat(KLIPPER, "/opt/default-config/" + ours).split("\n"), n=0, lineterm="")
-        return [line for line in diff if line[:3] not in ("---", "+++") and line[:2] != "@@"]
+    def sections(self, image, path):
+        """{name: its lines without comments and empty ones}"""
+        found, name = {}, None
+        for line in cat(image, path).split("\n"):
+            if line.startswith("[") and "]" in line:
+                name = line[1:line.index("]")]
+                self.assertNotIn(name, found)
+                found[name] = []
+            elif line.startswith("#*#"):
+                found.setdefault("#*#", []).append(line)
+            elif name and re.sub(r"(^|\s)#.*", "", line).strip():
+                found[name].append(re.sub(r"(^|\s)#.*", "", line).strip())
+        return found
 
-    def test_only_a_few_lines_differ_from_upstream(self):
-        self.assertEqual([
-            "-path: /home/k3mklipper/printer_data/gcodes", "+path: /opt/printer_data/gcodes",
-            "-serial : /dev/ttyGS0", "+serial : /run/k3m/mcu",
-            "-serial : /dev/ttyGS1", "+serial : /run/k3m/nozzle_mcu",
-            "+[print_first_tool]", "+",
-            "+# Two switches in Mainsail: does a print start with these calibrations?",
-            '+# "value" only counts until the switch is used for the first time.',
-            "+[print_calibration]", "+file: ~/printer_data/config/print_calibration.json", "+",
-            "+[output_pin Bed_Mesh_Before_Print]", "+pin: print_calibration:bed_mesh", "+value: 1", "+",
-            "+[output_pin Resonance_Test_Before_Print]", "+pin: print_calibration:resonance", "+value: 0", "+",
-            "-  {% if ace_pin_enabled and not has_tool_param %}",
-            "+  {% set first_tool = printer.print_first_tool.tool %}",
-            "+  {% if ace_pin_enabled and not has_tool_param and first_tool < 0 %}",
-            "+  {% elif ace_pin_enabled %}",
-            "+    {% set TOOL = first_tool %}",
-            '+    { action_respond_info("G9111: TOOL not passed, the print starts with T%d" % TOOL) }',
-            "-    # --- BED MESH LOGIC (Temperature Based) ---",
-            "-  {% set bed_int = BEDTEMP|int %}", '-  {% set MESH_NAME = "BED_" ~ bed_int %}', "-",
-            "-  {% if printer.bed_mesh.profiles[MESH_NAME] is defined %}",
-            """-      RESPOND TYPE=echo MSG="Bed mesh '{MESH_NAME}' found. Loading profile..." """.rstrip(),
-            "-      BED_MESH_PROFILE LOAD={MESH_NAME}", "-  {% else %}",
-            """-      RESPOND TYPE=echo MSG="Bed mesh '{MESH_NAME}' not found. Generating adaptive mesh..." """.rstrip(),
-            "-      BED_MESH_CALIBRATE PROFILE=adaptive ADAPTIVE=1", "-  {% endif %}",
-            "+    # --- CALIBRATION, see [print_calibration] ---",
-            "+  PRINT_RESONANCE_TEST AXIS=X", "+  PRINT_RESONANCE_TEST AXIS=Y",
-            "+  PRINT_BED_MESH BEDTEMP={BEDTEMP|int}",
-        ], self.changes("printer_K3M.cfg", "printer.cfg"))
+    def changes(self, upstream, ours):
+        """{section: lines that are new or gone}"""
+        old = self.sections(SIM, "/sim/reference/" + upstream)
+        new = self.sections(KLIPPER, "/opt/default-config/" + ours)
+        return {name: [line for line in difflib.ndiff(old.get(name, []), new.get(name, []))
+                       if line[0] in "+-"]
+                for name in {**old, **new} if old.get(name) != new.get(name)}
+
+    def test_only_a_few_parts_differ_from_upstream(self):
+        changes = self.changes("printer_K3M.cfg", "printer.cfg")
+        macros = {name[len("gcode_macro "):] for name in changes if name.startswith("gcode_macro ")}
+        self.assertEqual({
+            # Purging and throwing off
+            "MOVE_FLUSH_POS", "TO_THROW_POSITION", "CUT_TIP", "FLUSH_POOP", "_FLUSH_POOP",
+            "_ACE_PURGE", "_RESUME_PURGE", "RESUME_NOZZLE_WIPE_SEQUENCE", "_PRIME_NOZZLE",
+            # The start of a print
+            "G9111"}, macros)
+        # Everything that is not a macro, so also currents, limits and heaters, line by line
+        self.assertEqual({
+            "virtual_sdcard": ["- path: /home/k3mklipper/printer_data/gcodes",
+                               "+ path: /opt/printer_data/gcodes"],
+            "mcu": ["- serial : /dev/ttyGS0", "+ serial : /run/k3m/mcu"],
+            "mcu nozzle_mcu": ["- serial : /dev/ttyGS1", "+ serial : /run/k3m/nozzle_mcu"],
+            "filament_tracker filament_runout_nozzle": [
+                "+ MOVE_FLUSH_POS",
+                "+ PURGE_IN_CHUNKS PURGELENGTH=150 PURGESPEED=300 PURGE_MAX_CHUNK_LENGTH=150",
+                "- M83", "- G92 E0", "- G1 E150 F300", "- G92 E0", "- FLUSH_POOP"],
+            "color_purge": ["+ file: ~/printer_data/config/color_purge.json", "+ multiplier: 1.0"],
+            "print_first_tool": [],
+            "print_calibration": ["+ file: ~/printer_data/config/print_calibration.json"],
+            "output_pin Bed_Mesh_Before_Print": ["+ pin: print_calibration:bed_mesh", "+ value: 1"],
+            "output_pin Resonance_Test_Before_Print": ["+ pin: print_calibration:resonance", "+ value: 0"],
+        }, {name: lines for name, lines in changes.items() if not name.startswith("gcode_macro ")})
+
+    def test_the_motor_current_goes_back_after_a_cut(self):
+        cut = self.sections(KLIPPER, "/opt/default-config/printer.cfg")["gcode_macro CUT_TIP"]
+        currents = [line for line in cut if line.startswith("SET_TMC_CURRENT")]
+        self.assertEqual(["SET_TMC_CURRENT STEPPER=stepper_x CURRENT=2.0 HOLDCURRENT=1.0",
+                          "SET_TMC_CURRENT STEPPER=stepper_x CURRENT={motor.run_current}"
+                          " HOLDCURRENT={motor.hold_current}"], currents)
+
+    def test_the_other_files(self):
+        self.assertEqual({
+            "output_pin ACE_Pro": ["- value: 1", "+ value: 0"],
+            "ace": ["+ protocol: ace1_json", "+ virtual_port: /run/k3m/ace",
+                    "- purge_max_chunk_length: 250", "+ purge_max_chunk_length: 150"],
+        }, self.changes("ace_K3M.cfg", "ace_K3M.cfg"))
+        self.assertEqual({}, self.changes("ace_macros_generic.cfg", "ace_macros_generic.cfg"))
         self.assertEqual(
-            ["-value: 1", "+value: 0", "+protocol: ace1_json", "+virtual_port: /run/k3m/ace"],
-            [line.split(" #")[0].rstrip() for line in self.changes("ace_K3M.cfg", "ace_K3M.cfg")])
-        for name in "ace_macros_generic.cfg", "printer_generic_macros.cfg":
-            self.assertEqual([], self.changes(name, name))
+            {"gcode_macro PURGE_IN_CHUNKS", "gcode_macro LOAD_FILAMENT"},
+            set(self.changes("printer_generic_macros.cfg", "printer_generic_macros.cfg")))
 
     def test_loads_for_a_kobra_mcu(self):
         """Klipper's file mode with the dictionary of a Kobra firmware: every
