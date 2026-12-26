@@ -83,8 +83,35 @@ class App(unittest.TestCase):
         self.set(bind_address=self.address)
         self.assertRefuses("only for the Kobra 3 Max")
 
-    def test_no_address(self):
-        self.assertRefuses("bind_address is not set")
+    def test_no_settings(self):
+        self.assertRefuses("allowed_client is not set")
+
+    def test_waits_for_the_network(self):
+        """Not on Wi-Fi instead, and GoKlipper keeps running until then."""
+        harness.run("docker", "exec", self.box.name, "sh", "-c",
+                    "ip addr flush dev eth0 && ip link add wlan0 type veth peer name x0 &&"
+                    " ip addr add 198.51.100.7/24 dev wlan0 && ip link set wlan0 up")
+        for settings in dict(allowed_client="192.0.2.50"), dict(bind_address=self.address):
+            self.set(**settings)
+            code, out = self.app("start")
+            self.assertEqual(0, code, out)
+            time.sleep(3)
+            self.assertIn("Status: started", self.app("status")[1])
+            self.assertEqual((self.gklib, []), (self.pids("gklib"), self.listeners()))
+            self.app("stop")
+            self.assertIn("Status: stopped", self.app("status")[1])
+            self.assertEqual(self.gklib, self.pids("gklib"))
+        self.app("start")
+        harness.run("docker", "exec", self.box.name, "ip", "addr", "add",
+                    self.address + "/16", "dev", "eth0")
+        self.wait(lambda: self.address + ":7010" in self.listeners(), 15)
+
+    def test_two_wired_addresses(self):
+        harness.run("docker", "exec", self.box.name, "sh", "-c",
+                    "ip link add eth1 type veth peer name x1 &&"
+                    " ip addr add 198.51.100.7/24 dev eth1 && ip link set eth1 up")
+        self.set(allowed_client="192.0.2.50")
+        self.assertRefuses("set bind_address to one of:")
 
     def test_foreign_address(self):
         for address in "192.0.2.1", "0.0.0.0", "eth0", self.address + "0":
@@ -184,6 +211,45 @@ class App(unittest.TestCase):
                               and f not in ("/useremain", "/useremain/home", "/useremain/home/rinkhals",
                                             "/useremain/home/rinkhals/apps")])
 
+    def test_stop_resets_the_mcus(self):
+        """Otherwise GoKlipper hangs when a Klipper has used them."""
+        def log(text):
+            return self.box.sh("cat /tmp/rinkhals/*.log; true").count(text)
+        self.app("stop")
+        self.assertEqual(0, log("resetting the MCUs"))
+        self.start()
+        self.app("stop")
+        self.assertEqual((1, 0), (log("resetting the MCUs"), log("not reset")))
+        self.wait(lambda: len(self.pids("gklib")) == 1)
+        self.app("stop")
+        self.assertEqual(1, log("resetting the MCUs"))
+
+    def test_moonraker_stops_with_goklipper(self):
+        """And only starts again if it was running before."""
+        app = "/useremain/rinkhals/test/home/rinkhals/apps/40-moonraker"
+        self.box.sh("mkdir -p %s && cp %s/app.json %s/ && cat > %s/app.sh" % (app, APP, app, app)
+                    + """ << 'X'
+#!/bin/sh
+case $1 in
+    status) [ -e /tmp/moonraker ] && echo "Status: started" || echo "Status: stopped" ;;
+    start) touch /tmp/moonraker ;;
+    stop) rm -f /tmp/moonraker ;;
+esac
+X
+chmod +x %s/app.sh; touch /tmp/moonraker""" % app)
+        for running in 1, 0:
+            self.start()
+            self.assertEqual("0", self.box.sh("ls /tmp | grep -cx moonraker; true").strip())
+            # Rinkhals' functions change APP_ROOT
+            self.assertIn("EXEC:%s/ace-relay.sh" % APP,
+                          self.box.sh("cat /proc/[0-9]*/cmdline | tr '\\0' ' '"))
+            self.app("stop")
+            self.wait(lambda: len(self.pids("gklib")) == 1)
+            time.sleep(3)   # it comes after GoKlipper
+            self.assertEqual(str(running),
+                             self.box.sh("ls /tmp | grep -cx moonraker; true").strip())
+            self.box.sh("rm -f /tmp/moonraker")
+
     def test_start_returns_in_time_when_gklib_is_slow(self):
         """Rinkhals gives an app 5 seconds, then it calls stop."""
         self.set(bind_address=self.address)
@@ -219,6 +285,18 @@ class App(unittest.TestCase):
         self.box.background("exec sleep 100 3< /dev/ttyS3")
         self.assertIn("not starting gklib", self.app("stop")[1])
         self.assertEqual([], self.pids("gklib"))
+
+    def test_finds_its_address(self):
+        """Without bind_address, and not the one of Wi-Fi."""
+        harness.run("docker", "exec", self.box.name, "sh", "-c",
+                    "ip link add wlan0 type veth peer name x0 &&"
+                    " ip addr add 198.51.100.7/24 dev wlan0 && ip link set wlan0 up")
+        self.set(allowed_client="192.0.2.50")
+        code, out = self.app("start")
+        self.assertEqual(0, code, out)
+        self.wait(lambda: len(self.listeners()) == 3)
+        self.assertEqual([self.address + ":%d" % p for p in (7003, 7005, 7010)],
+                         self.listeners())
 
     def test_allowed_client(self):
         self.set(allowed_client="192.0.2.50")

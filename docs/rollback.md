@@ -10,7 +10,7 @@ file of Anycubic or Rinkhals.
 ## Switch off and on, do not reboot
 
 After Klipper has used the MCUs, GoKlipper cannot set them up again until they
-have lost power. A restart of the printer's computer alone does not do that:
+were reset or have lost power. A restart of the printer's computer alone does not do that:
 
 - **`reboot`, "Reboot printer" and updates that reboot can hang.** Rinkhals' release
   notes say so for the Kobra 3 family while Klipper or a tunnel is running.
@@ -40,9 +40,10 @@ fix it.
 
 ## Without a power cycle
 
-`./app.sh stop` closes the tunnel and starts GoKlipper. That is enough if no
-Klipper has connected since the printer was switched on. Otherwise expect
-GoKlipper to hang and do the steps above.
+Stop the app, in the Rinkhals menu or with `./app.sh stop`. It closes the tunnel, resets
+both MCUs with their firmware's own command, and starts GoKlipper and the printer's
+Moonraker again. In the emulated printer this works. On hardware it is untested: if the
+touchscreen shows no temperatures after two minutes, do the steps above.
 
 ## Remove everything
 

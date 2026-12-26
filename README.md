@@ -55,8 +55,8 @@ answer is in [docs/open-questions.md](docs/open-questions.md).
   Moonraker.
 - A print depends on the server and the network. If either fails for more than a
   moment, the print stops and cannot be resumed.
-- Going back to GoKlipper takes a power cycle, see
-  [docs/rollback.md](docs/rollback.md).
+- Whether the printer goes back to GoKlipper without a power cycle is only tested in
+  emulation, see [docs/rollback.md](docs/rollback.md).
 
 ## Requirements
 
@@ -120,7 +120,7 @@ These are the macros of the K3M config, see ACEPRO's README for their options.
   help, switch the printer off and on and start the tunnel again.
 - **After every power-on** the printer runs GoKlipper, and you start the tunnel in the
   Rinkhals menu. Once you trust it, you can enable the app there, and it starts by
-  itself. Then disable it before you go back to GoKlipper.
+  itself. Switching it off there gives the printer back to GoKlipper.
 - **Starting the tunnel ends a print that GoKlipper is running.**
 - **Your config** is in the volume `config`, edit it in Mainsail. An update never
   overwrites it. The defaults of a new version are in the image under

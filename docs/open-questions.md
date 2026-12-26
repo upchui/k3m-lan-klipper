@@ -68,7 +68,10 @@ Do they start it again, or load the CPU by trying to reach it?
 - **How to find out:** the probe script lists the GPIO lines in use while
   GoKlipper runs. That gives candidates, not proof. Better: ask in the Rinkhals
   community, or follow the line on the mainboard.
-- **Until then:** a power cycle, and the remotely switched socket is a requirement.
+- **In emulation:** the MCU firmware's command `reset` is enough. After it, GoKlipper sets
+  up both MCUs again. The app sends it when the tunnel is closed.
+- **Until then:** if that fails on the printer, a power cycle. The remotely switched socket
+  stays a requirement.
 
 ### 5. Does the MCU firmware switch the heaters off when the connection is lost?
 

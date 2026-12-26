@@ -1,12 +1,13 @@
 #!/bin/sh
 # Rinkhals app for the Anycubic Kobra 3 Max: stops GoKlipper (gklib) and offers
 # the serial lines of the MCUs and of the ACE Pro on TCP ports, for a Klipper
-# that runs on another computer.
+# that runs on another computer. "stop" gives them back to GoKlipper.
 #
 #   7003 main MCU    7005 nozzle MCU    7010 ACE Pro
 #
 # The tunnel has no login: anyone who reaches it controls motors and heaters.
-# So it only listens on the one wired address it is given.
+# So it only listens on one wired address: the one it is given, or, if it knows
+# which client to accept, the only one the printer has.
 #
 # Runs in BusyBox ash. Writes to /tmp only, and deletes old logs of gkapi there.
 # shellcheck shell=dash
@@ -20,6 +21,8 @@ GK=/userdata/app/gk
 STATE_DIR=/tmp/$APP_NAME
 PID_FILE=$STATE_DIR/pid
 LOG_FILE=$STATE_DIR/tunnel.log
+USED=$STATE_DIR/used            # exists when a Klipper may have set up the MCUs
+MOONRAKER=40-moonraker          # the app of Rinkhals
 
 fail() {
     log "/!\\ $APP_NAME: $*"
@@ -81,24 +84,63 @@ interface_of_address() {
         $1 == "inet" { sub(/^addr:/, "", $2); if ($2 == address) { print name; exit } }'
 }
 
-read_settings() {
-    BIND_ADDRESS=$(get_app_property "$APP_NAME" bind_address)
-    ALLOWED_CLIENT=$(get_app_property "$APP_NAME" allowed_client)
-    MAIN_DEVICE=$(get_app_property "$APP_NAME" main_device)
-    NOZZLE_DEVICE=$(get_app_property "$APP_NAME" nozzle_device)
+is_wifi() {
+    case $1 in wl*) return 0 ;; esac
+    [ -e "/sys/class/net/$1/wireless" ] || [ -e "/sys/class/net/$1/phy80211" ]
 }
 
+wired_addresses() {
+    ifconfig 2> /dev/null | awk '
+        /^[^ \t]/ { name = $1; sub(/:$/, "", name) }
+        $1 == "inet" { sub(/^addr:/, "", $2); print name, $2 }' |
+        while read -r name address; do
+            [ "$name" = lo ] || is_wifi "$name" || echo "$address"
+        done
+}
+
+# As Rinkhals' get_app_property, but with one start of jq instead of up to 12: Rinkhals
+# gives "start" only 5 seconds, and the printer is slow while it is still starting
+read_settings() {
+    settings=$({
+        cat "$TEMPORARY_APP_PATH/$APP_NAME.config" 2> /dev/null || echo '{}'
+        cat "$USER_APP_PATH/$APP_NAME.config" 2> /dev/null || echo '{}'
+        cat "$APP_ROOT/app.json"
+    } | jq -rs '(.[2].properties | map_values(.default)) as $default | .[0] as $now | .[1] as $saved |
+        ("bind_address", "allowed_client", "main_device", "nozzle_device") |
+        [$now[.], $saved[.], $default[.]] | map(select(. != null and . != "")) | .[0] // ""')
+    {
+        read -r BIND_ADDRESS
+        read -r ALLOWED_CLIENT
+        read -r MAIN_DEVICE
+        read -r NOZZLE_DEVICE
+    } << EOF
+$settings
+EOF
+}
+
+# Leaves BIND_ADDRESS empty if the printer has no wired address yet
 check_settings() {
-    [ -n "$BIND_ADDRESS" ] ||
-        fail "bind_address is not set, not starting. See the app's README"
+    case $ALLOWED_CLIENT in
+        *[!0-9.]*) fail "allowed_client $ALLOWED_CLIENT is not an IPv4 address, not starting" ;;
+    esac
+    if [ -z "$BIND_ADDRESS" ]; then
+        [ -n "$ALLOWED_CLIENT" ] ||
+            fail "allowed_client is not set, not starting. See the app's README"
+        BIND_ADDRESS=$(wired_addresses)
+        case $BIND_ADDRESS in
+            "") return ;; # not yet
+            *[!0-9.]*) fail "the printer has more than one wired address, set bind_address to one of: $(wired_addresses | tr '\n' ' ')" ;;
+        esac
+    fi
     interface=$(interface_of_address "$BIND_ADDRESS")
+    if [ -z "$interface" ] && [ -z "$(wired_addresses)" ]; then
+        BIND_ADDRESS=
+        return
+    fi
     [ -n "$interface" ] ||
         fail "bind_address $BIND_ADDRESS is not an address of this printer, not starting"
-    case $interface in
-        lo | wl*) fail "bind_address $BIND_ADDRESS is on $interface, the tunnel needs a wired network" ;;
-    esac
-    if [ -e "/sys/class/net/$interface/wireless" ] || [ -e "/sys/class/net/$interface/phy80211" ]; then
-        fail "bind_address $BIND_ADDRESS is on Wi-Fi ($interface), the tunnel needs a wired network"
+    if [ "$interface" = lo ] || is_wifi "$interface"; then
+        fail "bind_address $BIND_ADDRESS is on $interface, the tunnel needs a wired network"
     fi
     # Linux may then use the other interface, although the tunnel listens on
     # the address of this one. Fields: interface, network, ..., 8 is the mask
@@ -107,9 +149,19 @@ check_settings() {
         END { for (n in own) if (n in net) { print net[n]; exit } }' /proc/net/route)
     [ -z "$other" ] ||
         fail "$other is in the same network as $interface, the tunnel could end up on $other. Switch $other off"
-    case $ALLOWED_CLIENT in
-        *[!0-9.]*) fail "allowed_client $ALLOWED_CLIENT is not an IPv4 address, not starting" ;;
-    esac
+}
+
+# When Rinkhals starts the app after power-on, the cable often has no address yet
+wait_for_network() {
+    log "$APP_NAME: waiting for the wired network"
+    waited=0
+    while [ -z "$(wired_addresses)" ] && [ $waited -lt 180 ]; do
+        sleep 1
+        waited=$((waited + 1))
+    done
+    read_settings
+    check_settings
+    [ -n "$BIND_ADDRESS" ] || fail "the printer has no wired address, not starting"
 }
 
 check_ports() {
@@ -142,11 +194,58 @@ stop_gklib() {
     done
 }
 
+# The printer's own Moonraker controls the printer through GoKlipper only.
+# In subshells, because Rinkhals' functions change APP_ROOT and the directory.
+stop_moonraker() {
+    [ "$(get_app_status $MOONRAKER)" = "$APP_STATUS_STARTED" ] || return 0
+    log "$APP_NAME: stopping the printer's Moonraker"
+    touch "$STATE_DIR/moonraker"
+    (stop_app $MOONRAKER)
+}
+start_moonraker() {
+    [ -e "$STATE_DIR/moonraker" ] || return 0
+    log "$APP_NAME: starting the printer's Moonraker"
+    rm "$STATE_DIR/moonraker"
+    (start_app $MOONRAKER 20)
+}
+
+# The rest of "stop", in the background. As in Rinkhals' start.sh, GoKlipper gets a
+# second try, and Moonraker comes after it: both need the processor to start.
+restore() {
+    read_settings
+    for try in 1 2; do
+        ! wait_for_socket /tmp/unix_uds1 30000 return || break
+        # The tunnel may be open again
+        ! tunnel_group > /dev/null || return 0
+        if [ $try = 2 ]; then
+            log "/!\\ $APP_NAME: GoKlipper does not start, switch the printer off and on"
+            break
+        fi
+        log "$APP_NAME: GoKlipper does not start, trying again"
+        stop_gklib
+        touch "$USED"
+        start_gklib
+    done
+    tunnel_group > /dev/null || start_moonraker
+}
+
+# GoKlipper hangs when another Klipper has set up the MCUs
+reset_used_mcus() {
+    [ -e "$USED" ] || return 0
+    log "$APP_NAME: resetting the MCUs"
+    if result=$(python3 "$APP_ROOT/reset-mcu.py" "$MAIN_DEVICE" "$NOZZLE_DEVICE" 2>&1); then
+        rm "$USED"
+    else
+        log "/!\\ $APP_NAME: $result. Switch the printer off and on if GoKlipper does not work"
+    fi
+}
+
 # As in Rinkhals' start.sh
 start_gklib() {
     [ -z "$(gklib_pids)" ] || return 0
     users=$(serial_users)
     [ -z "$users" ] || fail "not starting gklib, an MCU port is in use by $users"
+    reset_used_mcus
     config=rinkhals_gklib.cfg
     [ -e $GK/$config ] || config=$GK/printer_data/config/printer.generated.cfg
     cd $GK || return 1
@@ -154,7 +253,7 @@ start_gklib() {
     USE_MUTABLE_CONFIG=1 LD_LIBRARY_PATH=$GK:$LD_LIBRARY_PATH \
         setsid nice -n -5 ./gklib -a /tmp/unix_uds1 $config \
         < /dev/null >> "$RINKHALS_LOGS/gklib.log" 2>&1 &
-    log "$APP_NAME: started gklib. If Klipper has used the MCUs, switch the printer off and on"
+    log "$APP_NAME: started gklib"
 }
 
 # listen PORT ADDRESS: one connection at a time, each opens ADDRESS anew.
@@ -166,13 +265,20 @@ listen() {
     listeners="$listeners $!"
 }
 
+# run [ADDRESS]: the one that "start" has checked, if there was one
 run() {
     read_settings
+    BIND_ADDRESS=$1
+    [ -n "$BIND_ADDRESS" ] || wait_for_network
+    stop_moonraker
     stop_gklib
     if ! (check_ports); then
         start_gklib
+        rm -f "$PID_FILE"
+        restore
         exit 1
     fi
+    touch "$USED"
     listeners=
     RANGE=
     [ -z "$ALLOWED_CLIENT" ] || RANGE=",range=$ALLOWED_CLIENT/32"
@@ -204,11 +310,11 @@ start() {
     fi
     read_settings
     check_settings
-    check_ports
+    [ -z "$BIND_ADDRESS" ] || check_ports
     chmod +x "$APP_ROOT/ace-relay.sh"
     mkdir -p "$STATE_DIR"
     # Rinkhals gives an app 5 seconds to start and gklib may need longer to stop
-    setsid "$APP_ROOT/app.sh" run < /dev/null > "$LOG_FILE" 2>&1 &
+    setsid "$APP_ROOT/app.sh" run "$BIND_ADDRESS" < /dev/null > "$LOG_FILE" 2>&1 &
     echo "$! $(start_time $!)" > "$PID_FILE"
 }
 
@@ -229,6 +335,7 @@ stop() {
     rm -f "$PID_FILE"
     read_settings
     start_gklib
+    [ ! -e "$STATE_DIR" ] || setsid "$APP_ROOT/app.sh" restore < /dev/null > /dev/null 2>&1 &
 }
 
 status() {
@@ -243,7 +350,8 @@ case "$1" in
     start) start ;;
     stop) stop ;;
     status) status ;;
-    run) run ;; # internal, the background part of start
+    run) run "$2" ;; # internal, the background part of start
+    restore) restore ;; # internal, the background part of stop
     version) jq -r .version "$APP_ROOT/app.json" ;;
     *)
         echo "Usage: $0 {start|stop|status}" >&2

@@ -61,7 +61,7 @@ be exactly what has failed.
 - [ ] Put your printer's own PID values into `printer.cfg` in Mainsail. They are
       in `printer_mutable.cfg`, the ones to replace are at the end of the file
       under `[extruder]` and `[heater_bed]`.
-- [ ] Printer: install the app and set `bind_address` and `allowed_client`, see
+- [ ] Printer: install the app and set `allowed_client`, see
       the [app's README](../printer-app/90-lan-tunnel-k3m/README.md). Leave it
       disabled.
 - [ ] Start the app, on Rinkhals' web page, over SSH or by tapping its name in the
