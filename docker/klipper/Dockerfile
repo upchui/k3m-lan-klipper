@@ -38,6 +38,7 @@ COPY --from=build /opt/klipper /opt/klipper
 COPY --from=build /opt/default-config /opt/default-config
 COPY docker/klipper/tunnel.sh docker/klipper/entrypoint.sh docker/klipper/healthcheck.py \
      docker/klipper/reconnect.py /usr/local/bin/
+COPY docker/klipper/screen/ /opt/screen/
 # HOME: ace_K3M.cfg keeps its state in ~/printer_data/config/saved_variables.cfg
 ENV HOME=/opt
 RUN useradd --uid 1000 --home-dir /opt --no-create-home klipper \

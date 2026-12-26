@@ -1,0 +1,352 @@
+"""Lets the printer's own screen show and control this Klipper.
+
+On the printer, Anycubic's screen program talks to gkapi, and gkapi to
+GoKlipper through a socket. GoKlipper does not run while the tunnel is open.
+So the app leads that socket here, and this program answers in GoKlipper's
+place: it passes on what is pressed, and reports what Klipper does.
+
+It is one more client of Klipper, beside Moonraker. Prints run without it.
+"""
+import asyncio
+import json
+import os
+import re
+import time
+
+import boxes
+import gcode
+import link
+import status
+import store
+
+SOCKET = "/opt/printer_data/run/klippy.sock"
+SCREEN_PORT, FILES_PORT = 7020, 7021
+OBJECTS = ("webhooks", "print_stats", "virtual_sdcard", "gcode_move", "toolhead", "extruder",
+           "heater_bed", "fan", "exclude_object")
+EVERY = .25         # seconds between two reports, as GoKlipper does it
+# These would need more of GoKlipper than the command
+REFUSED = "PID_CALIBRATE", "SHAPER_CALIBRATE", "TEST_RESONANCES"
+AWAY = {"webhooks": {"state": "startup", "state_message": "Klipper is not running"}}
+
+
+def log(text):
+    print("screen: %s" % text, flush=True)
+
+
+class KlipperError(Exception):
+    pass
+
+
+class Klipper:
+    """Keeps a connection to Klipper and a copy of its status."""
+
+    def __init__(self):
+        self.link = None
+        self.status, self.instances, self.nozzle, self.commands = dict(AWAY), [], 0.4, {}
+        self.listener = lambda line: None       # gets the lines of the console
+
+    def receive(self, message):
+        if message.get("method") == "status":
+            for name, fields in message["params"]["status"].items():
+                self.status[name] = {**self.status.get(name, {}), **fields}
+        elif message.get("method") == "console":
+            self.listener(message["params"]["response"])
+
+    async def call(self, method, params=None):
+        if not self.link:
+            raise KlipperError("Klipper is not running")
+        try:
+            answer = await self.link.call(method, params)
+        except ConnectionError as error:
+            raise KlipperError(str(error)) from None
+        if "error" in answer:
+            raise KlipperError(answer["error"].get("message") or "Klipper refused %s" % method)
+        return answer["result"]
+
+    async def run(self, *commands):
+        """Returns when they are done."""
+        await self.call("gcode/script", {"script": "\n".join(commands)})
+
+    async def subscribe(self):
+        there = (await self.call("objects/list"))["objects"]
+        self.instances = sorted(int(name[13:]) for name in there if re.fullmatch(r"ace_instance_\d+", name))
+        wanted = [name for name in there
+                  if name in OBJECTS or name == "ace" or name.startswith("ace_instance_")]
+        if "configfile" in there:
+            settings = (await self.call("objects/query", {"objects": {"configfile": ["settings"]}}))
+            settings = settings["status"]["configfile"].get("settings") or {}
+            self.nozzle = settings.get("extruder", {}).get("nozzle_diameter", self.nozzle)
+        gcode = await self.call("objects/query", {"objects": {"gcode": ["commands"]}})
+        self.commands = gcode["status"]["gcode"]["commands"]
+        answer = await self.call("objects/subscribe", {
+            "objects": dict.fromkeys(wanted), "response_template": {"method": "status"}})
+        self.status = answer["status"]
+        await self.call("gcode/subscribe_output", {"response_template": {"method": "console"}})
+
+    async def watch(self):
+        """Its objects are only there when it has read its config."""
+        known = None
+        while True:
+            state = (await self.call("info"))["state"]
+            if state != known:
+                await self.subscribe()
+                known = state
+            await asyncio.sleep(1)
+
+    async def stay_connected(self):
+        while True:
+            watch = None
+            try:
+                reader, writer = await asyncio.open_unix_connection(SOCKET, limit=1 << 24)
+                self.link = link.Link(reader, writer, self.receive)
+                watch = asyncio.create_task(self.watch())
+                await self.link.read()
+            except OSError:
+                pass
+            finally:
+                if self.link:
+                    self.link.close()
+                self.link, self.status, self.instances = None, dict(AWAY), []
+                if watch:
+                    watch.cancel()
+                    await asyncio.gather(watch, return_exceptions=True)
+            await asyncio.sleep(1)
+
+
+class Print:
+    """The file that Klipper prints, and what the screen calls it."""
+
+    def __init__(self):
+        self.name, self.file, self.path = None, None, ""
+
+    async def follow(self, name):
+        if name == self.name:
+            return
+        self.name, self.file, self.path = name, None, ""
+        if not name:
+            return
+        path = store.GCODES / name
+        try:
+            self.file = await asyncio.to_thread(gcode.PrintFile, path)
+        except (OSError, ValueError) as error:
+            log("cannot read %s: %s" % (name, error))
+        self.path = self.file and self.file.origin or store.ON_PRINTER + name
+
+
+class Screen:
+    def __init__(self, klipper, files):
+        self.klipper, self.files, self.link = klipper, files, None
+        self.print = Print()
+        self.requests = {name: method.__get__(self) for name, method in self.methods.items()}
+        self.requests.update(boxes.Boxes(klipper).methods)
+        self.wanted, self.sent = {}, {}
+        self.speed_mode, self.config = 1, {}
+        self.active = self.known = False    # there is a print, the screen knows its file
+
+    # What GoKlipper would do for each request of gkapi
+
+    async def info(self, params):
+        state = self.klipper.status["webhooks"]
+        return {"config_file": "printer.cfg", "cpu_info": "", "device_type": "Anycubic Kobra 3 Max",
+                "group_id": 0, "hostname": "Rockchip", "klipper_path": "/userdata/app/gk",
+                "log_file": "/tmp/gklib.log", "print_size": "420*420*500mm", "process_id": os.getpid(),
+                "python_path": "", "software_version": "", "state": state["state"],
+                "state_message": state["state_message"], "user_id": 0}
+
+    async def query(self, params):
+        now = self.now()
+        wanted = {name: now[name] for name in params["objects"] if name in now}
+        return {"eventtime": time.monotonic(), "status": wanted}
+
+    async def subscribe(self, params):
+        # gkapi does not pass this answer on if it had asked before. So everything
+        # is sent once more as a change, or the screen keeps what GoKlipper had said
+        self.wanted, self.sent = params["objects"], {}
+        return await self.query(params)
+
+    async def nothing(self, params):
+        return {}
+
+    async def script(self, params):
+        script = params["script"]
+        name = script.split(maxsplit=1)[0].upper() if script.strip() else ""
+        if name in self.commands:
+            await self.commands[name](self, script)
+            return {}
+        # Klipper does not call an unknown command an error, and the screen would wait
+        for command in (line.split()[0].upper() for line in script.splitlines() if line.strip()):
+            if command in REFUSED or command not in self.klipper.commands:
+                raise KlipperError("%s is not possible with Klipper on the server" % command)
+        try:
+            await self.klipper.run(script)
+        except KlipperError:
+            if re.search(r"^G91\b", script, re.M):  # its last lines did not run
+                await self.klipper.run("G90")
+            raise
+        return {}
+
+    # Commands that only GoKlipper has, or that mean something else there
+
+    async def print_file(self, line):
+        path = re.search(r'FILENAME="?([^"\n]*)', line)[1]
+        if "/./" in path:   # Klipper prints it already, see files.py
+            return
+        box = self.now()["filament_hub"]["filament_hubs"]
+        name = await self.files.prepare(path, bool(box))
+        self.known = True
+        try:
+            await self.klipper.run('SDCARD_PRINT_FILE FILENAME="%s"' % name)
+        except KlipperError:
+            self.known = False
+            raise
+
+    async def load(self, line):
+        box, spool = (int(re.search(r"\b%s=(\d+)" % name, line)[1]) for name in ("ID", "INDEX"))
+        await self.klipper.run("ACE_CHANGE_TOOL TOOL=%d" % (box * 4 + spool))
+
+    async def unload(self, line):
+        await self.klipper.run("ACE_CHANGE_TOOL TOOL=-1")
+
+    async def save(self, line):
+        """Klipper would restart, even while it prints."""
+
+    commands = {"SDCARD_PRINT_FILE": print_file, "FEED_FILAMENT": load, "UNWIND_FILAMENT": unload,
+                "UNWIND_CUT_FILAMENT": unload, "SAVE_CONFIG": save}
+
+    async def resume_after_power_loss(self, params):
+        return {"hasResume": 0, "gcode": "", "gcodePath": "", "reason": "Print record does not exist",
+                "fanSpeed": 0, "filamentSwitch": 0, "printSpeedMode": 0, "progress": 0, "printTime": 0,
+                "zOffset": 0, "total_time": 0, "total_layer": 0, "current_layer": 0}
+
+    async def set_velocity(self, params):
+        await self.klipper.run("M220 S%d" % params["speed"])
+        self.speed_mode = params.get("speed_mode", 1)
+        return {}
+
+    async def extruder_temperature(self, params):
+        await self.klipper.run("M104 S%d" % params["temp"])
+        return {}
+
+    async def bed_temperature(self, params):
+        await self.klipper.run("M140 S%d" % params["temp"])
+        return {}
+
+    async def set_fan(self, params):
+        await self.klipper.run("M106 S%d" % round(params["speed"] * 2.55))
+        return {}
+
+    async def objects_of_the_print(self, params):
+        now = self.klipper.status.get("exclude_object") or {}
+        return {"objects": now.get("objects") or [], "excluded_objects": now.get("excluded_objects") or [],
+                "current_object": now.get("current_object") or ""}
+
+    async def exclude(self, params):
+        for name in params["excluded_objects"]:
+            await self.klipper.run("EXCLUDE_OBJECT NAME=%s" % name)
+        return {}
+
+    async def emergency_stop(self, params):
+        return await self.klipper.call("emergency_stop")
+
+    async def pause(self, params):
+        return await self.klipper.call("pause_resume/pause")
+
+    async def resume(self, params):
+        return await self.klipper.call("pause_resume/resume")
+
+    async def cancel(self, params):
+        return await self.klipper.call("pause_resume/cancel")
+
+    methods = {
+        "info": info, "objects/query": query, "objects/subscribe": subscribe,
+        "gcode/subscribe_output": nothing, "gcode/script": script,
+        "pause_resume/pause": pause, "pause_resume/resume": resume, "pause_resume/cancel": cancel,
+        "print/query_resume_print": resume_after_power_loss, "move/set_velocity": set_velocity,
+        "temp/extruder_temp": extruder_temperature, "temp/heaterbed_temp": bed_temperature,
+        "fan/set_fan": set_fan, "level/auto_level": nothing, "config/save_config": nothing,
+        "exclude_object/get_objects": objects_of_the_print, "exclude_object/set_objects": exclude,
+        "emergency_stop": emergency_stop,
+    }
+
+    async def handle(self, request):
+        method = request["method"]
+        answer = {"id": request.get("id")}
+        try:
+            if method not in self.requests:
+                raise KlipperError("%s is not possible with Klipper on the server" % method)
+            answer["result"] = await self.requests[method](request.get("params") or {})
+        except (KlipperError, store.PrinterError, OSError, ValueError, TimeoutError, LookupError) as error:
+            text = str(error) or type(error).__name__
+            log("%s %s: %s" % (method, json.dumps(request.get("params"))[:200], text))
+            answer["error"] = {"error": "WebRequestError", "message": text}
+        if self.link:
+            self.link.send(answer)
+
+    def now(self):
+        return status.translate(self.klipper.status, self.print.file, self.print.path,
+                                self.speed_mode, self.klipper.instances, self.klipper.nozzle)
+
+    async def report(self):
+        while True:
+            await asyncio.sleep(EVERY)
+            stats = self.klipper.status.get("print_stats") or {}
+            await self.print.follow(stats.get("filename"))
+            before, self.active = self.active, stats.get("state") in ("printing", "paused")
+            if before and not self.active:
+                self.known = False
+            elif self.active and not self.known and self.wanted:
+                self.known = True       # and before it hears that a print has started
+                await self.files.show(self.print.path)
+            now = self.now()
+            # An update of a filament box, even one of 0 %, opens a window on the screen
+            now = {name: now[name] for name in self.wanted if name in now and name != "ota_filament_hub"}
+            new = status.changes(self.sent, now)
+            if new and self.link:
+                self.link.send({"method": "process_status_update", "params": {
+                    "eventtime": time.monotonic(), "status": new}})
+                self.sent = now
+
+    async def stay_connected(self, address):
+        last = None
+        while True:
+            tasks = set()
+            try:
+                reader, writer = await link.connect(address, SCREEN_PORT)
+
+                def receive(request):
+                    task = asyncio.create_task(self.handle(request))
+                    tasks.add(task)
+                    task.add_done_callback(tasks.discard)
+                self.link = link.Link(reader, writer, receive)
+                self.wanted, self.sent, self.files.there, self.known = {}, {}, None, False
+                tasks.add(asyncio.create_task(self.report()))
+                message = "connected"
+                if message != last:
+                    log(message)
+                last = message
+                await self.link.read()
+                message = "the connection has ended"
+            except (OSError, TimeoutError) as error:
+                message = str(error) or "the printer does not answer"
+            finally:
+                if self.link:
+                    self.link.close()
+                self.link = None
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+            if message != last:     # once per change, not every second
+                log(message)
+            last = message
+            await asyncio.sleep(1)
+
+
+async def main(address):
+    klipper = Klipper()
+    files = store.Store(address, FILES_PORT)
+    screen = Screen(klipper, files)
+    await asyncio.gather(klipper.stay_connected(), files.stay_synced(), screen.stay_connected(address))
+
+
+if __name__ == "__main__":
+    asyncio.run(main(os.environ["PRINTER_IP"]))

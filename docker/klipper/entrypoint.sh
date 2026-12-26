@@ -21,6 +21,12 @@ case ${ACE_TUNNEL:-0} in
     1) tunnel.sh ace 7010 & ;;
 esac
 /opt/venv/bin/python /usr/local/bin/reconnect.py &
+# The printer's screen. Klipper goes first: it has to be in time, the screen does not
+[ "${SCREEN:-1}" = 0 ] ||
+    while :; do
+        nice /opt/venv/bin/python /opt/screen || true
+        sleep 5
+    done &
 
 exec /opt/venv/bin/python /opt/klipper/klippy/klippy.py \
     "$data/config/printer.cfg" \

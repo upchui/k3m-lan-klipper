@@ -159,3 +159,14 @@ task. To be looked at with the printer:
 - `nozzle_diameter: 0.6`. Anycubic's own file says 0.4.
 - The start macro calls `nozzle_light_on`, which the K3M config does not define.
   Klipper reports an unknown command and goes on.
+
+### 13. Does the touchscreen work with the server's Klipper?
+
+- **Known:** nothing. How `gkapi` talks to GoKlipper is not documented.
+- **In emulation:** yes, with the programs of firmware 2.5.3.4 and the changes that
+  Rinkhals makes to `K3SysUi`. Tried were starting, pausing and stopping a print,
+  temperatures, moving, and the spools.
+- **How to find out:** step 2 for the temperatures, step 6 for a print. What the server
+  could not answer is in `docker compose logs klipper`, in the lines with `screen:`.
+- **Until then:** Mainsail does everything. If the screen disturbs, set `SCREEN=0` in
+  `docker/.env` and run `docker compose up -d`.

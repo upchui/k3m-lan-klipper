@@ -10,6 +10,7 @@ import unittest
 import test_app
 import test_config
 import test_probe
+import test_screen
 import test_stack
 
 load = unittest.defaultTestLoader.loadTestsFromTestCase
@@ -19,6 +20,7 @@ PARALLEL = [(test_stack.EndToEnd.__name__, load(test_stack.EndToEnd)),
             (test_stack.Restart.__name__, load(test_stack.Restart)),
             (test_stack.Ace.__name__, load(test_stack.Ace)),
             (test_probe.Probe.__name__, load(test_probe.Probe)),
+            (test_screen.Screen.__name__, load(test_screen.Screen)),
             (test_config.Config.__name__, load(test_config.Config))]
 PARALLEL += [("App", unittest.TestSuite([test])) for test in load(test_app.App)]
 ALONE = [(test_stack.Network.__name__, load(test_stack.Network))]

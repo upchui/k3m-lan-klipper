@@ -1,0 +1,55 @@
+"""JSON messages that end with the byte 3: Klipper's and GoKlipper's API."""
+import asyncio
+import json
+import socket
+
+END = b"\x03"
+
+
+class Link:
+    """Sends requests and messages, and gives everything else to receive()."""
+
+    def __init__(self, reader, writer, receive):
+        self.reader, self.writer, self.receive = reader, writer, receive
+        self.waiting, self.number = {}, 0
+
+    async def read(self):
+        data = b""
+        while chunk := await self.reader.read(1 << 16):
+            *messages, data = (data + chunk).split(END)
+            for message in map(json.loads, messages):
+                future = self.waiting.pop(message.get("id"), None) if "method" not in message else None
+                if not future:
+                    self.receive(message)
+                elif not future.done():
+                    future.set_result(message)
+
+    def send(self, message):
+        self.writer.write(json.dumps(message, ensure_ascii=False).encode() + END)
+
+    async def call(self, method, params=None):
+        """Returns the whole answer, with "result" or "error"."""
+        self.number += 1
+        future = self.waiting[self.number] = asyncio.get_running_loop().create_future()
+        self.send({"id": self.number, "method": method, "params": params or {}})
+        return await future
+
+    def close(self):
+        self.writer.close()
+        for future in self.waiting.values():
+            if not future.done():
+                future.set_exception(ConnectionError("the connection has ended"))
+        self.waiting.clear()
+
+
+async def connect(address, port):
+    """To the printer. As in tunnel.sh: one that is gone is noticed after 8 seconds."""
+    async with asyncio.timeout(5):
+        reader, writer = await asyncio.open_connection(address, port, limit=1 << 20)
+    line = writer.get_extra_info("socket")
+    for level, option, value in (
+            (socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1), (socket.IPPROTO_TCP, socket.TCP_KEEPIDLE, 5),
+            (socket.IPPROTO_TCP, socket.TCP_KEEPINTVL, 1), (socket.IPPROTO_TCP, socket.TCP_KEEPCNT, 3),
+            (socket.IPPROTO_TCP, socket.TCP_USER_TIMEOUT, 8000)):
+        line.setsockopt(level, option, value)
+    return reader, writer

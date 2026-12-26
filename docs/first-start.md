@@ -69,6 +69,8 @@ be exactly what has failed.
 - [ ] Within a minute Klipper is "ready", without a click. If it is not, look at the
       message in Mainsail, then switch the printer off and on and start the app again.
 - [ ] Nothing heats: both targets are 0 and the power drawn stays low.
+- [ ] The touchscreen shows the same temperatures as Mainsail. If it waits or shows an error,
+      go on without it: prints do not depend on it. See question 13 in the open questions.
 - [ ] In `klippy.log`, both MCUs are listed with their firmware version. **Write it
       down.** Search the log for `Unable to` and `error`.
 - [ ] Leave it connected for 30 minutes. It stays "ready", and in the `Stats` lines

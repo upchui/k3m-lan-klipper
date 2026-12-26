@@ -6,6 +6,8 @@ Printer                                   Server (Docker)
  main MCU --ttyS3-- socat :7003 ---LAN------ tunnel.sh -- /run/k3m/mcu --------+     |
  nozzle MCU -ttyS0- socat :7005 ---LAN------ tunnel.sh -- /run/k3m/nozzle_mcu -+- Klipper
  ACE Pro --ttyACM*- ace-relay :7010 -LAN---- tunnel.sh -- /run/k3m/ace --------+     |
+ screen --- gkapi - socat :7020 ---LAN------ screen ---- Klipper's API socket -+     |
+ print files --- files.py :7021 ---LAN------ screen ---- G-code folder               |
                                           +--------------------------|-------------+
                                             socket and files in shared volumes
                                           +- container moonraker ----|-------------+
@@ -53,6 +55,32 @@ What a client claims in its headers is thrown away.
 
 **Data** is in named volumes: config, G-code, logs, database. Defaults are copied
 only if a file does not exist yet.
+
+## The printer's screen
+
+The screen is Anycubic's program `K3SysUi`. It talks to `gkapi`, and `gkapi` to GoKlipper,
+through the socket `/tmp/unix_uds1`. Both keep running unchanged. While GoKlipper is
+stopped, the app offers that socket and leads it to the server, where
+`docker/klipper/screen` answers as GoKlipper would. It is one more client of Klipper,
+beside Moonraker: prints do not depend on it, and Klipper cannot tell who has pressed
+"pause".
+
+- **Status:** GoKlipper's fields differ from Klipper's. `status.py` translates them, four
+  times per second, and only what has changed is sent. Layers, percent and remaining time
+  come from the comments and `M73` lines of the file, `gcode.py`.
+- **Files:** the screen reads the folder of the printer itself. So the server puts a short
+  form of its files there: previews and comments, no commands. They are in the printer's
+  memory and gone when the tunnel closes. A file that is only on the printer is copied to
+  the server before Klipper prints it.
+- **Spools:** which spool to use for each colour is chosen on the screen, which writes that
+  beside the file. The server then prints a copy with other `T` commands.
+- **A print that was started in Mainsail:** `gkapi` tells the screen the name of a print only
+  if it has started it. So the app asks `gkapi` to start the same file. This request comes
+  back to the server, marked by `/./` in its path, and is answered but not carried out.
+
+The protocol is not documented. It was read from what the programs of firmware 2.5.3.4
+say to each other in the [emulated printer](../emulator/README.md). Another version may
+need changes here.
 
 ## When the connection breaks
 

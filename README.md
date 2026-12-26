@@ -14,6 +14,7 @@ Printer (Rinkhals)                      Docker host, same wired LAN
  main MCU    /dev/ttyS3 -- socat --TCP 7003-- socat -- PTY --+
  nozzle MCU  /dev/ttyS0 -- socat --TCP 7005-- socat -- PTY --+-- Klipper -- Moonraker -- Mainsail
  ACE Pro     ttyACM*    -- relay --TCP 7010-- socat -- PTY --+
+ Touchscreen gkapi      -- socat --TCP 7020------------------+
 ```
 
 Why: the printer's own computer has one slow core and about 213 MB of memory.
@@ -48,9 +49,11 @@ answer is in [docs/open-questions.md](docs/open-questions.md).
 
 ## What changes when you use it
 
-- You control the printer in Mainsail on the server. The touchscreen mostly
-  stops being useful, and the printer's own Mainsail shows Klipper as
-  disconnected.
+- You control the printer in Mainsail on the server, and on the printer's touchscreen as
+  before: it shows every print, and starts, pauses and stops them. Calibrations and
+  firmware updates on the screen need GoKlipper. See the
+  [app's README](printer-app/90-lan-tunnel-k3m/README.md#the-screen-while-the-tunnel-is-on).
+- The printer's own Mainsail is switched off.
 - Anycubic's app, cloud and "Remote Print" are not supported. Slicers upload to
   Moonraker.
 - A print depends on the server and the network. If either fails for more than a
