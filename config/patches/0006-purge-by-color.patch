@@ -5,9 +5,9 @@ than loading. A spool that is in the head already is primed with 60 mm: less wou
 
 --- a/config/printer_K3M.cfg
 +++ b/config/printer_K3M.cfg
-@@ -515,6 +515,17 @@
+@@ -512,6 +512,17 @@
+     G1 X457 F1200
      G1 X445 F1200
-     MOVE_FLUSH_POS
  
 +# Purges as much as the change of color needs, see docker/klipper/color_purge.py.
 +# A multiplier below 1 saves filament. Too low, and the old color shows in the print
@@ -23,7 +23,7 @@ than loading. A spool that is in the head already is primed with 60 mm: less wou
  [gcode_macro _RESUME_PURGE]
  gcode:
      SAVE_GCODE_STATE NAME=resume_purge_state
-@@ -929,7 +940,7 @@
+@@ -935,7 +946,7 @@
      RESPOND TYPE=echo MSG="Prime nozzle"
      MOVE_FLUSH_POS
      G92 E0

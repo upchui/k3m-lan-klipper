@@ -1,12 +1,12 @@
 Throw off the purged filament the way Anycubic's own software does it.
 
 On a real printer it stayed at the nozzle. The values come from Anycubic's config:
-cool it for 3 seconds, throw it off with a quick move to X420 and back to X445, then wipe at
-X457, far to the right, and return to X445.
+purge at X445, cool it for 3 seconds, throw it off with a quick move to X420 and back, then wipe
+at X457, far to the right, and return to X445.
 
-The place to purge is X448, close to the left side of the wiper blade. At Anycubic's X445 the
-filament fell down beside the bed of a real printer. At upstream's X456, to the right of the blade,
-it was not always thrown off.
+The cut is Anycubic's too: at X472.7 with 2.0 A, not at X474 with the 1.5 A of all other moves.
+After a cut the head of a real printer purged further to the left than before, at the same
+position for Klipper. So the motor probably lost steps there.
 
 A small blob is too light to fall off: 18 mm stayed at the nozzle of a real printer. So what is
 too much for one blob is divided into equal parts, and the limit is 150 mm. Anycubic takes that
@@ -139,25 +139,23 @@ only one: loading a spool purges already, so the start macro does not do it agai
          RESPOND TYPE=command MSG="action:prompt_begin Filament Loaded"
          RESPOND TYPE=command MSG="action:prompt_text Filament detected. Choose next action:"
          RESPOND TYPE=command MSG="action:prompt_button Extrude 50mm|INSERT_EXTRUDE_50"
-@@ -496,21 +493,34 @@
+@@ -496,21 +493,31 @@
  
  [gcode_macro RESUME_NOZZLE_WIPE_SEQUENCE]
  gcode:
 -    TO_THROW_POSITION SPEED=2000
      TO_THROW_POSITION
  
-+# Here the filament is purged. The wiper blade is at about X452, and what is purged to the right
-+# of it cannot be thrown off. Anycubic purges at X445, but there it also falls down beside the bed
++# The positions and speeds below are the ones of Anycubic's own config ([filament_hub]:
++# sweep_position, pre_sweep_position, throw_position, throw_speed, delay_before_throw)
  [gcode_macro MOVE_FLUSH_POS]
  gcode:
      G90
 -    G1 X456 F9600
-+    G1 X448 F9600
++    G1 X445 F9600
  
  
-+# Throws off what hangs at the nozzle, then wipes: far to the right and back. The positions and
-+# speeds are the ones of Anycubic's own config ([filament_hub]: sweep_position,
-+# pre_sweep_position, throw_position, throw_speed, delay_before_throw)
++# Throws off what hangs at the nozzle, then wipes: far to the right and back
  [gcode_macro TO_THROW_POSITION]
  gcode:
 -    {% set speed = params.SPEED|default(12000)|float %}
@@ -167,7 +165,6 @@ only one: loading a spool purges already, so the start macro does not do it agai
 +    G1 X445 F18000
 +    G1 X457 F1200
 +    G1 X445 F1200
-+    MOVE_FLUSH_POS
 +
 +[gcode_macro _RESUME_PURGE]
 +gcode:
@@ -178,16 +175,32 @@ only one: loading a spool purges already, so the start macro does not do it agai
  
  
  [gcode_macro CUT_TIP]
-@@ -540,7 +550,7 @@
+@@ -540,14 +547,23 @@
      G90
      M400
      # Making the cut 
--    MOVE_FLUSH_POS
-+    G1 X445 F9600
-     G1 X474 F600
++    # Position and currents are the ones of Anycubic's own config ([filament_hub]: impact_position,
++    # cutter_position, cutter_run_current, cutter_hold_current). If the motor is too weak for the cutter, it
++    # loses steps, and the head is too far to the left from then on
++    {% set motor = printer.configfile.settings["tmc2209 stepper_x"] %}
+     MOVE_FLUSH_POS
+-    G1 X474 F600
++    M400
++    SET_TMC_CURRENT STEPPER=stepper_x CURRENT=2.0 HOLDCURRENT=1.0
++    G1 X472.7 F600
      M400
      
-@@ -889,10 +899,7 @@
+     # Wiggle extruder to break free any remaining tip
+     FORCE_MOVE STEPPER=extruder DISTANCE=-2 VELOCITY=10
+     FORCE_MOVE STEPPER=extruder DISTANCE=2 VELOCITY=10
+     FORCE_MOVE STEPPER=extruder DISTANCE=-2 VELOCITY=10 
++    SET_TMC_CURRENT STEPPER=stepper_x CURRENT={motor.run_current} HOLDCURRENT={motor.hold_current}
++    # A short way to the bed and back, to shake off what hangs at the nozzle
++    G1 X420 F9600
+     MOVE_FLUSH_POS
+     M400
+     FORCE_MOVE STEPPER=extruder DISTANCE=2 VELOCITY=10
+@@ -889,10 +905,7 @@
    M400
    
    {% if not local_skip_purge %}
@@ -199,7 +212,7 @@ only one: loading a spool purges already, so the start macro does not do it agai
    {% else %}
      RESPOND TYPE=echo MSG="ACE: Purge skipped"
    {% endif %}
-@@ -914,16 +921,30 @@
+@@ -914,16 +927,30 @@
  
    RESPOND TYPE=echo MSG="G9111 complete."
  
