@@ -156,7 +156,7 @@ From here on nobody has to stand next to it, but the socket has to be in reach.
 ## 7. ACE Pro
 
 - [ ] Switch it on as described in [ace/README.md](../ace/README.md).
-- [ ] The dashboard shows the slots and the right state.
+- [ ] The page "ACE Pro" in Mainsail's menu shows the slots and the right state.
 - [ ] Load and unload every slot once, with the nozzle hot.
 - [ ] Unplug the ACE while idle and plug it in again: it comes back by itself, and
       Klipper keeps running.

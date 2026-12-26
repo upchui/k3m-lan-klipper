@@ -87,8 +87,10 @@ Wi-Fi often stays far below that on average and still breaks prints, because a p
 
 `config/build-config.sh` takes ACEPRO's K3M files at a pinned commit and applies
 `config/patches/`. These patches are the complete list of changes: the two serial
-devices, the G-code folder, the path and protocol of the ACE, and the ACE switched
-off. A test compares the result with upstream line by line.
+devices, the G-code folder, the path and protocol of the ACE, the ACE switched off,
+and the first tool of a print, which `docker/klipper/print_first_tool.py` reads from the
+file when the start G-code does not name it. A test compares the result with upstream
+line by line.
 
 `restart_method: command` is upstream's setting and the only one possible: there is
 no reset line, and the tunnel does not carry one.
