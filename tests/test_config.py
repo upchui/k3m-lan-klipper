@@ -73,6 +73,7 @@ class Config(unittest.TestCase):
         self.assertEqual({
             "output_pin ACE_Pro": ["- value: 1", "+ value: 0"],
             "ace": ["+ protocol: ace1_json", "+ virtual_port: /run/k3m/ace",
+                    "+ moonraker_lane_sync_enabled: False",
                     "- purge_max_chunk_length: 250", "+ purge_max_chunk_length: 150"],
         }, self.changes("ace_K3M.cfg", "ace_K3M.cfg"))
         self.assertEqual({}, self.changes("ace_macros_generic.cfg", "ace_macros_generic.cfg"))

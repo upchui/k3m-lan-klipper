@@ -137,6 +137,7 @@ Without the page, for example if SSH is switched off: build the package with
 **Slicer**
 
 - Upload: host type "OctoPrint/Klipper", with Mainsail's address.
+- OrcaSlicer can also read the spools in the ACE, see [ace/README.md](ace/README.md#spools-in-orcaslicer).
 - Start G-code: the one of Anycubic's slicer works as it is. Others need
   `G9111 bedTemp=[first_layer_bed_temperature] extruderTemp=[first_layer_temperature[initial_tool]] tool=[initial_tool]`
 - End G-code: `PRINT_END CUT_TIP=1`, or `CUT_TIP=0` to keep the filament in.

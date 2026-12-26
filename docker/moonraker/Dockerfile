@@ -12,8 +12,8 @@ COPY docker/moonraker/constraints.txt /src/
 RUN python -m venv /opt/venv \
  && /opt/venv/bin/pip install --no-cache-dir -c /src/constraints.txt \
         -r /opt/moonraker/scripts/moonraker-requirements.txt
-COPY docker/moonraker/k3m_setup.py /src/
-RUN cp /src/acepro/ace_status_integration/moonraker/ace_status.py /src/k3m_setup.py \
+COPY docker/moonraker/k3m_setup.py docker/moonraker/k3m_lanes.py /src/
+RUN cp /src/acepro/ace_status_integration/moonraker/ace_status.py /src/k3m_setup.py /src/k3m_lanes.py \
         /opt/moonraker/moonraker/components/ \
  && echo "$MOONRAKER_COMMIT" | cut -c1-8 > /opt/moonraker/moonraker/.version \
  && rm -rf /opt/moonraker/.git \
