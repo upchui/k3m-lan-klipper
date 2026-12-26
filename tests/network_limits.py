@@ -66,10 +66,17 @@ def bytes_written(stack):
 
 def measure(stack, load, spec=None, outage=None):
     """Home and print with the given network. Returns what happened."""
-    if stack.info()["state"] != "ready":
-        stack.firmware_restart()
-    # Home on a good network: this is about the print
-    stack.gcode("G28 X Y\nSET_KINEMATIC_POSITION Z=10")
+    # Home on a good network: this is about the print. Klipper may still stop
+    # here when other programs keep the computer busy.
+    for attempt in range(3):
+        if stack.info()["state"] != "ready":
+            stack.firmware_restart()
+        try:
+            stack.gcode("G28 X Y\nSET_KINEMATIC_POSITION Z=10")
+            break
+        except RuntimeError:
+            if attempt == 2:
+                raise
     stack.netem(spec)
     before, start = bytes_written(stack), time.monotonic()
     result = dict(load=load, spec=spec, outage=outage, ok=True, message="")
@@ -158,13 +165,12 @@ upper limit: the real MCU and the printer's slow CPU can only make it worse.
 """
 
 
-def report(jobs, repeat):
+def run(rows, jobs):
+    """Measure the given rows of cases(). Returns {row: [result, ...]}"""
     todo = queue.Queue()
     results = {}
-    for _ in range(repeat):
-        for _, _, rows in cases():
-            for row in rows:
-                todo.put(row)
+    for row in rows:
+        todo.put(row)
     total = todo.qsize()
 
     def work(number):
@@ -188,7 +194,10 @@ def report(jobs, repeat):
     with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
         for future in [pool.submit(work, i) for i in range(jobs)]:
             future.result()
+    return results
 
+
+def report(results, repeat):
     text = [INTRO % (PRINT_SECONDS, repeat)]
     for title, column, rows in cases():
         text.append("## %s\n\n| %s | Result | Klipper's message |\n|---|---|---|" % (
@@ -215,6 +224,7 @@ if __name__ == "__main__":
                         help="stacks to run at the same time")
     parser.add_argument("--repeat", type=int, default=3)
     args = parser.parse_args()
-    text = report(args.jobs, args.repeat)
+    rows = [row for _, _, rows in cases() for row in rows]
+    text = report(run(rows * args.repeat, args.jobs), args.repeat)
     (harness.ROOT / "docs/network-limits.md").write_text(text)
     print(text)

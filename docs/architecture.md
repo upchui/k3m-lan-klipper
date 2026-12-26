@@ -73,15 +73,15 @@ its position is lost.
 
 ## Network
 
-Klipper sends commands ahead of time, and the MCU has room for a limited number.
-The Kobra firmware takes at most 192 bytes before it has to confirm. So the round
-trip limits the data rate: 192 bytes per round trip are 6.4 kB/s at 30 ms and
-4.8 kB/s at 40 ms. A print with much short infill needed 5.2 kB/s. This is why such
-prints stopped at 35 ms in the simulation, and why the delay matters more than the
-bandwidth. Values: [network-limits.md](network-limits.md).
+Klipper sends commands ahead of time, but at most 12 blocks of 64 bytes before the
+MCU has confirmed the first one. So the round trip limits the data rate: 768 bytes per
+round trip are 6.4 kB/s at 120 ms and 4.8 kB/s at 160 ms. A print with much short infill
+needed 5.2 kB/s. This is why such prints stopped at 160 ms in the simulation, and why the
+delay matters more than the bandwidth. The Kobra firmware itself has room for 4096 bytes
+and does not limit this. Values: [network-limits.md](network-limits.md).
 
-Wi-Fi often stays below 35 ms on average and still breaks prints, because a pause of
-0.3 seconds is enough.
+Wi-Fi often stays far below that on average and still breaks prints, because a pause of
+0.4 seconds is enough.
 
 ## Config
 

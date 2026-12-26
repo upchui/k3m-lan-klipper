@@ -54,9 +54,9 @@ answer is in [docs/open-questions.md](docs/open-questions.md).
   VPN. The printer needs a USB network adapter, see
   [open questions](docs/open-questions.md#2-which-usb-network-adapters-work).
 - **Network quality: round trip below 5 ms, no interruption longer than 0.1 s.**
-  In simulation, prints stopped from a round trip of 35 ms and from an
-  interruption of 0.3 s. The margin is there because a real MCU and the
-  printer's slow CPU can only make it worse. All values:
+  In simulation, prints stopped from a round trip of 160 ms and from an
+  interruption of 0.4 s, sometimes already of 0.3 s. The margin is there because
+  a real MCU and the printer's slow CPU can only make it worse. All values:
   [docs/network-limits.md](docs/network-limits.md).
 - **A power socket for the printer that you can switch remotely**, best with a
   power reading. There is no known way to reset the MCUs by software, so some
