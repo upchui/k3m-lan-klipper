@@ -3,7 +3,8 @@ Throw off the purged filament the way Anycubic's own software does it.
 On a real printer it stayed at the nozzle. All values come from Anycubic's config:
 purge at X445, at most 120 mm at a time, cool it for 3 seconds, throw it off with a
 quick move to X420 and back, then wipe at X457, far to the right, and return to X445.
-Now this follows every purge, also the one at the start of a print and after a pause.
+Now this follows every purge, also the one after a pause. At the start of a print there is
+only one: loading a spool purges already, so the start macro does not do it again.
 
 --- a/config/ace_K3M.cfg
 +++ b/config/ace_K3M.cfg
@@ -87,21 +88,31 @@ Now this follows every purge, also the one at the start of a print and after a p
 
 
  [gcode_macro CUT_TIP]
-@@ -891,8 +898,11 @@
+@@ -891,8 +898,5 @@
    {% if not local_skip_purge %}
-     RESPOND TYPE=echo MSG="Prime nozzle"
-+    MOVE_FLUSH_POS
-     G92 E0
-     G1 E80 F300
-+    FLUSH_POOP
-     G1 E80 F150
-+    FLUSH_POOP
+-    RESPOND TYPE=echo MSG="Prime nozzle"
+-    G92 E0
+-    G1 E80 F300
+-    G1 E80 F150
++    _PRIME_NOZZLE
    {% else %}
      RESPOND TYPE=echo MSG="ACE: Purge skipped"
    {% endif %}
-@@ -915,15 +925,17 @@
+@@ -915,15 +919,29 @@
    RESPOND TYPE=echo MSG="G9111 complete."
 
++# Loading a spool purges and throws off already, and sets startup_toolchange back to 0
++[gcode_macro _PRIME_NOZZLE]
++gcode:
++  {% if printer["gcode_macro _ACE_STATE"] is not defined
++     or printer["gcode_macro _ACE_STATE"].startup_toolchange|default(1)|int %}
++    RESPOND TYPE=echo MSG="Prime nozzle"
++    MOVE_FLUSH_POS
++    G92 E0
++    G1 E80 F300
++    FLUSH_POOP
++  {% endif %}
++
  [gcode_macro FLUSH_POOP]
 -description: Flush
 +description: Cool what hangs at the nozzle and throw it off
