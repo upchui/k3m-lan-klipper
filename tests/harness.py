@@ -48,8 +48,8 @@ class Printer:
         self.remove()
         env = [a for k, v in env.items() for a in ("-e", "%s=%s" % (k, v))]
         run("docker", "run", "-d", "--name", self.name, "--cap-add", "NET_ADMIN",
-            "--cap-add", "SYS_NICE", "--tmpfs", "/sys/class/tty", *env, *docker_args,
-            "k3m-lan-klipper/sim")
+            "--cap-add", "SYS_NICE", "--tmpfs", "/sys/class/tty",
+            "--security-opt", "apparmor=unconfined", *env, *docker_args, "k3m-lan-klipper/sim")
         # Up when GoKlipper has the MCU ports
         for _ in range(100):
             if "gklib" in run("docker", "exec", self.name, "ls", "/tmp"):

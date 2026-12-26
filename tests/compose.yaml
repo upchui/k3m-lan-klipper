@@ -21,8 +21,9 @@ services:
       FAKE_ACE: 1
     # NET_ADMIN: tc and ip. SYS_NICE: "nice -n -20" as on the printer.
     cap_add: [NET_ADMIN, SYS_NICE]
-    # For the USB ids of the fake ACE
+    # For the USB ids of the fake ACE. AppArmor, for example on Ubuntu, allows no writing there
     tmpfs: /sys/class/tty
+    security_opt: [apparmor=unconfined]
     networks:
       default:
         ipv4_address: ${PRINTER_IP}

@@ -132,7 +132,30 @@ print(json.dumps([problems(dict(info, model="K3M", wired=["192.0.2.10"], free_kb
                 refused.exception.close()
                 self.assertEqual(401, refused.exception.code, name)
 
-    def test_8_untrusted_clients_are_refused(self):
+    def test_8_only_a_lost_connection_restarts_klipper(self):
+        """All that Klipper can stop with. A person has to look at the others."""
+        states = {
+            "Lost communication with MCU 'mcu'": "restart",
+            "Timeout on wait for 'tmcuart_response' response": "restart",
+            "Unable to obtain 'tmcuart_response' response": "restart",
+            "mcu 'nozzle_mcu': Serial connection closed": "restart",
+            "MCU 'mcu' shutdown: Timer too close": "firmware_restart",
+            "MCU 'mcu' shutdown: ADC out of range": None,
+            "MCU 'mcu' shutdown: Command request": None,
+            "Heater heater_bed not heating at expected rate": None,
+            "TMC 'stepper_x' reports error: DRV_STATUS: 00000001 ot=1(OvertempError!)": None,
+            "Unable to read tmc uart 'stepper_x' register IFCNT": None,
+            "Shutdown due to webhooks request": None,
+            "Shutdown due to M112 command": None}
+        code = """
+import json, sys
+sys.path.insert(0, "/usr/local/bin")
+from reconnect import restart_for
+print(json.dumps([restart_for("shutdown", m + "\\nOnce the underlying issue is corrected") for m in sys.argv[1:]]))"""
+        found = json.loads(self.stack.exec("klipper", "/opt/venv/bin/python", "-c", code, *states))
+        self.assertEqual(states, dict(zip(states, found)))
+
+    def test_9_untrusted_clients_are_refused(self):
         self.stack.configure(TRUSTED_CLIENTS="203.0.113.0/24")
         self.stack.compose("up", "-d", "--no-build", "moonraker")
         # A client cannot talk its way in by claiming a trusted address
@@ -149,6 +172,10 @@ print(json.dumps([problems(dict(info, model="K3M", wired=["192.0.2.10"], free_kb
                     break
                 time.sleep(0.5)
             self.assertEqual(401, code)
+
+
+# Which one it is depends on what Klipper has just asked
+NO_ANSWER = "^Lost communication with MCU|^Timeout on wait for |^Unable to obtain |Serial connection closed"
 
 
 class Recovery(unittest.TestCase):
@@ -190,7 +217,7 @@ class Recovery(unittest.TestCase):
         self.stack.wait_state("startup", timeout=15)
         self.assertLess(time.monotonic() - started, 12)
         self.assertIn("Waiting for the printer", self.stack.info()["state_message"])
-        self.assertRegex(self.reconnects()[-1], "^Lost communication with MCU")
+        self.assertRegex(self.reconnects()[-1], NO_ANSWER)
 
     def assertRecovers(self):
         """Without a person, Klipper gets ready, cold and idle."""
@@ -206,7 +233,7 @@ class Recovery(unittest.TestCase):
         self.assertEqual("ready", self.stack.info()["state"])
         # Mainsail has shown no error on the way
         for line in self.reconnects():
-            self.assertRegex(line, "^Lost communication|^MCU '.*' shutdown: |^ready again"
+            self.assertRegex(line, NO_ANSWER + "|^MCU '.*' shutdown: |^ready again"
                                    "|^The connection ended while Klipper was connecting")
 
 

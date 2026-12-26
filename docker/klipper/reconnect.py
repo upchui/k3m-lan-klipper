@@ -15,7 +15,10 @@ import socket
 import time
 
 SOCKET = "/opt/printer_data/run/klippy.sock"
-GONE = "Lost communication with MCU"
+# An MCU does not answer. Which one comes first depends on what Klipper has just asked: the
+# check of the motor drivers, every second, may give up before the one of the connection
+GONE = ("Lost communication with MCU", "Timeout on wait for ", "Unable to obtain ",
+        "Serial connection closed")
 # The same from the MCU's side: moves or the permission to heat came too late
 LATE = "Timer too close", "Missed scheduling of next "
 # Klipper could not connect. The first is the end of every message from mcu.py: after
@@ -56,7 +59,7 @@ class Klipper:
 def restart_for(state, message):
     """Returns the kind of restart that this state needs, or None."""
     first = message.strip().split("\n")[0]
-    if state == "shutdown" and GONE in first:
+    if state == "shutdown" and any(gone in first for gone in GONE):
         # Nobody is there to be reset. If the MCUs need it, the next one does it
         return "restart"
     if state == "shutdown" and any(late in first for late in LATE):

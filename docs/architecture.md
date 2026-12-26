@@ -125,8 +125,8 @@ need changes here.
 What happened in the simulation:
 
 1. The MCU gets no more moves and stops with "Timer too close", or Klipper reports
-   "Lost communication with MCU". Either way Klipper is in the state "shutdown" and
-   the print is over.
+   "Lost communication with MCU", or that it waited for an answer in vain. Either way
+   Klipper is in the state "shutdown" and the print is over.
 2. The MCUs switch the heaters off by themselves after about 3 seconds.
 3. `reconnect.py` restarts Klipper, which then waits for the printer in the state
    "startup". Mainsail shows this as a notice, not as an error.
