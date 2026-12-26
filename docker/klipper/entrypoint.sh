@@ -5,7 +5,8 @@ set -eu
 # With folders of the server in place of volumes, see docker/data.yaml
 if [ "$(id -u)" = 0 ]; then
     chown -R klipper: /opt/printer_data || true
-    exec setpriv --reuid=klipper --regid=klipper --init-groups "$0"
+    # Keeps groups from "group_add", see ace/README.md
+    exec setpriv --reuid=klipper --regid=klipper --groups="$(id -G | sed 's/^0/1000/; s/ /,/g')" "$0"
 fi
 # shellcheck source=SCRIPTDIR/settings.sh
 . settings.sh
