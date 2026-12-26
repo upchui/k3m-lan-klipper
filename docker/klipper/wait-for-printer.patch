@@ -4,6 +4,8 @@ MCUs without help.
 - Klipper gives up after 90 seconds and asks for a restart. Here the printer may
   be off for days, and /run/k3m/NAME exists only while the tunnel is up. So the
   90 seconds count from then on, and the message says what Klipper waits for.
+- When the line ends just after Klipper has opened it, Klipper stops with "Internal
+  error during connect". Now it tries again.
 - An MCU that lost its host is in shutdown. Klipper asks for a "Firmware restart"
   then. Now it does it once by itself, as for an MCU with another config.
 
@@ -36,7 +38,12 @@ Applies to Klipper3d/klipper, see versions.env for the commit.
          return config_params
 --- a/klippy/serialhdl.py
 +++ b/klippy/serialhdl.py
-@@ -199,6 +199,9 @@
+@@ -195,12 +195,15 @@
+                 serial_dev.port = serialport
+                 serial_dev.rts = rts
+                 serial_dev.open()
++                stk500v2_leave(serial_dev, self.reactor)
+             except (OSError, IOError, serial.SerialException) as e:
                  logging.warning("%sUnable to open serial port: %s",
                               self.warn_prefix, e)
                  self.reactor.pause(self.reactor.monotonic() + 5.)
@@ -44,5 +51,7 @@ Applies to Klipper3d/klipper, see versions.env for the commit.
 +                    # No tunnel yet, so the time to answer has not begun
 +                    start_time = self.reactor.monotonic()
                  continue
-             stk500v2_leave(serial_dev, self.reactor)
+-            stk500v2_leave(serial_dev, self.reactor)
              ret = self._start_session(serial_dev)
+             if ret:
+                 break

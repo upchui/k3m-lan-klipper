@@ -148,12 +148,15 @@ class Stack:
         except RuntimeError as e:  # Klipper is restarting
             return dict(state="unreachable", state_message=str(e))
 
-    def wait_state(self, *states, timeout=60):
-        """Returns the seconds until Klipper reached one of the states."""
-        start = time.monotonic()
+    def wait_state(self, *states, timeout=60, stays=0):
+        """Returns the seconds until Klipper reached one of the states, and was
+        still there after "stays" seconds."""
+        start = since = time.monotonic()
         while True:
             info = self.info()
-            if info["state"] in states:
+            if info["state"] not in states:
+                since = time.monotonic()
+            elif time.monotonic() - since >= stays:
                 return time.monotonic() - start
             if time.monotonic() - start > timeout:
                 raise RuntimeError("Klipper is not %s after %d s but %s: %s" % (

@@ -216,15 +216,38 @@ class Interruption(Recovery):
     def test_5_breaks_again_while_klipper_connects(self):
         """Klipper itself would wait forever for an answer."""
         app = "cd /useremain/home/rinkhals/apps/90-lan-tunnel-k3m; ./app.sh "
-        for seconds in 1, 2, 3:
-            self.stack.printer(app + "stop")
+        self.stack.printer(app + "stop")
+        for seconds in 0.3, 1, 1.7:
             self.stack.wait_state("startup", timeout=15)
             self.stack.printer(app + "start")
             self.stack.wait_line()
             time.sleep(seconds)
-        self.stack.printer(app + "stop\n" + app + "start")
+            # At once, "stop" alone takes longer than Klipper needs to connect
+            self.stack.printer("kill -9 $(ps | grep '[T]CP4-LISTEN' | awk '{print $1}')\n"
+                               + app + "stop")
+        self.stack.printer(app + "start")
+        # It may have been ready just before that, and needs a moment to notice
+        self.stack.wait_state("ready", stays=8)
         self.assertRecovers()
         self.assertTrue(any("while Klipper was connecting" in r for r in self.reconnects()))
+
+    def test_6_connects_and_ends_all_the_time(self):
+        """What a server sees whose address is not the one in the app."""
+        app = "cd /useremain/home/rinkhals/apps/90-lan-tunnel-k3m; ./app.sh "
+        self.stack.printer(app + "stop")
+        self.stack.wait_state("startup", timeout=15)
+        before = len(self.reconnects())
+        self.stack.printer("""
+            for port in 7003 7005; do
+                socat TCP4-LISTEN:$port,reuseaddr,fork /dev/null > /dev/null 2>&1 &
+                pids="$pids $!"
+            done
+            sleep 20
+            kill $pids""")
+        self.assertEqual("startup", self.stack.info()["state"])
+        self.assertLessEqual(len(self.reconnects()) - before, 2)
+        self.stack.printer(app + "start")
+        self.assertRecovers()
 
 
 class Restart(Recovery):

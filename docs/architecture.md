@@ -76,7 +76,8 @@ heater or sensor, or an error in the config, until a person acts.
 Unchanged, Klipper gives up after 90 seconds without a printer, and does not touch an MCU
 that is in shutdown. `docker/klipper/wait-for-printer.patch` changes both.
 And if the connection ends again while Klipper connects, it waits forever for an
-answer. `reconnect.py` notices that too and restarts it.
+answer. `reconnect.py` notices that too, and restarts it once the connection has been
+back for 3 seconds.
 
 A print cannot survive this. The MCU plans only a fraction of a second ahead, and
 its position is lost.

@@ -18,13 +18,16 @@ SOCKET = "/opt/printer_data/run/klippy.sock"
 GONE = "Lost communication with MCU"
 # The same from the MCU's side: moves or the permission to heat came too late
 LATE = "Timer too close", "Missed scheduling of next "
-# Klipper could not connect. This is the end of every message from mcu.py. After
+# Klipper could not connect. The first is the end of every message from mcu.py: after
 # a lost connection the MCUs are often in shutdown and need one more reset
-CONNECT = "Error configuring printer"
+CONNECT = "Error configuring printer", "Internal error during connect"
 # If the first tries do not help, slow down, so that the reason can be read
 FAST_TRIES = 5
 PAUSE = 60  # seconds
-# Klipper itself gives up after 90 seconds. Longer means that it hangs
+# If a line ends while Klipper connects, Klipper waits forever for the answer to its
+# last question. So restart it when the lines are back and stay
+SETTLED = 3  # seconds
+# Without such an end, Klipper itself gives up after 90 seconds
 HANGS = 100  # seconds
 
 
@@ -58,7 +61,7 @@ def restart_for(state, message):
         return "restart"
     if state == "shutdown" and any(late in first for late in LATE):
         return "firmware_restart"
-    if state == "error" and CONNECT in message:
+    if state == "error" and any(connect in message for connect in CONNECT):
         return "firmware_restart"
     return None
 
@@ -125,17 +128,18 @@ def main():
                     tell(klipper, *done)
                 filename = printing(klipper)
                 continue
-            # If a line ends while Klipper connects, Klipper waits forever for
-            # the answer to its last question
             now = lines()
             if state != "startup":
                 broken = False
             elif any(old and new != old for old, new in zip(seen, now)):
                 broken = True
+            if now != seen:
+                tries = next_try = 0
             if state != "startup" or now != seen:
                 seen, seen_since = now, time.monotonic()
             kind = restart_for(state, message)
-            if broken or None not in seen and time.monotonic() - seen_since > HANGS:
+            if None not in seen and time.monotonic() - seen_since > (
+                    SETTLED if broken else HANGS):
                 kind, first = "restart", "The connection ended while Klipper was connecting"
             if not kind or time.monotonic() < next_try:
                 continue
@@ -144,7 +148,7 @@ def main():
                 # The ACE's driver reports the loss in a dialog of its own, and
                 # a dialog outlives the restart
                 respond(klipper, ("command", "action:prompt_end"))
-            else:
+            elif state == "error":
                 tries += 1
                 if tries >= FAST_TRIES:
                     next_try = time.monotonic() + PAUSE
