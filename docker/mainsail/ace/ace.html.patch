@@ -1,0 +1,123 @@
+--- a/ace.html
++++ b/ace.html
+@@ -6,17 +6,21 @@
+     <title>ACE Control Panel</title>
+     <link rel="icon" type="image/svg+xml" href="favicon.svg">
+     <link rel="stylesheet" href="ace-dashboard.css?v=20260308a">
++    <link rel="stylesheet" href="k3m.css">
+     <script src="vue.global.prod.js?v=3.5.13"></script>
+     <script src="ace-dashboard-config.js?v=20260308b"></script>
+ </head>
+ <body>
+     <div id="app">
+-        <input type="color" ref="globalColorPicker" class="hidden-color-picker" @input="handleColorPicked" style="display:none;">
++        <input type="color" ref="globalColorPicker" class="hidden-color-picker" @change="handleColorPicked" style="display:none;">
+         <div class="container">
+             <!-- Header -->
+             <header class="header">
+                 <h1>{{ t('header.title') }}</h1>
+                 <div class="header-actions">
++                    <button v-if="aceEnabled !== null" @click="switchAce" :disabled="printing" class="btn btn-sm" :class="aceEnabled ? 'btn-secondary' : 'btn-success'">
++                        {{ aceEnabled ? t('k3m.switchOff') : t('k3m.switchOn') }}
++                    </button>
+                     <div class="instance-select" v-if="instanceOptions.length > 0">
+                         <span class="label">{{ t('header.instance') }}</span>
+                         <select v-model.number="selectedInstance" @change="onInstanceChange">
+@@ -31,6 +35,7 @@
+                     </div>
+                 </div>
+             </header>
++            <div v-if="hint" class="k3m-hint">{{ hint }}</div>
+ 
+             <!-- Device Status Card -->
+             <div class="card-row">
+@@ -67,7 +72,7 @@
+                                 <span class="value">{{ deviceStatus.temp || 0 }}°C</span>
+                             </div>
+                             <div class="info-row">
+-                                <span class="label">Humidity:</span>
++                                <span class="label">{{ t('k3m.humidity') }}:</span>
+                                 <span class="value" v-if="deviceStatus.humidity !== null" :style="deviceStatus.humidity > 40 ? 'color: #ff4444; font-weight: bold;' : ''">
+                                     {{ deviceStatus.humidity }}% RH
+                                 </span>
+@@ -85,6 +90,15 @@
+                 <div class="card dryer-card compact">
+                     <h2>{{ t('cards.dryer') }}</h2>
+                     <div class="dryer-status compact">
++                        <div class="k3m-presets">
++                            <span v-for="(preset, i) in dryerPresets" :key="i" class="k3m-preset">
++                                <button @click="dryWith(preset)" :disabled="!aceEnabled" class="btn btn-sm btn-primary" :title="t('k3m.presetStart')">
++                                    {{ preset.name }}<small>{{ preset.temp }} °C, {{ formatTime(preset.minutes) }}</small>
++                                </button>
++                                <button @click="deletePreset(i)" class="k3m-delete" :title="t('k3m.presetDelete')">×</button>
++                            </span>
++                            <button @click="savePreset" class="btn btn-sm btn-secondary" :title="t('k3m.presetSaveHint')">{{ t('k3m.presetSave') }}</button>
++                        </div>
+                         <div class="dryer-row inputs">
+                             <div class="control-group inline">
+                                 <label>{{ t('dryer.inputs.temp') }}</label>
+@@ -99,7 +113,7 @@
+                             <div class="control-group inline">
+                                 <span class="label">{{ t('dryer.status') }}:</span>
+                                 <span class="value status-badge" :class="dryerStatus.status">
+-                                    {{ getDryerStatusText(dryerStatus.status) }}
++                                    {{ getDryerStatusText(dryerStatus.status) }}{{ dryerStatus.status === 'drying' ? ` ${dryerStatus.target_temp} °C` : '' }}
+                                 </span>
+                             </div>
+                             <div class="control-group inline" v-if="dryerStatus.status === 'drying'">
+@@ -107,7 +121,7 @@
+                                 <span class="value" style="color: #4CAF50;">{{ formatTime(Math.round(dryerStatus.remain_time || 0)) }}</span>
+                             </div>
+                             <div class="button-group tight">
+-                                <button @click="startDrying" :disabled="dryerStatus.status === 'drying'" class="btn btn-primary">
++                                <button @click="startDrying" :disabled="dryerStatus.status === 'drying' || !aceEnabled" class="btn btn-primary">
+                                     {{ t('dryer.buttons.start') }}
+                                 </button>
+                                 <button @click="stopDrying" :disabled="dryerStatus.status === 'stop'" class="btn btn-danger">
+@@ -122,11 +136,15 @@
+             <!-- Slots Grid -->
+             <div class="card slots-card">
+                 <h2>{{ t('cards.slots') }}</h2>
++                <label class="k3m-rfid">
++                    <input type="checkbox" :checked="rfidSyncEnabled" @change="switchRfid($event.target.checked)">
++                    {{ t('k3m.rfidSync') }}
++                </label>
+                 <div class="current-tool-indicator" :class="{ none: currentTool < 0 }">
+-                    Current Loaded: {{ currentTool >= 0 ? `T${currentTool}` : 'None' }}
++                    {{ t('k3m.loaded') }}: {{ currentTool >= 0 ? `T${currentTool}` : t('k3m.none') }}
+                 </div>
+                 <div class="target-tool-indicator" v-if="Number.isInteger(targetTool) && targetTool >= 0 && targetTool !== currentTool">
+-                    Toolchange to T{{ targetTool }} unconfirmed
++                    {{ t('k3m.changing', { tool: targetTool }) }}
+                 </div>
+                 <div class="instances-wrapper">
+                     <div 
+@@ -154,8 +172,8 @@
+                                 <div class="slot-header">
+                                     <h3 class="tool-title" v-if="slot.tool !== null && slot.tool !== undefined">T{{ slot.tool }} <span class="slot-sub" v-if="slot.index !== undefined">({{ t('slots.slot') }} {{ slot.index }})</span></h3>
+                                     <h3 v-else>{{ t('slots.slot') }} {{ slot.index }}</h3>
+-                                    <span v-if="isCurrentToolSlot(slot, inst.index)" class="current-tool-badge">LOADED</span>
+-                                    <span v-if="isTargetToolSlot(slot, inst.index)" class="target-tool-badge">TARGET</span>
++                                    <span v-if="isCurrentToolSlot(slot, inst.index)" class="current-tool-badge">{{ t('k3m.loadedBadge') }}</span>
++                                    <span v-if="isTargetToolSlot(slot, inst.index)" class="target-tool-badge">{{ t('k3m.targetBadge') }}</span>
+                                     <span v-if="isRfidIdentified(slot.rfid)" class="rfid-badge">{{ t('slots.rfid') }}</span>
+                                     <span class="slot-status-badge" :class="slot.status">
+                                         {{ getSlotStatusText(slot.status) }}
+@@ -187,7 +205,9 @@
+                                     <div class="info-item">
+                                         <span class="label">{{ t('slots.type') }}:</span>
+                                         <select class="material-select" :value="slot.material || slot.type || ''" @change="setSlotMaterial(slot.index, inst.index, slot.tool, $event.target.value, slot.color, slot.temp)" :disabled="isSlotLocked(inst, slot)">
++                                            <option v-if="slot.material && !(slot.material in materialOptions)" :value="slot.material">{{ slot.material }}</option>
+                                             <option v-for="(temp, mat) in materialOptions" :key="mat" :value="mat">{{ mat }}</option>
++                                            <option value="?">{{ t('k3m.otherMaterial') }}</option>
+                                         </select>
+                                     </div>
+                                     <div class="info-item">
+@@ -309,6 +329,7 @@
+         </div>
+     </div>
+ 
++    <script src="k3m.js"></script>
+     <script src="ace-dashboard.js?v=20260308b"></script>
+ </body>
+ </html>

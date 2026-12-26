@@ -60,10 +60,12 @@ class EndToEnd(unittest.TestCase):
             time.sleep(0.5)
         self.assertEqual("complete", state)
 
-    def test_3_mainsail_and_dashboard_are_served(self):
-        for path in "/", "/ace/ace.html":
+    def test_3_mainsail_and_the_page_for_the_ace_are_served(self):
+        for path, content in (("/", "<html"), ("/ace/ace.html", "k3m.js"),
+                              ("/ace/k3m.js", "dryerPresets"), ("/ace/k3m.css", ".k3m-presets"),
+                              ("/server/files/config/.theme/navi.json", "/ace/ace.html")):
             with urllib.request.urlopen(self.url + path) as reply:
-                self.assertIn(b"<html", reply.read().lower())
+                self.assertIn(content, reply.read().decode())
         self.assertEqual([], self.http("/server/info")["failed_components"])
         self.assertEqual([], self.http("/server/info")["warnings"])
 
@@ -252,7 +254,14 @@ class Ace(unittest.TestCase):
         self.stack.exec("printer", "rm", "/tmp/ace.mode")
         self.wait_stays()
 
-    def test_3_ace_unplugged_and_switched_off(self):
+    def test_3_first_tool_of_a_file(self):
+        for tool, text in (2, "; T1\\nG28\\nT2\\nT0\\n"), (-1, "G28\\n"):
+            self.stack.exec("klipper", "sh", "-c",
+                            "printf '%s' > /opt/printer_data/gcodes/t%d.gcode" % (text, tool))
+            self.stack.gcode("M23 t%d.gcode" % tool)
+            self.assertEqual({"tool": tool}, self.stack.query("print_first_tool"))
+
+    def test_4_ace_unplugged_and_switched_off(self):
         self.stack.exec("printer", "sh", "-c", "echo gone > /tmp/ace.mode")
         time.sleep(8)
         self.assertEqual("ready", self.stack.info()["state"])

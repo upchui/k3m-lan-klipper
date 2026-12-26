@@ -1,0 +1,82 @@
+/* What ace.html.patch adds to ACEPRO's page */
+/* The slots first, all four in one row */
+.container {
+    display: flex;
+    flex-direction: column;
+}
+
+.header,
+.k3m-hint,
+.slots-card {
+    order: -1;
+}
+
+.slots-card {
+    margin-bottom: 16px;
+}
+
+@media (min-width: 800px) {
+    .slots-grid {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+}
+
+.k3m-hint {
+    background: #3a2a12;
+    border: 1px solid #a66a1f;
+    border-radius: 12px;
+    padding: 12px 20px;
+    margin-bottom: 18px;
+    white-space: pre-line;
+}
+
+.k3m-presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.k3m-preset {
+    display: inline-flex;
+}
+
+.k3m-preset .btn {
+    border-radius: 8px 0 0 8px;
+    text-transform: none;
+}
+
+.k3m-preset small {
+    display: block;
+    font-weight: 400;
+}
+
+.k3m-delete {
+    border: none;
+    border-radius: 0 8px 8px 0;
+    background: #2c323c;
+    color: #d8dde4;
+    padding: 0 8px;
+    cursor: pointer;
+}
+
+.k3m-rfid {
+    display: block;
+    margin-bottom: 10px;
+    cursor: pointer;
+}
+
+.spool-svg {
+    height: 100px;
+}
+
+.slot-card.empty .spool-body {
+    opacity: 0.15;
+}
+
+.dryer-row.actions {
+    flex-wrap: wrap;
+}
+
+.dryer-row.actions .value {
+    white-space: nowrap;
+}

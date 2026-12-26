@@ -1,0 +1,287 @@
+// Additions to ACEPRO's page: dryer presets, the ACE's switch, German texts and
+// a hint while Klipper is not ready. Loaded before ace-dashboard.js, whose
+// component it extends on its way into Vue.createApp. ace.html.patch has the HTML.
+
+const EN = {
+    switchOn: 'Switch the ACE on',
+    switchOff: 'Switch the ACE off',
+    isOff: 'The ACE is switched off: Klipper ignores tool changes and prints from the spool holder.',
+    notReady: 'Klipper is not ready.',
+    humidity: 'Humidity',
+    loaded: 'Loaded',
+    loadedBadge: 'LOADED',
+    targetBadge: 'NEXT',
+    none: 'nothing',
+    changing: 'Changing to T{tool}, not confirmed yet',
+    rfidSync: 'Take material and color from the spool\'s tag. Untick it to change tagged spools by hand.',
+    otherMaterial: 'Other…',
+    materialName: 'Name of the material:',
+    presetStart: 'Dry with these values now',
+    presetSave: '+ Preset',
+    presetSaveHint: 'Keep the temperature and duration below as a preset',
+    presetName: 'Name of the preset with {temp} °C and {time}:',
+    presetDelete: 'Delete this preset'
+};
+
+const DE = {
+    header: {
+        title: 'ACE Pro',
+        connectionLabel: 'Status',
+        connected: 'Verbunden',
+        disconnected: 'Getrennt',
+        instance: 'Gerät:',
+        instanceLabel: 'ACE {index}'
+    },
+    cards: {
+        deviceStatus: 'Gerät',
+        dryer: 'Trockner',
+        slots: 'Filament',
+        quickActions: 'Weitere Aktionen'
+    },
+    deviceInfo: {
+        model: 'Modell',
+        firmware: 'Firmware',
+        bootFirmware: 'Bootloader',
+        status: 'Status',
+        temp: 'Temperatur',
+        fan: 'Lüfter',
+        usb: 'USB',
+        rfid: 'RFID',
+        rfidOn: 'An',
+        rfidOff: 'Aus'
+    },
+    dryer: {
+        status: 'Status',
+        targetTemp: 'Zieltemperatur',
+        duration: 'Dauer',
+        remainingTime: 'Noch',
+        currentTemperature: 'Temperatur',
+        inputs: { temp: 'Temperatur (°C):', duration: 'Dauer (min):' },
+        buttons: { start: 'Trocknen', stop: 'Stoppen' }
+    },
+    slots: {
+        slot: 'Fach',
+        status: 'Status',
+        type: 'Material',
+        temp: 'Düse °C',
+        sku: 'Artikel',
+        rfid: 'RFID'
+    },
+    quickActions: {
+        unload: 'Angaben speichern',
+        stopAssist: 'Nachschub überall aus',
+        refresh: 'Neu laden'
+    },
+    buttons: {
+        load: 'Laden',
+        unload: 'Entladen',
+        assistOn: 'Nachschub an',
+        assistOff: 'Nachschub aus'
+    },
+    dialogs: {
+        feedTitle: 'Filament vorschieben, Fach {slot}',
+        retractTitle: 'Filament zurückziehen, Fach {slot}',
+        length: 'Länge (mm):',
+        speed: 'Geschwindigkeit (mm/s):',
+        execute: 'Los',
+        cancel: 'Abbrechen'
+    },
+    notifications: {
+        websocketConnected: 'Verbunden',
+        websocketDisconnected: 'Verbindung getrennt',
+        apiError: 'Fehler: {error}',
+        loadError: 'Status nicht lesbar: {error}',
+        commandSuccess: '{command} ausgeführt',
+        commandSent: '{command} gesendet',
+        commandError: 'Fehler: {error}',
+        commandErrorGeneric: 'Der Befehl ist fehlgeschlagen',
+        executeError: 'Der Befehl ist fehlgeschlagen: {error}',
+        feedAssistOn: 'Nachschub für Fach {index} an',
+        feedAssistOff: 'Nachschub für Fach {index} aus',
+        feedAssistAllOff: 'Nachschub für alle Fächer aus',
+        feedAssistAllOffError: 'Der Nachschub lässt sich nicht ausschalten',
+        refreshStatus: 'Neu geladen',
+        validation: {
+            tempRange: 'Die Temperatur muss zwischen 20 und 55 °C liegen',
+            durationMin: 'Die Dauer muss mindestens 1 Minute sein',
+            feedLength: 'Die Länge muss mindestens 1 mm sein',
+            retractLength: 'Die Länge muss mindestens 1 mm sein'
+        }
+    },
+    statusMap: { ready: 'Bereit', busy: 'Beschäftigt', unknown: 'Unbekannt', disconnected: 'Getrennt' },
+    dryerStatusMap: { drying: 'Trocknet', stop: 'Aus' },
+    connectionStateMap: {
+        connected: 'Verbunden',
+        reconnecting: 'Verbindet neu',
+        connecting: 'Verbindet',
+        initializing: 'Startet',
+        disabled: 'Ausgeschaltet',
+        disconnected: 'Getrennt',
+        unknown: 'Unbekannt'
+    },
+    slotStatusMap: { ready: 'Bereit', empty: 'Leer', busy: 'Beschäftigt', unknown: 'Unbekannt' },
+    rfidStatusMap: { 0: 'Kein Chip', 1: 'Fehler', 2: 'Erkannt', 3: 'Wird gelesen' },
+    common: { unknown: 'Unbekannt' },
+    time: { hours: ' h', minutes: 'min', minutesShort: ' min', secondsShort: ' s' },
+    k3m: {
+        switchOn: 'ACE einschalten',
+        switchOff: 'ACE ausschalten',
+        isOff: 'Der ACE ist ausgeschaltet: Klipper lässt Filamentwechsel aus und druckt von der Spule am Halter.',
+        notReady: 'Klipper ist nicht bereit.',
+        humidity: 'Luftfeuchte',
+        loaded: 'Geladen',
+        loadedBadge: 'GELADEN',
+        targetBadge: 'NÄCHSTES',
+        none: 'nichts',
+        changing: 'Wechselt zu T{tool}, noch nicht bestätigt',
+        rfidSync: 'Material und Farbe vom Chip der Spule nehmen. Ohne Haken lassen sich auch Spulen mit Chip von Hand ändern.',
+        otherMaterial: 'Anderes …',
+        materialName: 'Name des Materials:',
+        presetStart: 'Jetzt mit diesen Werten trocknen',
+        presetSave: '+ Preset',
+        presetSaveHint: 'Temperatur und Dauer von unten als Preset behalten',
+        presetName: 'Name des Presets mit {temp} °C und {time}:',
+        presetDelete: 'Dieses Preset löschen'
+    }
+};
+
+// A start to work with, they can be changed on the page. The ACE Pro dries with 55 °C at most.
+const PRESETS = [
+    { name: 'PLA', temp: 45, minutes: 240 },
+    { name: 'PETG', temp: 55, minutes: 360 },
+    { name: 'TPU', temp: 50, minutes: 360 },
+    { name: 'ABS / ASA', temp: 55, minutes: 240 },
+    { name: 'PA', temp: 55, minutes: 720 }
+];
+// Moonraker keeps them, so that every browser shows the same
+const PRESETS_ITEM = { namespace: 'k3m_ace', key: 'dryer_presets' };
+
+const methods = {
+    async request(path, body) {
+        const response = await fetch(this.apiBase + path, body && {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body)
+        });
+        const answer = await response.json();
+        if (answer.error) {
+            throw new Error(answer.error.message || answer.error);
+        }
+        return answer.result;
+    },
+
+    async loadPrinter() {
+        try {
+            const info = await this.request('/printer/info');
+            if (info.state !== 'ready') {
+                throw new Error(info.state_message);
+            }
+            const { status } = await this.request('/printer/objects/query?print_stats&ace');
+            this.printing = ['printing', 'paused'].includes(status.print_stats.state);
+            this.aceEnabled = status.ace.ace_pro_enabled;
+            this.hint = this.aceEnabled ? '' : this.t('k3m.isOff');
+        } catch (error) {
+            this.aceEnabled = null;
+            this.hint = `${this.t('k3m.notReady')}\n${error.message}`;
+        }
+    },
+
+    formatTime(minutes) {
+        const [h, min] = [Math.floor(minutes / 60), minutes % 60];
+        return [h && `${h} h`, (min || !h) && `${min} min`].filter(Boolean).join(' ');
+    },
+
+    async switchAce() {
+        try {
+            await this.request('/printer/gcode/script', { script: `SET_PIN PIN=ACE_Pro VALUE=${this.aceEnabled ? 0 : 1}` });
+        } catch (error) {
+            this.showNotification(this.t('notifications.commandError', { error: error.message }), 'error');
+        }
+        this.loadStatus();
+    },
+
+    async switchRfid(on) {
+        await this.executeCommand(on ? 'ACE_ENABLE_RFID_SYNC' : 'ACE_DISABLE_RFID_SYNC');
+    },
+
+    async loadPresets() {
+        try {
+            const { namespace, key } = PRESETS_ITEM;
+            this.dryerPresets = (await this.request(`/server/database/item?namespace=${namespace}&key=${key}`)).value;
+        } catch (error) {
+            // Nobody has changed them yet
+        }
+    },
+
+    async storePresets(presets) {
+        try {
+            await this.request('/server/database/item', { ...PRESETS_ITEM, value: presets });
+            this.dryerPresets = presets;
+        } catch (error) {
+            this.showNotification(this.t('notifications.commandError', { error: error.message }), 'error');
+        }
+    },
+
+    savePreset() {
+        const [temp, minutes] = [this.dryingTemp, this.dryingDuration];
+        const name = (window.prompt(this.t('k3m.presetName', { temp, time: this.formatTime(minutes) })) || '').trim();
+        if (name) {
+            this.storePresets([...this.dryerPresets.filter(preset => preset.name !== name), { name, temp, minutes }]);
+        }
+    },
+
+    deletePreset(index) {
+        this.storePresets(this.dryerPresets.filter((_, i) => i !== index));
+    },
+
+    async dryWith(preset) {
+        this.dryingTemp = preset.temp;
+        this.dryingDuration = preset.minutes;
+        if (this.dryerStatus.status === 'drying') {
+            await this.stopDrying();
+        }
+        await this.startDrying();
+    }
+};
+
+const createAppOfVue = Vue.createApp;
+Vue.createApp = component => {
+    const { data, mounted } = component;
+    const { executeCommand, loadStatus, setSlotMaterial } = component.methods;
+    Object.assign(component.methods, methods, {
+        async loadStatus() {
+            await Promise.all([loadStatus.call(this), this.loadPrinter()]);
+        },
+        // Loading a spool takes minutes, and Klipper only answers when it is done
+        executeCommand(command, params) {
+            this.showNotification(this.t('notifications.commandSent', { command }));
+            return executeCommand.call(this, command, params);
+        },
+        // ACEPRO's driver reports a spool that was read by its tag as true, not as 2
+        isSlotLocked(unit, slot) {
+            const panel = this.instancesPanels.find(p => p.index === unit.index);
+            return !!(panel && panel.rfidSyncEnabled && this.isRfidIdentified(slot.rfid));
+        },
+        async setSlotMaterial(slot, unit, tool, material, ...rest) {
+            const name = material === '?' ? (window.prompt(this.t('k3m.materialName')) || '').trim() : material;
+            if (name) {
+                await setSlotMaterial.call(this, slot, unit, tool, name, ...rest);
+            }
+            this.loadStatus();
+        }
+    });
+    return createAppOfVue({
+        ...component,
+        data() {
+            const values = data.call(this);
+            values.translations.en.k3m = EN;
+            values.translations.de = DE;
+            values.currentLanguage = navigator.language.startsWith('de') ? 'de' : 'en';
+            return { ...values, dryerPresets: PRESETS, aceEnabled: null, printing: false, hint: '' };
+        },
+        mounted() {
+            mounted.call(this);
+            this.loadPresets();
+        }
+    });
+};

@@ -8,6 +8,9 @@ awk -v clients="$TRUSTED_CLIENTS" '
     { print }' /opt/default-config/moonraker.conf > "$config/moonraker.conf"
 [ -e "$config/moonraker-custom.conf" ] ||
     echo "# Your own Moonraker settings" > "$config/moonraker-custom.conf"
+# Mainsail reads its additional menu entries here: the ACE's page
+mkdir -p "$config/.theme"
+[ -e "$config/.theme/navi.json" ] || cp /opt/default-config/navi.json "$config/.theme/"
 
 cd /opt/moonraker
 exec /opt/venv/bin/python -m moonraker -d /opt/printer_data

@@ -31,15 +31,32 @@ drops in the simulation.
 
 1. Set `ACE_TUNNEL=1` in `docker/.env` and run `docker compose up -d` in
    `docker/`. This restarts Klipper, so not during a print.
-2. In Mainsail, switch on the output pin "ACE Pro". The choice is saved.
-3. Slicer: the start G-code has to contain `tool=[initial_tool]`, see the main
-   README. Without it the print does not start.
+2. In Mainsail, open "ACE Pro" in the menu and click "Switch the ACE on". The choice is
+   saved. The output pin "ACE Pro" on the dashboard does the same.
 
-The ACE dashboard is at `/ace/ace.html` on Mainsail's address.
+A print loads the slot that its start G-code names with `tool=[initial_tool]`. Anycubic's
+slicer does not write that, so then the first `T` command in the file counts. T0 is the
+first slot.
+
+## The page "ACE Pro" in Mainsail
+
+It is ACEPRO's page, extended by [docker/mainsail/ace](../docker/mainsail/ace) with
+the dryer presets, the ACE's switch, German texts and a hint while Klipper is not ready.
+
+- **Material and color**: click the spool for the color, and choose the material below it.
+  A spool with an RFID tag keeps the values of the tag, unless you untick the box above
+  the slots.
+- **Dryer**: one click on a preset starts it. "+ Preset" keeps the temperature and duration
+  below under a name of your choice, × deletes a preset. They are stored in Moonraker. The
+  ones at the start are a suggestion, not Anycubic's values: follow the filament's maker.
+- **Load** homes, heats and purges, and takes some minutes.
+
+It opens in Mainsail because of `.theme/navi.json` among the config files. Delete the
+entry there, not the file, to get rid of it: a missing file is written again.
 
 ## Switch it off
 
-Switch the pin off in Mainsail. To remove the connection as well, set
+Click "Switch the ACE off" on the page, or switch the pin off. To remove the connection as well, set
 `ACE_TUNNEL=0` and run `docker compose up -d`.
 
 With the ACE off, nobody talks to it, so it keeps leaving and rejoining the

@@ -107,7 +107,8 @@ start it.
 **Slicer**
 
 - Upload: host type "OctoPrint/Klipper", with Mainsail's address and port.
-- Start G-code: `G9111 bedTemp=[first_layer_bed_temperature] extruderTemp=[first_layer_temperature[initial_tool]] tool=[initial_tool]`
+- Start G-code: the one of Anycubic's slicer works as it is. Others need
+  `G9111 bedTemp=[first_layer_bed_temperature] extruderTemp=[first_layer_temperature[initial_tool]] tool=[initial_tool]`
 - End G-code: `PRINT_END CUT_TIP=1`, or `CUT_TIP=0` to keep the filament in.
 
 These are the macros of the K3M config, see ACEPRO's README for their options.
@@ -129,8 +130,10 @@ These are the macros of the K3M config, see ACEPRO's README for their options.
 - **A client is asked to log in** if its address is not in `TRUSTED_CLIENTS`. That
   includes a browser on the server itself, and every client with rootless Docker
   or Docker Desktop: Docker then hides the real address.
-- **ACE Pro**: off by default. How to switch it on, and the alternative with a
-  cable: [ace/README.md](ace/README.md).
+- **ACE Pro**: the entry "ACE Pro" in Mainsail's menu shows what is in the slots. There
+  you set material and color, load and unload, and dry with presets of your own. The ACE is
+  off by default. How to switch it on, and the alternative with a cable:
+  [ace/README.md](ace/README.md).
 - **Update**: `git pull`, then `docker compose up -d --build` in `docker/`, while
   nothing is printing.
 

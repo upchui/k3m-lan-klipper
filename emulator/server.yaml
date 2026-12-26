@@ -6,6 +6,8 @@ services:
       default:
       lan:
         aliases: [server]
+    environment:
+      ACE_PRO_ON: 1
     cpus: 0.6
     mem_limit: 256m
   moonraker:

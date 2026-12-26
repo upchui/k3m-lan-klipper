@@ -23,7 +23,7 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=build /opt/venv /opt/venv
 COPY --from=build /opt/moonraker /opt/moonraker
-COPY docker/moonraker/moonraker.conf /opt/default-config/
+COPY docker/moonraker/moonraker.conf docker/moonraker/navi.json /opt/default-config/
 COPY docker/moonraker/entrypoint.sh /usr/local/bin/
 ENV HOME=/opt
 RUN useradd --uid 1000 --home-dir /opt --no-create-home moonraker \

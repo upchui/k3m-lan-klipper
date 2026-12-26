@@ -16,10 +16,12 @@ RUN python -m venv /opt/venv \
  && /opt/venv/bin/pip install --no-cache-dir -c /src/constraints.txt \
         -r /src/klipper/scripts/klippy-requirements.txt numpy
 COPY ace/ /src/ace/
+COPY docker/klipper/print_first_tool.py /src/
 RUN mkdir -p /opt/klipper \
  && cp -r /src/klipper/klippy /src/klipper/COPYING /opt/klipper/ \
  && echo "$KLIPPER_VERSION" > /opt/klipper/klippy/.version \
  && cp -r /src/acepro/extras/. /opt/klipper/klippy/extras/ \
+ && cp /src/print_first_tool.py /opt/klipper/klippy/extras/ \
  && patch -d /opt/klipper/klippy/extras -p2 < /src/ace/virtual-port.patch \
  && /opt/venv/bin/python /opt/klipper/klippy/chelper/__init__.py \
  && /opt/venv/bin/python -m compileall -q /opt/klipper/klippy

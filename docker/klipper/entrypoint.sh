@@ -7,9 +7,13 @@ data=/opt/printer_data
 
 # First start: put the default config into the volume. Never overwrite a file,
 # Klipper's SAVE_CONFIG and the owner's changes live there.
+[ -e "$data/config/ace_K3M.cfg" ] || new=1
 for f in /opt/default-config/*.cfg; do
     [ -e "$data/config/${f##*/}" ] || cp "$f" "$data/config/"
 done
+# The default has the ACE switched off, the emulator starts with it switched on
+[ "${new:-}${ACE_PRO_ON:-0}" != 11 ] ||
+    sed -i '/^\[output_pin ACE_Pro\]/,/^$/s/^value: 0/value: 1/' "$data/config/ace_K3M.cfg"
 
 tunnel.sh mcu 7003 &
 tunnel.sh nozzle_mcu 7005 &

@@ -1,0 +1,32 @@
+Print files from Anycubic's slicer as they are, also with the ACE switched on: their
+start G-code does not name the first tool, so take it from the file, see
+docker/klipper/print_first_tool.py.
+
+--- a/config/printer_K3M.cfg
++++ b/config/printer_K3M.cfg
+@@ -715,6 +715,8 @@
+ # =======================
+ # G9111 — Startup Macro for Anycubic slicer compatibility
+ # =======================
++[print_first_tool]
++
+ [gcode_macro G9111]
+ description: "Startup: G9111 BEDTEMP=<°C> EXTRUDERTEMP=<°C> [WIPETEMP=<°C>] [PROBING_TEMP=<°C>] [TOOL=<initial tool index>] [SKIP_PURGE_FOR_ALREADY_LOADED_TOOL=0|1] (TOOL required only when ACE Pro is active)"
+ variable_travel_speed: 200  # mm/s
+@@ -729,11 +731,15 @@
+   {% set ace_pin_defined = printer["output_pin ACE_Pro"] is defined %}
+   {% set ace_pin_enabled = (ace_pin_defined and (printer["output_pin ACE_Pro"].value | float > 0.5)) %}
+   {% set has_tool_param = ('TOOL' in params) or ('tool' in params) %}
+-  {% if ace_pin_enabled and not has_tool_param %}
++  {% set first_tool = printer.print_first_tool.tool %}
++  {% if ace_pin_enabled and not has_tool_param and first_tool < 0 %}
+     { action_raise_error("G9111: Missing required TOOL parameter. Use TOOL=[initial_tool]") }
+   {% endif %}
+   {% if has_tool_param %}
+     {% set TOOL = ((params.TOOL | default(params.tool) | string | replace('=', '', 1)) | int) %}
++  {% elif ace_pin_enabled %}
++    {% set TOOL = first_tool %}
++    { action_respond_info("G9111: TOOL not passed, the print starts with T%d" % TOOL) }
+   {% else %}
+     {% set current_extruder = printer.toolhead.extruder %}
+     {% set tool_num = current_extruder | replace('extruder','') %}

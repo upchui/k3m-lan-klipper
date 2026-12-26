@@ -19,11 +19,18 @@ class Config(unittest.TestCase):
             cat(KLIPPER, "/opt/default-config/" + ours).split("\n"), n=0, lineterm="")
         return [line for line in diff if line[:3] not in ("---", "+++") and line[:2] != "@@"]
 
-    def test_only_paths_and_the_ace_switch_differ_from_upstream(self):
+    def test_only_a_few_lines_differ_from_upstream(self):
         self.assertEqual([
             "-path: /home/k3mklipper/printer_data/gcodes", "+path: /opt/printer_data/gcodes",
             "-serial : /dev/ttyGS0", "+serial : /run/k3m/mcu",
             "-serial : /dev/ttyGS1", "+serial : /run/k3m/nozzle_mcu",
+            "+[print_first_tool]", "+",
+            "-  {% if ace_pin_enabled and not has_tool_param %}",
+            "+  {% set first_tool = printer.print_first_tool.tool %}",
+            "+  {% if ace_pin_enabled and not has_tool_param and first_tool < 0 %}",
+            "+  {% elif ace_pin_enabled %}",
+            "+    {% set TOOL = first_tool %}",
+            '+    { action_respond_info("G9111: TOOL not passed, the print starts with T%d" % TOOL) }',
         ], self.changes("printer_K3M.cfg", "printer.cfg"))
         self.assertEqual(
             ["-value: 1", "+value: 0", "+protocol: ace1_json", "+virtual_port: /run/k3m/ace"],
