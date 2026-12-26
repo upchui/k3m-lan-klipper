@@ -15,6 +15,7 @@ import json
 import os
 import pathlib
 import signal
+import struct
 import subprocess
 import threading
 import time
@@ -32,7 +33,7 @@ MAC = "00:0e:c6:4b:33:4d"                # of the network adapter
 
 
 def sh(*args):
-    return subprocess.run(args, check=True, text=True, stdout=subprocess.PIPE).stdout
+    return subprocess.run([str(a) for a in args], check=True, text=True, stdout=subprocess.PIPE).stdout
 
 
 def log(text):
@@ -95,7 +96,7 @@ class Printer:
     def __init__(self):
         self.status = dict(power=False, booted=False, address=None, cable=True, stick=None,
                            backlight=0, buzzer=0, installed=[], started=None)
-        self.signals = asyncio.Queue()   # "reboot", and "beep" after a long one
+        self.signals = asyncio.Queue()   # "beep" (a long one), "reboot", "power"
         self.booted = asyncio.Event()
 
     def update(self, **changes):
@@ -193,6 +194,8 @@ class Printer:
 
     async def power_cycle(self):
         """Computer and MCUs lose power, unlike with a reboot."""
+        self.booted.clear()
+        self.signals.put_nowait("power")
         self.update(power=False, booted=False, backlight=0, buzzer=0)
         self.qemu.kill()
         await self.qemu.wait()
@@ -215,6 +218,7 @@ class Printer:
                 if not self.rebooting:
                     raise SystemExit("QEMU has ended")
                 log("the printer reboots")
+                self.booted.clear()
                 self.signals.put_nowait("reboot")
                 await self.power_on()
             try:
@@ -241,14 +245,25 @@ class Printer:
     # USB stick
 
     async def plug_stick(self, package):
-        """A FAT stick with an update package in the folder the printer looks in."""
-        image = STATE / "stick.img"
+        """A FAT stick with an update package in the folder the printer looks in.
+
+        It has a partition table like one from a shop. Without it the printer finds
+        two sticks, and the second one deletes what the first one is installing.
+        """
+        image, first, sectors = STATE / "stick.img", 2048, 1 << 20
         image.unlink(missing_ok=True)
         with open(image, "wb") as f:
-            f.truncate(512 << 20)
-        sh("mformat", "-i", image, "-F", "-v", "K3M", "::")
-        sh("mmd", "-i", image, "::aGVscF9zb3Nf")
-        sh("mcopy", "-i", image, package, "::aGVscF9zb3Nf/update.swu")
+            f.truncate(sectors * 512)
+            f.seek(0x1be)
+            f.write(struct.pack("<B3sB3sII", 0, b"\xfe\xff\xff", 0x0c, b"\xfe\xff\xff",
+                                first, sectors - first))
+            f.seek(0x1fe)
+            f.write(b"\x55\xaa")
+        partition = "%s@@%d" % (image, first * 512)
+        sh("mformat", "-i", partition, "-F", "-v", "K3M", "-T", sectors - first,
+           "-h", 64, "-s", 32, "-H", first, "::")
+        sh("mmd", "-i", partition, "::aGVscF9zb3Nf")
+        sh("mcopy", "-i", partition, package, "::aGVscF9zb3Nf/update.swu")
         await self.qmp.call("blockdev-add", driver="raw", **{"node-name": "stick"},
                             file=dict(driver="file", filename=str(image)))
         await self.qmp.call("device_add", driver="usb-storage", id="stick", drive="stick",
@@ -266,24 +281,30 @@ class Printer:
         done = STATE / "installed.json"
         installed = json.loads(done.read_text()) if done.exists() else []
         self.update(installed=installed)
-        # Rinkhals' installer ends with a reboot, the one of an app with a long beep
+        # Every installation begins with a long beep. The one of Rinkhals ends with
+        # a tune and a reboot, the one of an app with a second long beep.
         for name, package, end in (("rinkhals", FILES / "rinkhals.swu", "reboot"),
                                    ("lan-tunnel-k3m", HERE / "app.swu", "beep")):
-            if name in installed:
-                continue
-            await self.booted.wait()
-            await asyncio.sleep(15)
-            log("installing %s from a USB stick" % name)
-            while not self.signals.empty():
-                self.signals.get_nowait()
-            await self.plug_stick(package)
-            while await self.signals.get() != end:
-                pass
-            if end == "beep":  # QEMU starts again without the stick after a reboot
-                await self.pull_stick()
-            installed.append(name)
-            done.write_text(json.dumps(installed))
-            self.update(installed=installed)
+            while name not in installed:
+                await self.booted.wait()
+                await asyncio.sleep(30)  # as a person would: when the screen is there
+                log("installing %s from a USB stick" % name)
+                while not self.signals.empty():
+                    self.signals.get_nowait()
+                await self.plug_stick(package)
+                heard = [await self.signals.get()]
+                while heard[-1] == "beep" and (end == "reboot" or len(heard) < 2):
+                    heard.append(await self.signals.get())
+                if len(heard) < 2 or heard[-1] != end:
+                    log("this did not work, trying again")
+                    if self.status["stick"]:
+                        await self.pull_stick()
+                    continue
+                if end == "beep":  # after a reboot, QEMU starts without the stick
+                    await self.pull_stick()
+                installed.append(name)
+                done.write_text(json.dumps(installed))
+                self.update(installed=installed)
         log("everything is installed")
 
     # Commands from the viewer and the tests
@@ -297,6 +318,8 @@ class Printer:
             self.update(cable=on)
         elif name == "ace":
             self.ace.plugged = bool(arguments["plugged"])
+        elif name == "load":
+            self.ace.box.load(arguments["index"])
         elif name == "slot":
             slot = self.ace.box.slots[int(arguments["index"])]
             slot.empty = bool(arguments.get("empty", slot.empty))

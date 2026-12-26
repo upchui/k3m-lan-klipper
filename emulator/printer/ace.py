@@ -70,6 +70,11 @@ class Box:
         slot.left -= mm
         return mm
 
+    def load(self, index):
+        """By hand: pull everything out, then push one filament (or none) to the nozzle."""
+        for i, slot in enumerate(self.slots):
+            slot.tip = HEAD + 60 if i == index and not slot.empty else 0.0
+
     def tick(self):
         now, extruder = time.monotonic(), self.world.axis[4].pos
         dt, pulled = now - self.last, extruder - self.extruder

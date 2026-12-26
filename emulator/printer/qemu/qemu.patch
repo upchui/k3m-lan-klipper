@@ -28,7 +28,18 @@
          int regno = (offset - 0xd0) / 4;
 --- a/hw/sd/sd.c
 +++ b/hw/sd/sd.c
-@@ -373,6 +373,9 @@
+@@ -172,6 +172,10 @@
+     uint32_t data_offset;
+     size_t data_size;
+     uint8_t data[512];
++    uint8_t *gathered;         /* several blocks, see sd_blk_flush() */
++    uint64_t gathered_start;
++    uint32_t gathered_len;
++    bool gathered_dirty;
+     QEMUTimer *ocr_power_timer;
+     uint8_t dat_lines;
+     bool cmd_line;
+@@ -373,6 +377,9 @@
                                 | R_OCR_CARD_CAPACITY_MASK \
                                 | R_OCR_CARD_POWER_UP_MASK)
  
@@ -38,7 +49,7 @@
  static void sd_ocr_powerup(void *opaque)
  {
      SDState *sd = opaque;
-@@ -392,6 +395,9 @@
+@@ -392,6 +399,9 @@
  {
      /* All voltages OK */
      sd->ocr = R_OCR_VDD_VOLTAGE_WIN_HI_MASK;
@@ -48,7 +59,7 @@
  
      if (sd_is_spi(sd)) {
          /*
-@@ -739,7 +745,7 @@
+@@ -739,7 +749,7 @@
  
  static void sd_response_r3_make(SDState *sd, uint8_t *response)
  {
@@ -57,9 +68,115 @@
  }
  
  static void sd_response_r6_make(SDState *sd, uint8_t *response)
+@@ -985,21 +995,57 @@
+     },
+ };
+ 
++/*
++ * Each access to the image wakes up a thread of the host. So blocks of one
++ * command go there together. Nothing stays gathered for the next command.
++ */
++#define GATHER_MAX (256 * KiB)
++
++static void sd_blk_flush(SDState *sd)
++{
++    if (sd->gathered_dirty &&
++        (!sd->blk || blk_pwrite(sd->blk, sd->gathered_start, sd->gathered_len,
++                                sd->gathered, 0) < 0)) {
++        fprintf(stderr, "sd_blk_write: write error on host side\n");
++    }
++    sd->gathered_dirty = false;
++    sd->gathered_len = 0;
++}
++
+ static void sd_blk_read(SDState *sd, uint64_t addr, uint32_t len)
+ {
+     trace_sdcard_read_block(addr, len);
+     addr += sd_bootpart_offset(sd);
+-    if (!sd->blk || blk_pread(sd->blk, addr, len, sd->data, 0) < 0) {
+-        fprintf(stderr, "sd_blk_read: read error on host side\n");
++    if (sd->gathered_dirty || addr < sd->gathered_start ||
++        addr + len > sd->gathered_start + sd->gathered_len) {
++        uint64_t n = MAX((uint64_t)sd->multi_blk_cnt * len, len);
++
++        sd_blk_flush(sd);
++        n = MIN(n, GATHER_MAX);
++        if (!sd->blk || blk_pread(sd->blk, addr, n, sd->gathered, 0) < 0) {
++            fprintf(stderr, "sd_blk_read: read error on host side\n");
++            return;
++        }
++        sd->gathered_start = addr;
++        sd->gathered_len = n;
+     }
++    memcpy(sd->data, sd->gathered + (addr - sd->gathered_start), len);
+ }
+ 
+ static void sd_blk_write(SDState *sd, uint64_t addr, uint32_t len)
+ {
+     trace_sdcard_write_block(addr, len);
+     addr += sd_bootpart_offset(sd);
+-    if (!sd->blk || blk_pwrite(sd->blk, addr, len, sd->data, 0) < 0) {
+-        fprintf(stderr, "sd_blk_write: write error on host side\n");
++    if (!sd->gathered_dirty || addr != sd->gathered_start + sd->gathered_len ||
++        sd->gathered_len + len > GATHER_MAX) {
++        sd_blk_flush(sd);
++        sd->gathered_start = addr;
++        sd->gathered_dirty = true;
++    }
++    memcpy(sd->gathered + sd->gathered_len, sd->data, len);
++    sd->gathered_len += len;
++    if (sd->multi_blk_cnt <= 1) {
++        sd_blk_flush(sd);   /* the last one, or their number is not known */
+     }
+ }
+ 
+@@ -2148,6 +2194,7 @@
+     if (!sd->blk || !blk_is_inserted(sd->blk)) {
+         return 0;
+     }
++    sd_blk_flush(sd);
+ 
+     if (sd->state == sd_inactive_state) {
+         rtype = sd_illegal;
+@@ -2296,7 +2343,8 @@
+ {
+     int i;
+ 
+-    if (!sd->blk || !blk_is_inserted(sd->blk)) {
++    /* It takes long to find out, so not for every byte */
++    if (!sd->blk || (!sd->data_offset && !blk_is_inserted(sd->blk))) {
+         return;
+     }
+ 
+@@ -2429,7 +2477,8 @@
+     uint8_t ret;
+     uint32_t io_len;
+ 
+-    if (!sd->blk || !blk_is_inserted(sd->blk)) {
++    /* It takes long to find out, so not for every byte */
++    if (!sd->blk || (!sd->data_offset && !blk_is_inserted(sd->blk))) {
+         return dummy_byte;
+     }
+ 
+@@ -2665,6 +2714,7 @@
+ 
+     sd->proto = sc->proto;
+     sd->last_cmd_name = "UNSET";
++    sd->gathered = g_malloc(GATHER_MAX);
+     sd->ocr_power_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, sd_ocr_powerup, sd);
+ }
+ 
+@@ -2673,6 +2723,7 @@
+     SDState *sd = SDMMC_COMMON(obj);
+ 
+     timer_free(sd->ocr_power_timer);
++    g_free(sd->gathered);
+ }
+ 
+ static void sd_realize(DeviceState *dev, Error **errp)
 --- a/target/arm/helper.c
 +++ b/target/arm/helper.c
-@@ -2461,7 +2461,9 @@
+@@ -2451,7 +2451,9 @@
  {
      ARMCPU *cpu = env_archcpu(env);
  
@@ -70,7 +187,7 @@
  }
  
  static void gt_update_irq(ARMCPU *cpu, int timeridx)
-@@ -2631,10 +2633,13 @@
+@@ -2621,10 +2623,13 @@
           * set the timer for as far in the future as possible. When the
           * timer expires we will reset the timer for any remaining period.
           */
