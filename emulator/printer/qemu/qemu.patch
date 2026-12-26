@@ -1,0 +1,59 @@
+--- a/hw/intc/arm_gic.c
++++ b/hw/intc/arm_gic.c
+@@ -1662,6 +1662,14 @@
+             *data = s->abpr[cpu];
+         }
+         break;
++    case 0x20: /* Aliased Acknowledge: Group 1 interrupts for secure software */
++        attrs.secure = 0;
++        *data = gic_acknowledge_irq(s, cpu, attrs);
++        break;
++    case 0x28: /* Aliased Highest Pending Interrupt */
++        attrs.secure = 0;
++        *data = gic_get_current_pending_irq(s, cpu, attrs);
++        break;
+     case 0xd0: case 0xd4: case 0xd8: case 0xdc:
+     {
+         int regno = (offset - 0xd0) / 4;
+@@ -1749,6 +1757,10 @@
+             s->abpr[cpu] = MAX(value & 0x7, GIC_MIN_ABPR);
+         }
+         break;
++    case 0x24: /* Aliased End Of Interrupt */
++        attrs.secure = 0;
++        gic_complete_irq(s, cpu, value & 0x3ff, attrs);
++        return MEMTX_OK;
+     case 0xd0: case 0xd4: case 0xd8: case 0xdc:
+     {
+         int regno = (offset - 0xd0) / 4;
+--- a/hw/sd/sd.c
++++ b/hw/sd/sd.c
+@@ -373,6 +373,9 @@
+                                | R_OCR_CARD_CAPACITY_MASK \
+                                | R_OCR_CARD_POWER_UP_MASK)
+ 
++/* What the eMMC specification v5.1 asks for in section A6.1 */
++#define EMMC_OCR 0x00ff8080
++
+ static void sd_ocr_powerup(void *opaque)
+ {
+     SDState *sd = opaque;
+@@ -392,6 +395,9 @@
+ {
+     /* All voltages OK */
+     sd->ocr = R_OCR_VDD_VOLTAGE_WIN_HI_MASK;
++    if (sd_is_emmc(sd)) {
++        sd->ocr = EMMC_OCR;
++    }
+ 
+     if (sd_is_spi(sd)) {
+         /*
+@@ -739,7 +745,7 @@
+ 
+ static void sd_response_r3_make(SDState *sd, uint8_t *response)
+ {
+-    stl_be_p(response, sd->ocr & ACMD41_R3_MASK);
++    stl_be_p(response, sd->ocr & (ACMD41_R3_MASK | (sd_is_emmc(sd) ? EMMC_OCR : 0)));
+ }
+ 
+ static void sd_response_r6_make(SDState *sd, uint8_t *response)
