@@ -2506,6 +2506,8 @@ function frame(now) {
   // The path comes in portions. Stay a little behind the newest point, to draw it evenly
   const end = T[T.length - 1];
   if (play === null || end - play > 4000) play = end - 350;
+  // After a standstill, do not play the pause that has already been waited through
+  if (play < end && over) play = Math.max(play, Math.min(play + over, end - 350));
   const late = (end - play) * 2;
   if (play < end) { play = Math.min(end, play + dt / 2 * (late > 1000 ? 1.3 : late < 400 ? 0.8 : 1)); over = 0; } else over += dt / 2;
   reveal();
