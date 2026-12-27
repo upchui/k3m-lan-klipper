@@ -11,13 +11,12 @@ COMMANDS = (
     (r"HEATER=extruder", "pid_calibrate extruder interrupted"),
     (r"HEATER=heater_bed", "pid_calibrate heater_bed interrupted"),
     (r"AXIS=x\b", "cali_x:Invalid lis2dw12 id"), (r"AXIS=y\b", "cali_y:Invalid lis2dw12 id"),
-    (r"\bG28 X", "No trigger on x after full movement"),
-    (r"\b(?:G28 Y|HOME_Y|HOME_XY)", "No trigger on y after full movement"),
-    (r"\bG28", "No trigger on z after full movement"))
+    # Its window can be closed. The ones for the axes stay until the printer is switched off,
+    # so they only come if Klipper itself says that
+    (r"\b(?:G28|HOME_Y|HOME_XY)", "No trigger on probe after full movement"))
 MESSAGES = (
     # The second motor of an axis is y1 for Klipper
     (r"No trigger on ([xyz])1 after", r"No trigger on \1 after full movement"),
-    (r"Error during homing ([xyz])", r"No trigger on \1 after full movement"),
     (r"Extrude below minimum temp", "Extruder must heat up first"),
     (r"Heater (extruder|heater_bed) not heating", r"\1 heating error"),
     (r"Sensor '(extruder|heater_bed)' temperature", r"\1 ADC out of range"))

@@ -223,8 +223,8 @@ class Commands(unittest.TestCase):
         for command, error, expected in (
                 ("G28 X", "No trigger on x after full movement", "No trigger on x after"),
                 ("HOME_Y", "No trigger on y1 after full movement", "No trigger on y after"),
-                ("G28 W", "Error during homing x: timeout", "No trigger on x after"),
-                ("G28 W", "Communication timeout", "No trigger on z after"),
+                ("G28 W", "Error during homing x: timeout", "No trigger on probe after"),
+                ("HOME_XY", "Klipper is not running", "No trigger on probe after"),
                 ("SHAPER_CALIBRATE AXIS=x", "Invalid lis2dw12 id (got 0 vs 44)", "cali_x:Invalid lis2dw12 id"),
                 ("SPECIALIZED_TEST_RESONANCES AXIS=Y IS_SAVE=0", "nothing measured", "cali_y:Invalid lis2dw12 id"),
                 ("SHAPER_CALIBRATE AXIS=x", "No trigger on y after full movement", "No trigger on y after"),
@@ -258,6 +258,10 @@ class Commands(unittest.TestCase):
         self.assertEqual(["CUT_TIP"] + moves, self.script(script))
         self.klipper.objects["toolhead"]["homed_axes"] = "xy"
         self.assertEqual(["G28", "CUT_TIP"] + moves, self.script(script))
+        self.screen.active = True       # paused, and the part stands on the bed
+        self.assertIn("during a print", self.script(script))
+        self.assertEqual([], self.klipper.ran)
+        self.screen.active = False
         self.klipper.objects["ace"] = {"ace_pro_enabled": True, "current_index": 1}
         self.klipper.objects["ace_instance_0"] = {"connection_state": "connected", "slots": []}
         self.klipper.instances = [0]

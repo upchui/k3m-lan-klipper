@@ -263,7 +263,11 @@ class Screen:
 
     def home_first(self):
         homed = (self.klipper.status.get("toolhead") or {}).get("homed_axes", "")
-        return [] if set("xyz") <= set(homed) else ["G28"]
+        if set("xyz") <= set(homed):
+            return []
+        if self.active:     # the nozzle would go down onto the part
+            raise KlipperError("Must home axis first, not possible during a print")
+        return ["G28"]
 
     async def resonances(self, line):
         """X goes out as Klipper's command, Y as one of GoKlipper. print_calibration.py keeps
