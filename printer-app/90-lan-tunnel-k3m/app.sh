@@ -5,7 +5,7 @@
 #
 #   7003 main MCU    7005 nozzle MCU    7010 ACE Pro
 #   7020 the printer's screen: what it says to GoKlipper goes to the server
-#   7021 print files for the screen, see files.py
+#   7021 print files for the screen and the spools of the box, see files.py
 #
 # Whoever gets into the tunnel controls motors and heaters. So it only listens on one
 # wired address, the one it is given or the only one the printer has, only accepts the
@@ -13,7 +13,8 @@
 # door.py. Without a key, for example if the app was installed by hand, only the address counts.
 #
 # Runs in BusyBox ash. Writes to /tmp only, except for one link in the folder of
-# the print files, and deletes old logs of gkapi in /tmp.
+# the print files and for the spools of the filament box, which files.py keeps in
+# GoKlipper's own settings. Deletes old logs of gkapi in /tmp.
 # shellcheck shell=dash
 
 # shellcheck source=/dev/null

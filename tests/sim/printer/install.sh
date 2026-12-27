@@ -26,6 +26,7 @@ echo 20261214_01_test > /useremain/rinkhals/test/.version
 mkdir -p /useremain/dev /useremain/app/gk/gcodes /userdata/app/gk/config /userdata/app/gk/printer_data/config
 echo 2.5.3.4 > /useremain/dev/version
 printf '{\n  "modelId" : "20026"\n}\n' > /userdata/app/gk/config/api.cfg
+echo '{"auto_refill":true,"flush_multiplier":1.5}' > /userdata/app/gk/config/ams_config.cfg
 cat > /userdata/app/gk/printer_data/config/printer.generated.cfg << 'EOF'
 # made by GoKlipper
 [extruder]

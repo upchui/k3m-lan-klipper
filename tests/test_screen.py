@@ -10,6 +10,7 @@ import unittest
 
 import harness
 
+SPOOLS = "/userdata/app/gk/config/ams_config.cfg"
 GCODES = "/useremain/app/gk/gcodes/"
 SERVER = "/opt/printer_data/gcodes/"
 
@@ -73,8 +74,9 @@ G4 P4000
 """
 
 
-sys.path.insert(0, str(harness.ROOT / "docker/klipper/screen"))
+sys.path[:0] = [str(harness.ROOT / part) for part in ("docker/klipper/screen", "printer-app/90-lan-tunnel-k3m")]
 import gcode    # noqa: E402
+import spools   # noqa: E402
 import status   # noqa: E402
 
 
@@ -123,6 +125,32 @@ class Files(unittest.TestCase):
             self.assertEqual(expected, lines.count("M117"))
             # Whatever prints this moves nothing
             self.assertEqual([], [line for line in lines if line and line[0] != ";" and line != "M117"])
+
+    def test_which_side_of_the_spools_counts(self):
+        red, blue, petg = ("PLA", [255, 0, 0]), ("PLA+", [0, 0, 255]), ("PETG", [255, 0, 0])
+
+        def slot(spool=("Unknown", [0, 0, 0]), **fields):
+            return dict({"status": "ready", "rfid": False, "material": spool[0], "color": spool[1]}, **fields)
+        nothing = {}, {}
+        for case, here, printer, last, expected in (
+                ("the same", slot(red), red, red, nothing),
+                ("changed on the server", slot(blue), red, red, ({}, {0: blue})),
+                ("changed on the printer", slot(red), blue, red, ({0: blue}, {})),
+                ("changed on both", slot(petg), blue, red, ({0: blue}, {})),
+                ("never compared", slot(red), blue, None, ({}, {0: red})),
+                ("only on the server", slot(red), None, None, ({}, {0: red})),
+                ("only on the printer", slot(), red, None, ({0: red}, {})),
+                ("taken out and put back", slot(), red, red, ({0: red}, {})),
+                ("nobody knows", slot(), None, None, nothing),
+                ("empty", slot(status="empty"), red, None, nothing),
+                ("with a chip", slot(blue, rfid=True), red, blue, nothing)):
+            before = None if last is None else {0: last}
+            self.assertEqual(expected, spools.compare([here], {0: printer} if printer else {}, before), case)
+
+    def test_spools_of_the_printers_file(self):
+        self.assertEqual(("PLA+", [1, 2, 255]), spools.on_printer({"type": 'PLA+"\n', "color": [1, 2, 300, 9]}))
+        for entry in {}, None, {"type": "", "color": [1, 2, 3]}, {"type": "PLA", "color": [1]}, {"type": 5, "color": []}:
+            self.assertIsNone(spools.on_printer(entry), entry)
 
     def test_other_spools(self):
         """Every T command changes. A file with one colour has none, so it gets one."""
@@ -368,6 +396,7 @@ class Screen(unittest.TestCase):
             self.stack.query("ace_instance_0")["slots"][2][name] for name in ("color", "material", "temp")))
         self.screen.wait("the spool", lambda s: s["filament_hub"]["filament_hubs"][0]["slots"][2]["type"] == "PETG")
         self.assertEqual([1, 2, 3], self.screen.ask("filament_hub/filament_info", id=0, index=2)["color"])
+        self.spools_in_both_places()
         for refill in 1, 0:
             self.screen.ask("filament_hub/set_config", auto_refill=refill)
             self.assertEqual(refill, self.screen.ask("filament_hub/get_config")["auto_refill"])
@@ -389,6 +418,37 @@ class Screen(unittest.TestCase):
         self.screen.wait("the dryer's end", lambda s: dryer(s)[0] == "stop")
         self.stack.gcode("SET_PIN PIN=ACE_Pro VALUE=0")
         self.screen.wait("the spool holder", lambda s: s["filament_hub"]["filament_hubs"] is None)
+
+    def spools_in_both_places(self):
+        """GoKlipper's own file, which it reads when the tunnel is closed."""
+        def kept():
+            return json.loads(self.stack.printer("cat " + SPOOLS))
+
+        def soon(what, condition):
+            for _ in range(60):
+                if condition():
+                    return
+                time.sleep(.25)
+            self.fail("%s: %s, %s" % (what, kept(), self.stack.query("ace_instance_0")["slots"]))
+
+        def here(index):
+            slot = self.stack.query("ace_instance_0")["slots"][index]
+            return slot["material"], slot["color"]
+        soon("from the screen", lambda: kept().get("filaments", {}).get("2", {}).get("type") == "PETG")
+        self.stack.gcode('ACE_SET_SLOT INSTANCE=0 INDEX=2 COLOR=9,8,7 MATERIAL="PLA High Speed" TEMP=215')
+        soon("from Mainsail", lambda: kept()["filaments"]["2"] == {
+            "type": "PLA High Speed", "color": [9, 8, 7], "colors": [[9, 8, 7, 255]], "icon_type": 0})
+        self.assertEqual((True, 1.5), (kept()["auto_refill"], kept()["flush_multiplier"]))
+        # While the tunnel was closed, somebody has changed it on the printer
+        changed = kept()
+        changed["filaments"]["2"] = {"type": "ABS", "color": [1, 1, 1]}
+        self.write("printer", SPOOLS, json.dumps(changed))
+        self.stack.exec("klipper", "sh", "-c", """for p in /proc/[0-9]*; do
+            ! tr '\\0' ' ' < $p/cmdline | grep -q '/python /opt/scree[n] ' || kill ${p#/proc/}; done""")
+        soon("from the printer", lambda: here(2) == ("ABS", [1, 1, 1]))
+        self.screen.close()
+        self.screen = Gkapi(self.stack)
+        self.screen.subscribe()
 
     def test_8_a_stop_while_a_print_prepares(self):
         """The simulated nozzle heats for minutes here. Neither that nor the rest of G9111

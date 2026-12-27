@@ -13,6 +13,8 @@ follows directly after the line that has its "size":
   {"do": "delete", "name": ...}
   {"do": "get", "path": ...}                   a print file of the printer or of its USB stick
   {"do": "show", "path": ...}                  Klipper has started to print this file
+  {"do": "spools"}                             what GoKlipper knows of the filament box: {"spools": {slot: spool}}
+  {"do": "set_spools", "spools": {slot: spool}}   only while GoKlipper does not run, it would overwrite them
 """
 import json
 import os
@@ -22,6 +24,9 @@ import sys
 
 READABLE = "/useremain/", "/mnt/udisk/"
 KINDS = ".gcode", ".acm"        # .acm: which spool the screen chose for each colour
+
+# GoKlipper keeps the spools without a chip in here, beside other settings
+SPOOLS = "/userdata/app/gk/config/ams_config.cfg"
 
 GKAPI = "127.0.0.1", 18086      # where the screen asks for everything
 
@@ -40,6 +45,37 @@ def show(path):
             if not part:
                 raise ValueError("gkapi does not answer")
             data += part
+
+
+def read_spools():
+    """All settings of the file. Without it, or if it is damaged, GoKlipper starts with its own."""
+    try:
+        with open(SPOOLS) as file:
+            settings = json.load(file)
+        if isinstance(settings, dict):
+            if not isinstance(settings.get("filaments"), dict):
+                settings["filaments"] = {}
+            return settings
+    except (FileNotFoundError, ValueError):
+        pass
+    return None
+
+
+def write_spools(spools):
+    settings = read_spools()
+    if settings is None:
+        raise ValueError("%s is not readable" % SPOOLS)
+    for slot, spool in spools.items():
+        if slot not in ("0", "1", "2", "3"):
+            raise ValueError("not a slot: %s" % slot)
+        settings["filaments"][slot] = spool
+    part = SPOOLS + ".part"
+    with open(part, "w") as file:
+        json.dump(settings, file, separators=(",", ":"))
+        file.flush()
+        os.fsync(file.fileno())     # the power may go at any time
+    os.chmod(part, os.stat(SPOOLS).st_mode & 0o777)
+    os.replace(part, SPOOLS)
 
 
 def inside(directory, name):
@@ -69,6 +105,11 @@ def answer(request, directory, source, target):
         return None
     if do == "show":
         show(request["path"])
+        return {}
+    if do == "spools":
+        return {"spools": (read_spools() or {}).get("filaments", {})}
+    if do == "set_spools":
+        write_spools(request["spools"])
         return {}
     path = inside(directory, request["name"])
     if do == "delete":

@@ -413,6 +413,20 @@ echo 'sleep 4; touch /tmp/moonraker' > /tmp/moonraker.sh""" % (app, app))
         self.assertEqual({}, ask(dict(do="delete", name="b/c.gcode"))[0])
         self.assertEqual("preview.png", self.box.sh("ls /tmp/files").strip())
 
+        # The spools, in GoKlipper's settings
+        path = "/userdata/app/gk/config/ams_config.cfg"
+        self.assertEqual({"spools": {}}, ask(dict(do="spools"))[0])
+        spool = {"type": "PLA+", "color": [1, 2, 3]}
+        self.assertEqual({}, ask(dict(do="set_spools", spools={"1": spool}))[0])
+        self.assertEqual({"spools": {"1": spool}}, ask(dict(do="spools"))[0])
+        self.assertEqual({"auto_refill": True, "flush_multiplier": 1.5, "filaments": {"1": spool}},
+                         json.loads(self.box.sh("cat " + path)))
+        self.assertIn("not a slot", ask(dict(do="set_spools", spools={"9": spool}))[0]["error"])
+        self.box.sh("echo damaged > " + path)
+        self.assertEqual({"spools": {}}, ask(dict(do="spools"))[0])
+        self.assertIn("not readable", ask(dict(do="set_spools", spools={"1": spool}))[0]["error"])
+        self.assertEqual("damaged", self.box.sh("cat " + path).strip())
+
     # Installing
 
     def test_installing_the_package_does_not_start_it(self):

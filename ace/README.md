@@ -99,19 +99,52 @@ manufacturers, so measure. Then:
 This fallback is written down only. No ACE, real or simulated, has been used with
 it.
 
+## Spools on both sides
+
+What is set on the page "ACE Pro", on the printer's screen or with Anycubic's own software is
+the same everywhere. The ACE itself only reads tags, nobody can store anything in it. For
+spools without a tag, Anycubic's software keeps material and color in a file on the printer:
+
+- A change on the page or on the screen is written to that file after about a second. So it is
+  still there when the tunnel is closed and Anycubic's software runs again.
+- What was changed there while the tunnel was closed comes to Klipper when it opens again.
+- A spool that is taken out and put back keeps its material and color, as with Anycubic's
+  software.
+
+The printer's screen writes "PLA" on every kind of PLA, also on PLA+ or PLA Silk. That is how
+Anycubic made it, the full name is kept behind it. But whoever changes such a spool on the screen,
+even only its color, sets it to plain PLA. So change those on the page.
+
+If both sides were changed while the tunnel was closed, the printer's side counts. The first time,
+when nothing is known about before, Klipper's side counts, if it has a material for the slot.
+
+This needs version 0.6.0 of the tunnel app: install it again on the page "Setup" after an
+update. It is done by [spools.py](../docker/klipper/screen/spools.py), which does not run with
+`SCREEN=0`, and only for the first ACE.
+
 ## Spools in OrcaSlicer
 
 OrcaSlicer can take over material and color of the slots. Moonraker keeps them in its database
-under `lane_data`, where OrcaSlicer looks (read in the source of 2.5.4, not yet tried with the
-program):
+under `lane_data`, where OrcaSlicer looks (tried with OrcaSlicer 2.5.4 and the emulated printer):
 
 1. In the printer's settings, set "Printer Agent" to "Moonraker", and as host Mainsail's
    address.
 2. Click the button "Synchronize filament list from AMS" at the list of filaments.
 
-OrcaSlicer picks a preset by the material only, not by the maker. T0 is the first slot. A
-spool without an RFID tag needs its material and color set on the page "ACE Pro" or on the
-printer's screen first.
+OrcaSlicer then picks Anycubic's presets for the Kobra 3 Max, T0 is the first slot:
+
+| Material of the slot | Preset |
+|---|---|
+| PLA, also PLA SE and PLA Marble | Anycubic PLA |
+| PLA+, PLA High Speed, PLA Matte, PLA Silk | the one with this name |
+| PLA Glow | Anycubic PLA Luminous |
+| PETG, ABS, TPU, PEBA 95A | the one with this name |
+| ASA | Anycubic ASA, but there is none for the 0.4 nozzle: Generic ASA, after a message |
+| others, as PC, PA or PLA-CF | a generic one, Anycubic has none |
+
+A spool without an RFID tag needs its material and color set on the page "ACE Pro" or on the
+printer's screen first. The printer's screen only offers PLA, PETG, ABS and other basic
+materials, the page has all of the table.
 
 This is done by [k3m_lanes.py](../docker/moonraker/k3m_lanes.py). The driver's own "lane sync" does
 the same, but expects Moonraker in its own container. It is off in the default config. In an

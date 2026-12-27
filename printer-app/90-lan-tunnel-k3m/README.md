@@ -11,7 +11,7 @@ controls that Klipper.
 | 7005 | nozzle MCU, `/dev/ttyS0` |
 | 7010 | ACE Pro, found by its USB id `28e9:018a` |
 | 7020 | the printer's screen: what it says to GoKlipper, `/tmp/unix_uds1` |
-| 7021 | print files for the screen, see `files.py` |
+| 7021 | print files for the screen and the spools of the filament box, see `files.py` |
 
 > **Read this first.** It prints on a real Kobra 3 Max, so far on one. For the
 > first time, follow [docs/first-start.md](../../docs/first-start.md).

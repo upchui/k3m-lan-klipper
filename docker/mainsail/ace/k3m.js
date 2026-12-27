@@ -343,6 +343,7 @@ Vue.createApp = component => {
             const values = data.call(this);
             values.translations.en.k3m = EN;
             values.translations.de = DE;
+            values.materialOptions['PEBA 95A'] = 230;     // Anycubic has it, and a preset for it
             values.currentLanguage = navigator.language.startsWith('de') ? 'de' : 'en';
             return { ...values, dryerPresets: PRESETS, aceEnabled: null, backup: false, purge: {}, purgeWish: null, dryerSeconds: 0, loadingSoon: null, printing: false, waiting: false, hint: '' };
         },

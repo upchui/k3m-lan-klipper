@@ -17,6 +17,7 @@ import time
 import boxes
 import gcode
 import link
+import spools
 import status
 import store
 
@@ -53,7 +54,7 @@ def log(text):
     print("screen: %s" % text, flush=True)
 
 
-class KlipperError(Exception):
+class KlipperError(RuntimeError):
     pass
 
 
@@ -161,8 +162,8 @@ class Print:
 
 
 class Screen:
-    def __init__(self, klipper, files):
-        self.klipper, self.files, self.link = klipper, files, None
+    def __init__(self, klipper, files, box):
+        self.klipper, self.files, self.spools, self.link = klipper, files, box, None
         self.print = Print()
         self.requests = {name: method.__get__(self) for name, method in self.methods.items()}
         self.requests.update(boxes.Boxes(klipper).methods)
@@ -399,6 +400,7 @@ class Screen:
                     task.add_done_callback(tasks.discard)
                 self.link = link.Link(reader, writer, receive)
                 self.wanted, self.sent, self.files.there, self.known = {}, {}, None, False
+                self.spools.printer = None      # GoKlipper may have been running
                 tasks.add(asyncio.create_task(self.report()))
                 message = "connected"
                 if message != last:
@@ -424,8 +426,10 @@ class Screen:
 async def main(address):
     klipper = Klipper()
     files = store.Store(address, FILES_PORT)
-    screen = Screen(klipper, files)
-    await asyncio.gather(klipper.stay_connected(), files.stay_synced(), screen.stay_connected(address))
+    box = spools.Spools(klipper, files)
+    screen = Screen(klipper, files, box)
+    await asyncio.gather(klipper.stay_connected(), files.stay_synced(), box.stay_synced(),
+                         screen.stay_connected(address))
 
 
 if __name__ == "__main__":

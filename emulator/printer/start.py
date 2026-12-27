@@ -429,6 +429,7 @@ class Printer:
         elif name == "slot":
             slot = self.ace.box.slots[int(arguments["index"])]
             slot.empty = bool(arguments.get("empty", slot.empty))
+            slot.chip = bool(arguments.get("chip", slot.chip))
             slot.kind = str(arguments.get("type", slot.kind))
             slot.color = [int(c) & 255 for c in arguments.get("color", slot.color)][:3]
         else:

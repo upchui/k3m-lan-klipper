@@ -39,6 +39,7 @@ def crc16_mcrf4xx(data):
 class Slot:
     def __init__(self, kind, color):
         self.kind, self.color, self.empty = kind, list(color), False
+        self.chip = True        # that says what it is
         self.tip = 0.0          # where the filament ends
         self.left = SPOOL       # on the spool
 
@@ -77,6 +78,7 @@ class Box:
         for slot, was in zip(self.slots, view["slots"]):
             slot.kind, slot.color, slot.empty = was["type"], was["color"], was["empty"]
             slot.tip, slot.left = was["tip"], was["left"] * SPOOL
+            slot.chip = was.get("chip", True)
 
     def new_spool(self, index):
         slot = self.slots[index]
@@ -121,7 +123,7 @@ class Box:
 
     def slot_status(self, index):
         slot = self.slots[index]
-        known = bool(self.rfid) and not slot.empty
+        known = bool(self.rfid) and slot.chip and not slot.empty
         return dict(index=index, status="empty" if slot.empty else "ready",
                     sku="EMULATED-%d" % index if known else "", brand="AC" if known else "",
                     type=slot.kind if known else "", color=slot.color if known else [0, 0, 0],
@@ -211,7 +213,7 @@ class Box:
     def view(self):
         """For the 3D view."""
         return dict(self.status(), assist=self.assist, head=HEAD, hub=HUB, slots=[
-            dict(type=s.kind, color=s.color, empty=s.empty, tip=round(s.tip, 1),
+            dict(type=s.kind, color=s.color, empty=s.empty, chip=s.chip, tip=round(s.tip, 1),
                  left=round(s.left / SPOOL, 4)) for s in self.slots])
 
 

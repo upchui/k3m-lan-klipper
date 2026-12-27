@@ -103,13 +103,17 @@ print(json.dumps([problems(dict(info, model="K3M", wired=["192.0.2.10"], free_kb
         self.assertEqual([[]] * 4 + [[["printing", ""]]] * 4, found)
 
     def test_6_spools_for_orcaslicer(self):
-        """What OrcaSlicer reads, also after a change of a spool."""
+        """What OrcaSlicer reads, also after a change of a spool. By the filament_id it picks
+        Anycubic's preset, and without one a generic one."""
         def lanes():
             return self.http("/server/database/item?namespace=lane_data")["value"]
 
         self.assertEqual({"lane%d" % n: str(n - 1) for n in (1, 2, 3, 4)},
                          {key: lane["lane"] for key, lane in lanes().items()})
-        for color, material, expected in ("255,128,0", "PETG", "#FF8000"), ("0,0,255", "PLA", "#0000FF"):
+        for color, material, expected, preset in (
+                ("255,128,0", "PETG", "#FF8000", "OFo6n2pB"), ("0,0,254", "PLA+", "#0000FE", "OFnmp6rt"),
+                ("0,255,0", "PLA-HS", "#00FF00", "OFjVOWfJ"), ("9,9,9", "PLA-CF", "#090909", None),
+                ("0,0,255", "PLA", "#0000FF", "OFmjN2bc")):
             self.stack.gcode('ACE_SET_SLOT INSTANCE=0 INDEX=2 COLOR=%s MATERIAL="%s" TEMP=230' % (color, material))
             for _ in range(20):
                 lane = lanes()["lane3"]
@@ -117,6 +121,7 @@ print(json.dumps([problems(dict(info, model="K3M", wired=["192.0.2.10"], free_kb
                     break
                 time.sleep(0.25)
             self.assertEqual((material, expected, 230), (lane["material"], lane["color"], lane["nozzle_temp"]))
+            self.assertEqual(preset, lane.get("filament_id"))
         self.assertNotIn("lane sync unavailable", self.stack.klippy_log())
 
     def test_6b_a_reset_that_reaches_nobody_does_not_count(self):
