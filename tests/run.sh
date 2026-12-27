@@ -12,13 +12,15 @@ echo "== shellcheck"
 docker run --rm -v "$PWD:/repo:ro" -w /repo "$SHELLCHECK_IMAGE" -x \
     $(grep -rlIE '^#!/bin/(ba)?sh' --exclude-dir=.git --exclude-dir=dist --exclude='*.py' .)
 
-echo "== build"
+echo "== build as a user does"
+# In the top folder and without any settings, also if this copy of the repo has an .env
+docker compose --env-file /dev/null --progress quiet build
+
+echo "== build for the tests"
 # Placeholders: the settings are only needed to read the Compose files
 PRINTER_IP=192.0.2.10 SERVER_IP=192.0.2.11 SUBNET=192.0.2.0/24 WEB_BIND=127.0.0.1 TRUSTED_CLIENTS=192.0.2.0/24 \
     docker compose --progress quiet --env-file versions.env \
     -f docker/stack.yaml -f tests/compose.yaml build
-# What a user runs reads the same files in another way, and without any settings
-docker compose config --quiet
 docker compose -f emulator/compose.yaml config --quiet
 
 echo "== tests"
