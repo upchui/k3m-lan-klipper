@@ -172,7 +172,8 @@ class Watch:
     @staticmethod
     def say(klipper, text):
         print("ace: " + text, flush=True)
-        reconnect.respond(klipper, ("echo", text))
+        # The driver has a dialog about a box that does not answer. That is settled now
+        reconnect.respond(klipper, ("command", "action:prompt_end"), ("echo", text))
 
 
 def main():
