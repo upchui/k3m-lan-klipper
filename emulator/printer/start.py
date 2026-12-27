@@ -443,6 +443,8 @@ class Printer:
         elif name == "slot":
             slot = one.box.slots[int(arguments["index"])]
             slot.empty = bool(arguments.get("empty", slot.empty))
+            slot.left = float(arguments.get("left", slot.left))
+            slot.tail = float(arguments.get("tail", slot.tail))
             slot.chip = bool(arguments.get("chip", slot.chip))
             slot.kind = str(arguments.get("type", slot.kind))
             slot.color = [int(c) & 255 for c in arguments.get("color", slot.color)][:3]

@@ -44,6 +44,7 @@ class Slot:
         self.chip = True        # that says what it is
         self.tip = 0.0          # where the filament ends
         self.left = SPOOL       # on the spool
+        self.tail = 0.0         # where the other end is, once it has left the spool
 
 
 class Box:
@@ -67,14 +68,16 @@ class Box:
     def push(self, slot, mm):
         """Move the filament of a slot. Returns how far it got."""
         if mm > 0:
-            blocked = any(s is not slot and s.tip > HUB for s in self.all_slots())
-            mm = min(mm, slot.left, max(0, HUB - slot.tip) if blocked else mm)
+            blocked = any(s is not slot and s.tip > HUB >= s.tail for s in self.all_slots())
+            mm = min(mm, max(0, HUB - slot.tip) if blocked else mm)
             if self.world.nozzle.temp < 170:  # cannot leave through a cold nozzle
                 mm = min(mm, max(0, HEAD + 60 - slot.tip))
         else:
             mm = max(mm, -slot.tip)
         slot.tip += mm
         slot.left -= mm
+        if slot.left < 0:       # the end comes off the spool and follows
+            slot.tail, slot.left = slot.tail - slot.left, 0.0
         return mm
 
     def all_slots(self):
@@ -85,11 +88,11 @@ class Box:
         for slot, was in zip(self.slots, view["slots"]):
             slot.kind, slot.color, slot.empty = was["type"], was["color"], was["empty"]
             slot.tip, slot.left = was["tip"], was["left"] * SPOOL
-            slot.chip = was.get("chip", True)
+            slot.chip, slot.tail = was.get("chip", True), was.get("tail", 0.0)
 
     def new_spool(self, index):
         slot = self.slots[index]
-        slot.tip, slot.left, slot.empty = 0.0, SPOOL, False
+        slot.tip, slot.tail, slot.left, slot.empty = 0.0, 0.0, SPOOL, False
 
     def load(self, index):
         """By hand: pull everything out, then push one filament (or none) to the nozzle."""
@@ -116,7 +119,9 @@ class Box:
             # What went through the nozzle is gone
             slot.tip = min(slot.tip, HEAD + 60)
             slot.empty = slot.empty or slot.left <= 0
-        loaded = next((s for s in self.all_slots() if s.tip >= HEAD), None)
+            if slot.tail >= GEARS:  # nothing holds the last piece any more
+                slot.tip = slot.tail = 0.0
+        loaded = next((s for s in self.all_slots() if s.tip >= HEAD > s.tail), None)
         self.world.filament = loaded is not None
         if loaded:
             self.world.color = int.from_bytes(bytes(loaded.color))
@@ -222,7 +227,7 @@ class Box:
         """For the 3D view."""
         return dict(self.status(), assist=self.assist, head=HEAD, hub=HUB, slots=[
             dict(type=s.kind, color=s.color, empty=s.empty, chip=s.chip, tip=round(s.tip, 1),
-                 left=round(s.left / SPOOL, 4)) for s in self.slots])
+                 tail=round(s.tail, 1), left=round(s.left / SPOOL, 4)) for s in self.slots])
 
 
 # usbredirproto.h
