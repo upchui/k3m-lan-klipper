@@ -290,6 +290,9 @@ These are the macros of the K3M config, see ACEPRO's README for their options.
   measures nothing, these switches decide. To measure for one print, switch it off and on again.
   Without these switches your config is from before they
   existed, see "Update".
+- **LIVE VIEW** in the menu shows what Klipper sends to the printer: the path of the nozzle, the
+  temperatures, each command and statistics about the connection. It only listens and cannot
+  control anything. It does not show a second ACE Pro. `LIVE_VIEW=0` in `.env` switches it off.
 - **Quiet, Standard, Sport**: the three speeds of the printer's screen are also in Mainsail, below
   the slider for the speed in the panel "Toolhead". You can change them during a print, and both
   places show the same.

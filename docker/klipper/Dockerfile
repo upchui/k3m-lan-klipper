@@ -36,14 +36,16 @@ COPY config/ /src/config/
 RUN /src/config/build-config.sh /src/acepro /src/mainsail-config /opt/default-config
 
 FROM ${PYTHON_RUN_IMAGE}
+# tcpdump listens for the page "LIVE VIEW", without root
 RUN apt-get update \
- && apt-get install -y --no-install-recommends openssh-client socat tini \
+ && apt-get install -y --no-install-recommends libcap2-bin openssh-client socat tcpdump tini \
+ && setcap cap_net_raw=ep "$(command -v tcpdump)" \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=build /opt/venv /opt/venv
 COPY --from=build /opt/klipper /opt/klipper
 COPY --from=build /opt/default-config /opt/default-config
 COPY docker/klipper/tunnel.sh docker/klipper/entrypoint.sh docker/klipper/settings.sh \
-     docker/klipper/healthcheck.py docker/klipper/reconnect.py docker/klipper/ace_watch.py /usr/local/bin/
+     docker/klipper/healthcheck.py docker/klipper/reconnect.py docker/klipper/ace_watch.py docker/klipper/kobra_live.py /usr/local/bin/
 COPY docker/klipper/screen/ /opt/screen/
 COPY docker/klipper/setup/ /opt/setup/
 COPY printer-app/90-lan-tunnel-k3m/ /opt/setup/app/

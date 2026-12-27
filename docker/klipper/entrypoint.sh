@@ -41,6 +41,12 @@ while :; do
     nice /opt/venv/bin/python /opt/setup || true
     sleep 5
 done &
+# The page "LIVE VIEW" in Mainsail. It only listens, and comes last when the server is busy.
+# "any": the printer need not be behind the default route
+[ "${LIVE_VIEW:-1}" = 0 ] || while :; do
+    nice -n 19 /opt/venv/bin/python /usr/local/bin/kobra_live.py -i any --data "$data/run" || true
+    sleep 5
+done &
 
 exec /opt/venv/bin/python /opt/klipper/klippy/klippy.py \
     "$data/config/printer.cfg" \

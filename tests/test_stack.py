@@ -67,7 +67,8 @@ class EndToEnd(unittest.TestCase):
                               ("/setup/", "setup.js"), ("/setup/setup.js", "/server/k3m/setup"),
                               ("/", "/k3m/updates.js"), ("/k3m/updates.js", "/server/k3m/updates"),
                               ("/server/files/config/.theme/navi.json", "/ace/ace.html"),
-                              ("/server/files/config/.theme/navi.json", "/setup/index.html")):
+                              ("/server/files/config/.theme/navi.json", "/setup/index.html"),
+                              ("/server/files/config/.theme/navi.json", "/live/"), ("/live/", "<title>Live view")):
             with urllib.request.urlopen(self.url + path) as reply:
                 self.assertIn(content, reply.read().decode())
         self.assertEqual([], self.http("/server/info")["failed_components"])
@@ -197,7 +198,8 @@ print(json.dumps([restart_for("shutdown", m + "\\nOnce the underlying issue is c
         self.stack.compose("up", "-d", "--no-build", "--pull", "never", "moonraker")
         # A client cannot talk its way in by claiming a trusted address
         forged = {}, {"X-Real-IP": "203.0.113.9"}, {"X-Forwarded-For": "203.0.113.9"}
-        for path, headers in itertools.product(("/printer/gcode/script?script=M117", "/server/k3m/setup"), forged):
+        for path, headers in itertools.product(("/printer/gcode/script?script=M117", "/server/k3m/setup",
+                                                "/live/", "/live/stream"), forged):
             for _ in range(60):
                 try:
                     self.http(path, b"", **headers)
@@ -205,7 +207,7 @@ print(json.dumps([restart_for("shutdown", m + "\\nOnce the underlying issue is c
                 except urllib.error.HTTPError as e:
                     code = e.code
                     e.close()
-                if code != 502:  # Moonraker is still starting
+                if code not in (500, 502):  # Moonraker is still starting
                     break
                 time.sleep(0.5)
             self.assertEqual(401, code)

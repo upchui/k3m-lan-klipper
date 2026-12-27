@@ -32,6 +32,7 @@ services:
       PRINTER_IP: ${PRINTER_IP:-}
       ACE_TUNNEL: ${ACE_TUNNEL:-1}
       SCREEN: ${SCREEN:-1}
+      LIVE_VIEW: ${LIVE_VIEW:-1}
     volumes:
       - config:/opt/printer_data/config
       - gcodes:/opt/printer_data/gcodes

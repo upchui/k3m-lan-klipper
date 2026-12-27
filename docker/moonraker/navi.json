@@ -7,6 +7,13 @@
         "icon": "M2 4h20v16H2zm2 2v12h2.5V6zm4.5 0v12H11V6zm4.5 0v12h2.5V6zm4.5 0v12H20V6z"
     },
     {
+        "title": "LIVE VIEW",
+        "href": "/live/",
+        "target": "embed",
+        "position": 25,
+        "icon": "M2 11h4l3-8 5 17 3.5-9H22v2h-3l-5 13L9 9l-1.6 4H2z"
+    },
+    {
         "title": "Setup",
         "href": "/setup/index.html",
         "target": "embed",

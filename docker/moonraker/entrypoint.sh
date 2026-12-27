@@ -17,10 +17,11 @@ awk -v clients="$TRUSTED_CLIENTS" -v names="${WEB_NAMES:-}" '
 # Mainsail reads its additional menu entries here: the pages for the ACE and the setup
 mkdir -p "$config/.theme"
 navi=$config/.theme/navi.json
-# The second is the default from before there was the page "Setup"
-if [ ! -e "$navi" ] || [ "$(md5sum < "$navi")" = "16aa8b042323cc6496489d5a68d366df  -" ]; then
-    cp /opt/default-config/navi.json "$navi"
-fi
+# Earlier defaults are replaced: the ones from before there was "Setup", and "LIVE VIEW"
+case $([ ! -e "$navi" ] || md5sum < "$navi") in
+    "" | 16aa8b042323cc6496489d5a68d366df* | cca3e3f26c98fa8699e6c0e658ffb17c*)
+        cp /opt/default-config/navi.json "$navi" ;;
+esac
 
 cd /opt/moonraker
 exec /opt/venv/bin/python -m moonraker -d /opt/printer_data
