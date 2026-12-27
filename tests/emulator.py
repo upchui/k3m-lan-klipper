@@ -175,7 +175,7 @@ def klipper(method, timeout=90, **params):
     reply = json.loads(python("klipper", API, json.dumps(
         dict(id=1, method=method, params=params)), str(timeout)))
     if "error" in reply:
-        raise RuntimeError(reply["error"]["message"].split("\n")[0])
+        raise RuntimeError(" / ".join(reply["error"]["message"].split("\n")[:4]))
     return reply["result"]
 
 
@@ -341,7 +341,7 @@ def main():
 
     gcode("TURN_OFF_HEATERS")
     control("ace", box=1, plugged=True)
-    wait("a second filament box", lambda: boxes() == (1, 2), 90)
+    wait("a second filament box", lambda: boxes() == (1, 2) and ready(), 90)
     gcode("G28\nM104 S210\nMOVE_HEAT_POS\nM109 S210", 300)
     gcode("T5", 300)
     tips = [slot["tip"] for slot in box()["slots"] + box()["second"]["slots"]]
@@ -351,7 +351,7 @@ def main():
     gcode("TURN_OFF_HEATERS")
     control("ace", box=1, plugged=False)
     control("ace", plugged=False)
-    wait("printing without a box", lambda: boxes() == (0, 1), 150)
+    wait("printing without a box", lambda: boxes() == (0, 1) and ready(), 150)
     control("load", index=0)    # by hand, as from the spool holder
     gcode("G28\nM104 S210\nMOVE_HEAT_POS\nM109 S210", 300)
     run("docker", "exec", "-i", PROJECT + "-klipper-1", "sh", "-c",
@@ -373,7 +373,7 @@ def main():
     gcode("TURN_OFF_HEATERS")
     control("load", index=2)
     control("ace", plugged=True)
-    wait("the box again", lambda: boxes() == (1, 1), 90)
+    wait("the box again", lambda: boxes() == (1, 1) and ready(), 90)
     gcode("M140 S50\nM109 S210", 200)
 
     control("cable", on=False)
@@ -485,6 +485,8 @@ if __name__ == "__main__":
         main()
     except (RuntimeError, subprocess.SubprocessError, AssertionError):
         print(run("docker", "logs", "--tail", "20", PROJECT + "-printer-1", check=False))
+        print(run("docker", "exec", PROJECT + "-klipper-1", "sh", "-c",
+                  "grep -v Stats /opt/printer_data/logs/klippy.log | tail -n 60", check=False))
         raise
     finally:
         if not args.keep:

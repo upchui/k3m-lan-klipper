@@ -135,7 +135,7 @@ option the driver works as before, it only also says for how long a box has been
 +
 +    def comports(*args, **kwargs):
 +        ports = list(listed(*args, **kwargs))
-+        for line in paths(path):
++        for line in paths(path)[:count(path)]:
 +            if os.path.exists(line):
 +                port = list_ports_common.ListPortInfo(line)
 +                port.description = "ACE"
