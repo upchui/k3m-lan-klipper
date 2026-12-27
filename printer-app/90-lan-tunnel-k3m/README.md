@@ -126,10 +126,22 @@ connected, orange while it is not. Without the tunnel it is not there.
   does not measure. Switched off and on again, it measures the bed for this one print.
 - "PID calibration" and the button "Flow-calibration" of a file work. The results are kept
   without a restart.
-- The vibration compensation is refused. The screen can only
-  show its own messages, so it says "failed" or "inspect the accelerometer", although
-  nothing is broken. Do it in Mainsail, where the result can be saved.
+- The vibration compensation measures X and Y with Klipper. The result is in use at once and kept.
+- Objects can be skipped if the slicer has written their outlines and a preview of 512 x 512
+  dots into the file. Without these, the screen has no button for it.
+- "E-" on the page for moving the axes, and "Retract", cut the filament first, and home the axes
+  for that if necessary. With a spool of the ACE in the nozzle, it goes back into the ACE.
+- "Filament Break Sensor" switches Klipper's sensor, until Klipper starts again. With an ACE it is
+  always on.
+- When nobody has touched the screen for a while, it goes to sleep and switches the motors, the
+  heaters and the fan off, unless Klipper prints or moves something.
+- The size of the nozzle is only shown, it changes nothing in Klipper. Whether a file fits the nozzle
+  is not checked.
 - Firmware updates, power loss recovery and time-lapse need GoKlipper.
+- The screen can only show its own messages. So one of them may name another cause than the
+  real one, which is in Mainsail's console. "Z-axis sensor detection is abnormal" also comes if
+  homing did not work for another reason. Windows without a button to close them stay until the
+  printer is switched off, that is Anycubic's way.
 
 ## It refuses to start when
 

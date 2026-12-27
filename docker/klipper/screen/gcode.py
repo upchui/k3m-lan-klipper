@@ -17,6 +17,7 @@ SETTINGS = re.compile(rb"; ?(?:filament used|paint_info|temperature|nozzle_tempe
                       rb"|filament_colour|extruder_colour|LAYER_COUNT|total.layers|bed_shape)")
 SLICER = re.compile(rb"(?:PrusaSlicer|AnycubicSlicer|Cura_SteamEngine|OrcaSlicer|ACSlicer)")
 DURATION = re.compile(rb"; estimated printing time \(normal mode\) = ([^\n]*)")
+OBJECT = re.compile(rb"\nEXCLUDE_OBJECT_DEFINE [^\n]*?NAME=([^\s;]+)")
 ORIGIN = b"\n; printed from the printer's screen: "
 UNITS = {"d": 86400, "h": 3600, "m": 60, "s": 1}
 
@@ -41,10 +42,15 @@ class PrintFile:
     def __init__(self, path):
         self.size = os.path.getsize(path)
         self.layers, self.left, self.total_time, self.origin = [], [], 0, None
+        self.objects = {}       # their names by Klipper's ones, which are in capitals
         if not self.size:
             return
         with open(path, "rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as data:
             self.layers = positions(data, *LAYER)
+            # Slicers write them before the first layer
+            end = self.layers[0] if self.layers else min(self.size, HEAD)
+            names = [m[1].decode(errors="replace") for m in OBJECT.finditer(data, 0, end)]
+            self.objects = {name.upper(): name for name in names}
             # The order is that of the speed modes: quiet, standard, sport
             self.left = [(m.start(), int(m[1]) / 100, [float(m[n] or m[2]) * 60 for n in (3, 2, 4)])
                          for m in LEFT.finditer(data)]

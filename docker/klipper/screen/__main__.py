@@ -16,10 +16,12 @@ import time
 
 import boxes
 import gcode
+import kept
 import link
 import spools
 import status
 import store
+import words
 
 SOCKET = "/opt/printer_data/run/klippy.sock"
 SCREEN_PORT, FILES_PORT = 7020, 7021
@@ -28,6 +30,7 @@ OBJECTS = ("webhooks", "print_stats", "virtual_sdcard", "gcode_move", "toolhead"
 # Klipper would otherwise only report the fields that are there at the time of the question,
 # and the driver has most of these when a box has answered for the first time
 BOX = ["connection_state", "dryer_status", "firmware", "model", "slots", "status", "temp"]
+FIELDS = {status.SENSOR: ["filament_detected"]}     # it also counts pulses
 EVERY = .25         # seconds between two reports, as GoKlipper does it
 # The three steps of "Auto-leveling", with the macros and temperatures of G9111 in the
 # K3M config. The mesh is of the whole bed, so print_calibration.py keeps it
@@ -39,14 +42,6 @@ LEVELING = {
                      "TEMPERATURE_WAIT SENSOR=extruder MAXIMUM=142", "M106 S0", "G90", "G28 Z"),
     "LEVIQ_PROBE": ("BED_MESH_CALIBRATE PROFILE=screen", "M104 S0", "M140 S0", "MOVE_HEAT_POS"),
     "G9113": ()}        # the end. It does nothing in GoKlipper either
-# The screen only shows errors with words of GoKlipper, and waits forever after others.
-# So one of these comes first if the command or Klipper's message contains the left side
-ERRORS = (("LEVIQ_", "automatic leveling failed"), ("HEATER=extruder", "pid_calibrate extruder interrupted"),
-          ("HEATER=heater_bed", "pid_calibrate heater_bed interrupted"),
-          ("AXIS=x", "cali_x:Invalid lis2dw12 id"), ("AXIS=y", "cali_y:Invalid lis2dw12 id"),
-          ("Extrude below minimum temp", "Extruder must heat up first"))
-# These would need more of GoKlipper than the command
-REFUSED = "SHAPER_CALIBRATE", "TEST_RESONANCES"
 AWAY = {"webhooks": {"state": "startup", "state_message": "Klipper is not running"}}
 
 
@@ -65,6 +60,7 @@ class Klipper:
         self.link = None
         self.status, self.instances, self.nozzle, self.commands = dict(AWAY), [], 0.4, {}
         self.listener = lambda line: None       # gets the lines of the console
+        self.kept = kept.Kept(self)
 
     def receive(self, message):
         if message.get("method") == "status":
@@ -99,14 +95,10 @@ class Klipper:
         there = (await self.call("objects/list"))["objects"]
         self.instances = sorted(int(name[13:]) for name in there if re.fullmatch(r"ace_instance_\d+", name))
         wanted = [name for name in there
-                  if name in OBJECTS or name == "ace" or name.startswith("ace_instance_")]
-        if "configfile" in there:
-            settings = (await self.call("objects/query", {"objects": {"configfile": ["settings"]}}))
-            settings = settings["status"]["configfile"].get("settings") or {}
-            self.nozzle = settings.get("extruder", {}).get("nozzle_diameter", self.nozzle)
+                  if name in OBJECTS or name == "ace" or name in FIELDS or name.startswith("ace_instance_")]
         self.commands = {}
         answer = await self.call("objects/subscribe", {
-            "objects": {name: BOX if name.startswith("ace_instance_") else None for name in wanted},
+            "objects": {name: BOX if name.startswith("ace_instance_") else FIELDS.get(name) for name in wanted},
             "response_template": {"method": "status"}})
         self.status = answer["status"]
         await self.call("gcode/subscribe_output", {"response_template": {"method": "console"}})
@@ -119,6 +111,11 @@ class Klipper:
             if state != known:
                 await self.subscribe()
                 known = state
+                if state == "ready":
+                    try:
+                        await self.kept.restore()
+                    except (KlipperError, LookupError, TypeError) as error:
+                        log("cannot read the size of the nozzle: %s" % error)
             await asyncio.sleep(1)
 
     async def stay_connected(self):
@@ -211,15 +208,18 @@ class Screen:
             return {}
         # Klipper does not call an unknown command an error, and the screen would wait
         for command in (line.split()[0].upper() for line in script.splitlines() if line.strip()):
-            if command in REFUSED or not await self.klipper.has(command):
+            if not await self.klipper.has(command):
                 raise KlipperError("%s is not possible with Klipper on the server" % command)
+        await self.run(script)
+        return {}
+
+    async def run(self, *commands):
         try:
-            await self.klipper.run(script)
+            await self.klipper.run(*commands)
         except KlipperError:
-            if re.search(r"^G91\b", script, re.M):  # its last lines did not run
+            if re.search(r"^G91\b", "\n".join(commands), re.M):  # its last lines did not run
                 await self.klipper.run("G90")
             raise
-        return {}
 
     # Commands that only GoKlipper has, or that mean something else there
 
@@ -248,7 +248,44 @@ class Screen:
         await self.klipper.run("ACE_CHANGE_TOOL TOOL=%d" % (box * 4 + spool))
 
     async def unload(self, line):
-        await self.klipper.run("ACE_CHANGE_TOOL TOOL=-1")
+        """The cutter needs homed axes, and the driver only homes for loading."""
+        now = self.now()["filament_hub"]
+        there = now["filament_present"] or now["current_filament"]
+        await self.klipper.run(*(self.home_first() if there else []), "ACE_CHANGE_TOOL TOOL=-1")
+
+    async def cut_and_unload(self, script):
+        """From the page for moving the axes. The rest of the script pulls the filament out."""
+        now = self.now()["filament_hub"]
+        if now["current_filament"]:
+            await self.unload(script)
+            return
+        commands = script.splitlines()[1:]
+        if now["filament_present"]:
+            commands[:0] = self.home_first() + ["CUT_TIP"]
+        await self.run(*commands)
+
+    def home_first(self):
+        homed = (self.klipper.status.get("toolhead") or {}).get("homed_axes", "")
+        if set("xyz") <= set(homed):
+            return []
+        if self.active:     # the nozzle would go down onto the part
+            raise KlipperError("Must home axis first, not possible during a print")
+        return ["G28"]
+
+    async def resonances(self, line):
+        """X goes out as Klipper's command, Y as one of GoKlipper. print_calibration.py keeps
+        the result, so it needs no SAVE_CONFIG."""
+        if self.active:
+            raise KlipperError("Not possible during a print")
+        axis = re.search(r"\bAXIS=([XY])", line, re.I)[1].upper()
+        await self.klipper.run(*self.home_first(), "SHAPER_CALIBRATE AXIS=" + axis)
+
+    async def sleep(self, line):
+        """The screen sends this when nobody has touched it for a while. It does not see
+        what is started in Mainsail, so that goes on."""
+        answer = await self.klipper.call("objects/query", {"objects": {"idle_timeout": ["state"]}})
+        if not self.active and answer["status"]["idle_timeout"]["state"] != "Printing":
+            await self.klipper.run("M84", "TURN_OFF_HEATERS", "M106 S0")
 
     async def home_xy(self, line):
         await self.klipper.run("G28 X Y")
@@ -260,7 +297,9 @@ class Screen:
         """Klipper would restart, even while it prints."""
 
     commands = {"SDCARD_PRINT_FILE": print_file, "FEED_FILAMENT": load, "UNWIND_FILAMENT": unload,
-                "UNWIND_CUT_FILAMENT": unload, "HOME_XY": home_xy, "HOME_Y": home_y, "SAVE_CONFIG": save}
+                "UNWIND_CUT_FILAMENT": cut_and_unload, "HOME_XY": home_xy, "HOME_Y": home_y,
+                "SAVE_CONFIG": save, "SHAPER_CALIBRATE": resonances,
+                "SPECIALIZED_TEST_RESONANCES": resonances, "SLEEP_MODE": sleep}
 
     async def choose_leveling(self, params, name="BED_MESH"):
         """The button "Leveling". The screen also sends "on" when it opens the page of a file,
@@ -299,14 +338,19 @@ class Screen:
         await self.klipper.run("M106 S%d" % round(params["speed"] * 2.55))
         return {}
 
+    async def set_nozzle(self, params):
+        await self.klipper.kept.save(float(params["S"]))
+        return {}
+
     async def objects_of_the_print(self, params):
         now = self.klipper.status.get("exclude_object") or {}
-        return {"objects": now.get("objects") or [], "excluded_objects": now.get("excluded_objects") or [],
+        excluded = now.get("excluded_objects") or []
+        return {"objects": now.get("objects") or [], "excluded_objects": excluded, "exclude_objects": excluded,
                 "current_object": now.get("current_object") or ""}
 
     async def exclude(self, params):
-        for name in params["excluded_objects"]:
-            await self.klipper.run("EXCLUDE_OBJECT NAME=%s" % name)
+        for name in params["exclude_objects"]:
+            await self.klipper.run('EXCLUDE_OBJECT NAME="%s"' % name)
         return {}
 
     async def emergency_stop(self, params):
@@ -330,7 +374,8 @@ class Screen:
         "fan/set_fan": set_fan, "level/auto_level": choose_leveling, "flow/flow_cali": choose_flow,
         "reson/resonance_detect": choose_resonance, "config/save_config": nothing,
         "exclude_object/get_objects": objects_of_the_print, "exclude_object/set_objects": exclude,
-        "emergency_stop": emergency_stop,
+        "emergency_stop": emergency_stop, "print/set_extru_diameter": set_nozzle,
+        "led/set_led": nothing,     # it has no such light
     }
 
     async def handle(self, request):
@@ -344,7 +389,9 @@ class Screen:
             text = str(error) or type(error).__name__
             command = json.dumps(request.get("params"))[:200]
             log("%s %s: %s" % (method, command, text))
-            text = next((known + ": " for part, known in ERRORS if part in command + text), "") + text
+            text = words.answer(command, text)
+            if text.startswith("No trigger on") and self.link:  # the screen reads most of these in the console
+                self.link.send({"method": "process_gcode_response", "params": {"response": "!! " + text}})
             answer["error"] = {"error": "WebRequestError", "message": text}
         if self.link:
             self.link.send(answer)

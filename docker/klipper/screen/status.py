@@ -1,9 +1,11 @@
 """Klipper's status as GoKlipper would report it."""
+import words
 
 # What gkapi may ask for and what this Klipper does not have
 EMPTY = ("chamber_temp", "cs1237", "fan_generic air_filter_fan", "fan_generic box_fan",
          "foreign_object_detect", "led_pin", "pause_resume/cancel", "verify_heater extrude")
 VERSION = '"v1.4.41"'       # of the MCUs, as GoKlipper reports it with this firmware
+SENSOR = "filament_tracker filament_runout_nozzle"
 FINISHED = "complete", "cancelled", "error"
 
 
@@ -39,7 +41,8 @@ def filament(status, instances):
             "temp": round(box.get("temp") or 0), "slots": [slot(s) for s in box["slots"]],
             "humidity": 0, "filament_model": box.get("model") or "Anycubic Color Engine Pro"})
     loaded = ace.get("current_index", -1) if boxes else -1
-    present = bool(ace.get("toolhead_sensor"))
+    # The ACE driver only knows it while the ACE is switched on
+    present = bool((status.get(SENSOR) or {}).get("filament_detected", ace.get("toolhead_sensor")))
     return {"auto_refill": int(bool(ace.get("endless_spool_enabled"))),
             "current_filament": "%d-%d" % divmod(loaded, 4) if loaded >= 0 else "",
             "cutter_state": 0, "ext_spool": 0 if boxes else 1,
@@ -63,7 +66,7 @@ def translate(status, print_file=None, path="", instances=(), nozzle=0.4):
     sdcard = status.get("virtual_sdcard") or {}
     move = status.get("gcode_move") or {}
     extruder = status.get("extruder") or {}
-    toolhead = status.get("toolhead") or {}
+    toolhead, webhooks = status.get("toolhead") or {}, status.get("webhooks") or {}
     state = stats.get("state", "standby")
     active = state in ("printing", "paused")
     position = sdcard.get("file_position", 0)
@@ -76,6 +79,7 @@ def translate(status, print_file=None, path="", instances=(), nozzle=0.4):
         done, left = print_file.progress(position, speed_mode) if active else (state == "complete", 0)
         if state == "printing" and not layer and layers and not stats.get("print_duration"):
             state = preparing(status)
+    objects, names = status.get("exclude_object") or {}, print_file.objects if print_file else {}
     name = path if stats.get("filename") else ""
     result = {name: {} for name in EMPTY}
     result.update({
@@ -98,7 +102,7 @@ def translate(status, print_file=None, path="", instances=(), nozzle=0.4):
         "print_stats": {
             "filament_used": round(stats.get("filament_used", 0), 1), "filename": name,
             "info": {"current_layer": layer, "total_layer": layers},
-            "message": stats.get("message") or "", "state": state,
+            "message": words.message(stats.get("message") or ""), "state": state,
             "print_duration": int(stats.get("print_duration", 0)),
             "total_duration": int(stats.get("total_duration", 0))},
         "virtual_sdcard": {
@@ -108,9 +112,8 @@ def translate(status, print_file=None, path="", instances=(), nozzle=0.4):
             "is_homing": 0, "progress": round(float(done), 3),
             "remain_time": int(left), "time_left": int(left), "total_time": int(total)},
         "exclude_object": {
-            "current_object": (status.get("exclude_object") or {}).get("current_object") or "",
-            "excluded_objects": [o["name"] if isinstance(o, dict) else o for o in (
-                status.get("exclude_object") or {}).get("excluded_objects") or []],
+            "current_object": names.get(objects.get("current_object"), objects.get("current_object")) or "",
+            "excluded_objects": [names.get(name, name) for name in objects.get("excluded_objects") or []],
             "set_time": 0},
         "toolhead": {
             "axis_maximum": toolhead.get("axis_maximum") or [0] * 4,
@@ -124,8 +127,8 @@ def translate(status, print_file=None, path="", instances=(), nozzle=0.4):
         "mcu": {"mcu_version": VERSION}, "mcu nozzle_mcu": {"mcu_version": VERSION},
         "ota_filament_hub": {"progress": 0, "state": "standby", "version": ""},
         "verify_heater heater_bed": {"err_status": 0, "name": "heater_bed"},
-        "webhooks": {key: (status.get("webhooks") or {}).get(key, "") for key in (
-            "state", "state_message")}})
+        "webhooks": {"state": webhooks.get("state", ""),
+                     "state_message": words.message(webhooks.get("state_message") or "")}})
     return result
 
 

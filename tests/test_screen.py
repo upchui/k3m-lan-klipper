@@ -1,5 +1,7 @@
 """The printer's own screen with Klipper on the server. Anycubic's programs are not
 free, so a small client asks what gkapi asks, on the socket where it asks GoKlipper."""
+import asyncio
+import importlib.util
 import json
 import pathlib
 import subprocess
@@ -78,6 +80,10 @@ sys.path[:0] = [str(harness.ROOT / part) for part in ("docker/klipper/screen", "
 import gcode    # noqa: E402
 import spools   # noqa: E402
 import status   # noqa: E402
+
+spec = importlib.util.spec_from_file_location("screen_program", harness.ROOT / "docker/klipper/screen/__main__.py")
+program = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(program)
 
 
 class Files(unittest.TestCase):
@@ -171,6 +177,155 @@ class Files(unittest.TestCase):
         self.assertEqual("leveling", state(extruder=dict(target=200, temperature=199)))
         self.assertEqual("printing", state(stats=dict(print_duration=3)))
         self.assertEqual("printing", state(virtual_sdcard=dict(file_position=len(FILE))))
+
+
+class Klipper:
+    """Notes what it shall do."""
+
+    def __init__(self):
+        self.objects = {
+            "toolhead": {"homed_axes": "xyz"}, "idle_timeout": {"state": "Ready"},
+            "save_variables": {"variables": {}},
+            "configfile": {"settings": {"extruder": {"nozzle_diameter": .6}}}}
+        self.status, self.instances, self.nozzle, self.ran, self.error = self.objects, [], .4, [], None
+        self.kept = program.kept.Kept(self)
+
+    async def call(self, method, params=None):
+        return {"status": {name: self.objects.get(name, {}) for name in params["objects"]}}
+
+    async def run(self, *commands):
+        self.ran += "\n".join(commands).split("\n")
+        if self.error:
+            raise program.KlipperError(self.error)
+
+    async def has(self, command):
+        return command != "M9960"
+
+
+class Commands(unittest.TestCase):
+    """What becomes of the screen's requests, without a printer."""
+
+    def setUp(self):
+        self.klipper, self.sent = Klipper(), []
+        self.screen = program.Screen(self.klipper, None, None)
+        self.screen.link = type("Link", (), {"send": lambda _, message: self.sent.append(message)})()
+
+    def ask(self, method, **params):
+        self.klipper.ran, self.sent = [], []
+        asyncio.run(self.screen.handle(dict(id=1, method=method, params=params)))
+        answer = self.sent[-1]
+        return self.klipper.ran if "result" in answer else answer["error"]["message"]
+
+    def script(self, script):
+        return self.ask("gcode/script", script=script)
+
+    def test_an_error_has_words_that_the_screen_knows(self):
+        for command, error, expected in (
+                ("G28 X", "No trigger on x after full movement", "No trigger on x after"),
+                ("HOME_Y", "No trigger on y1 after full movement", "No trigger on y after"),
+                ("G28 W", "Error during homing x: timeout", "No trigger on probe after"),
+                ("HOME_XY", "Klipper is not running", "No trigger on probe after"),
+                ("SHAPER_CALIBRATE AXIS=x", "Invalid lis2dw12 id (got 0 vs 44)", "cali_x:Invalid lis2dw12 id"),
+                ("SPECIALIZED_TEST_RESONANCES AXIS=Y IS_SAVE=0", "nothing measured", "cali_y:Invalid lis2dw12 id"),
+                ("SHAPER_CALIBRATE AXIS=x", "No trigger on y after full movement", "No trigger on y after"),
+                ("LEVIQ_PROBE", "No trigger on z after full movement", "automatic leveling failed"),
+                ("PID_CALIBRATE HEATER=extruder", "interrupted", "pid_calibrate extruder interrupted"),
+                ("G1 E25", "Extrude below minimum temp", "Extruder must heat up first")):
+            self.klipper.error = error
+            self.assertTrue(self.script(command).startswith(expected), (command, error))
+            # The screen has no words for homing itself, only for this line of the console
+            console = [m["params"]["response"] for m in self.sent if m.get("method") == "process_gcode_response"]
+            self.assertEqual("No trigger" in expected, bool(console), command)
+
+    def test_a_fault_of_a_heater_has_words_that_the_screen_knows(self):
+        for text, expected in (
+                ("Heater heater_bed not heating at expected rate", "heater_bed heating error"),
+                ("MCU 'nozzle_mcu' shutdown: ADC out of range\nSensor 'extruder' temperature -9 not in range",
+                 "extruder ADC out of range"),
+                # reconnect.py takes care of that, so no window
+                ("Lost communication with MCU 'mcu'", "Lost communication with MCU 'mcu'"), ("", "")):
+            now = status.translate({"webhooks": {"state": "shutdown", "state_message": text},
+                                    "print_stats": {"message": text}})
+            self.assertEqual("shutdown", now["webhooks"]["state"])
+            for found in now["webhooks"]["state_message"], now["print_stats"]["message"]:
+                self.assertTrue(found.startswith(expected) and found.endswith(text), found)
+
+    def test_unloading(self):
+        script = "UNWIND_CUT_FILAMENT\nG91\nG1 E15 F180\nG91\nG1 E-100 F180\nM400\nG90"
+        moves = script.split("\n")[1:]
+        self.assertEqual(moves, self.script(script))    # there is nothing to cut
+        self.klipper.objects[status.SENSOR] = {"filament_detected": True}
+        self.assertEqual(["CUT_TIP"] + moves, self.script(script))
+        self.klipper.objects["toolhead"]["homed_axes"] = "xy"
+        self.assertEqual(["G28", "CUT_TIP"] + moves, self.script(script))
+        self.screen.active = True       # paused, and the part stands on the bed
+        self.assertIn("during a print", self.script(script))
+        self.assertEqual([], self.klipper.ran)
+        self.screen.active = False
+        self.klipper.objects["ace"] = {"ace_pro_enabled": True, "current_index": 1}
+        self.klipper.objects["ace_instance_0"] = {"connection_state": "connected", "slots": []}
+        self.klipper.instances = [0]
+        # The driver only homes for loading
+        for command in script, "UNWIND_FILAMENT ID=0 INDEX=1":
+            self.assertEqual(["G28", "ACE_CHANGE_TOOL TOOL=-1"], self.script(command))
+        self.klipper.objects["ace"]["current_index"] = -1
+        self.assertEqual(["G28", "ACE_CHANGE_TOOL TOOL=-1"], self.script("UNWIND_FILAMENT ID=-1 INDEX=-1"))
+        self.klipper.objects["toolhead"]["homed_axes"] = "xyz"
+        self.assertEqual(["ACE_CHANGE_TOOL TOOL=-1"], self.script("UNWIND_FILAMENT ID=0 INDEX=1"))
+        self.assertEqual(["ACE_FULL_UNLOAD TOOL=6"], self.ask("filament_hub/popup", id=1, index=2))
+
+    def test_resonances(self):
+        self.assertEqual(["SHAPER_CALIBRATE AXIS=X"], self.script("SHAPER_CALIBRATE AXIS=x"))
+        self.klipper.objects["toolhead"]["homed_axes"] = ""
+        self.assertEqual(["G28", "SHAPER_CALIBRATE AXIS=Y"],
+                         self.script("SPECIALIZED_TEST_RESONANCES AXIS=Y IS_SAVE=0"))
+        self.screen.active = True
+        self.assertIn("during a print", self.script("SHAPER_CALIBRATE AXIS=x"))
+        self.assertEqual([], self.klipper.ran)
+
+    def test_sleep_ends_nothing_that_is_running(self):
+        self.assertIn("TURN_OFF_HEATERS", self.script("SLEEP_MODE"))
+        self.klipper.objects["idle_timeout"]["state"] = "Printing"
+        self.assertEqual([], self.script("SLEEP_MODE"))
+        self.klipper.objects["idle_timeout"]["state"] = "Ready"
+        self.screen.active = True
+        self.assertEqual([], self.script("SLEEP_MODE"))
+
+    def test_the_size_of_the_nozzle(self):
+        self.assertEqual(['SAVE_VARIABLE VARIABLE=screen_nozzle VALUE="[0.4, 0.6]"'],
+                         self.ask("print/set_extru_diameter", S=.4))
+        for variables, expected in (({}, .6), ({"screen_nozzle": [.4, .6]}, .4),
+                                    ({"screen_nozzle": [.4, .8]}, .6)):     # the config has changed
+            self.klipper.objects["save_variables"]["variables"] = variables
+            asyncio.run(self.klipper.kept.restore())
+            self.assertEqual(expected, self.klipper.nozzle)
+
+    def test_skipping_objects(self):
+        self.assertEqual(['EXCLUDE_OBJECT NAME="A B"', 'EXCLUDE_OBJECT NAME="C"'],
+                         self.ask("exclude_object/set_objects", exclude_objects=["A B", "C"]))
+        # Klipper writes the names in capitals, and the screen compares them with the file's
+        with tempfile.NamedTemporaryFile("w", suffix=".gcode") as file:
+            file.write("; a\nEXCLUDE_OBJECT_DEFINE NAME=Cube_1 CENTER=1,1\nEXCLUDE_OBJECT_DEFINE NAME=b\n"
+                       ";LAYER_CHANGE\nG1 X1\n")
+            file.flush()
+            print_file = gcode.PrintFile(file.name)
+        now = status.translate({"exclude_object": {"excluded_objects": ["CUBE_1"], "current_object": "B"}}, print_file)
+        self.assertEqual((["Cube_1"], "b"), tuple(
+            now["exclude_object"][name] for name in ("excluded_objects", "current_object")))
+
+    def test_the_filament_sensor(self):
+        sensor = self.klipper.objects[status.SENSOR] = {"enabled": True}
+        self.assertEqual(["SET_FILAMENT_SENSOR SENSOR=filament_runout_nozzle ENABLE=0"],
+                         self.ask("filament_hub/set_config", runout_detect=0))
+        sensor["enabled"] = False
+        self.assertEqual([], self.ask("filament_hub/set_config", runout_detect=0))
+        self.klipper.objects["ace"] = {"ace_pro_enabled": True}
+        self.ask("filament_hub/get_config")
+        self.assertEqual(1, self.sent[-1]["result"]["runout_detect"])
+
+    def test_what_is_not_possible(self):
+        for request in dict(method="gcode/script", script="M9960"), dict(method="ota/start"):
+            self.assertIn("not possible", self.ask(**request))
 
 
 class Gkapi:
