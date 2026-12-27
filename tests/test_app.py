@@ -297,7 +297,7 @@ echo 'sleep 4; touch /tmp/moonraker' > /tmp/moonraker.sh""" % (app, app))
     def test_start_and_stop_while_goklipper_comes_back(self):
         """The background part of "stop" has the MCU ports open while it resets them."""
         hold = """
-            until pid=$(ps | grep '[r]eset-mcu.py' | awk '{print $1}'); [ -n "$pid" ]; do
+            until pid=$(grep -l '[r]eset-mcu.py' /proc/[0-9]*/cmdline 2> /dev/null | cut -d / -f 3); [ -n "$pid" ]; do
                 sleep 0.05
             done
             kill -STOP $pid"""
@@ -309,7 +309,7 @@ echo 'sleep 4; touch /tmp/moonraker' > /tmp/moonraker.sh""" % (app, app))
             self.assertEqual(0, code, out)
             self.wait(lambda: len(self.pids("gklib")) == gklibs
                       and len(self.listeners()) == len(PORTS) * (command == "start"))
-            self.assertEqual("", self.box.sh("ps | grep '[r]eset-mcu.py'; true"))
+            self.assertEqual("", self.box.sh("grep -l '[r]eset-mcu.py' /proc/[0-9]*/cmdline 2> /dev/null; true"))
             time.sleep(3)
             self.assertEqual(gklibs, len(self.pids("gklib")))
             self.app("stop")

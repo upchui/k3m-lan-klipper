@@ -115,6 +115,21 @@ class Setup(unittest.TestCase):
         self.assertEqual(self.before, self.files())
         self.assertEqual("", self.ask()["settings"]["PRINTER_IP"])
 
+    def test_3a_it_sees_the_app_at_work(self):
+        """In the background, "stop" gives the printer back to GoKlipper. Its files are needed until then."""
+        said = self.stack.printer((harness.ROOT / "docker/klipper/setup/common.sh").read_text() + """
+            app=/tmp/useremain/home/rinkhals/apps/$APP
+            mkdir -p $app
+            printf '#!/bin/sh\\nsleep 2\\n' > $app/app.sh
+            chmod +x $app/app.sh
+            $app/app.sh restore &
+            sleep 1
+            working && say while yes
+            wait
+            working || say after no
+            rm -r /tmp/useremain""")
+        self.assertEqual(["while=yes", "after=no"], said.split())
+
     def test_4_install(self):
         job = self.do("install", options=dict(start=True, screen=True, pid=True))
         self.assertDone(job, "connect", "copy", "files", "settings", "start", "server", "klipper")
@@ -167,6 +182,15 @@ class Setup(unittest.TestCase):
         # They are kept, although .env says something else
         self.stack.compose("restart", "klipper")
         self.stack.wait_state("ready")
+        assertSet()
+
+        # "Setup" waits until the printer has its own software back, and only then takes the files away
+        self.assertDone(self.do("install", options=dict(screen=False, ace=True)),
+                        "connect", "copy", "stop", "files", "settings", "server")
+        self.assertEqual(["tunnel.log"], self.stack.printer("ls /tmp/%s" % APP.rsplit("/")[-1]).split())
+        self.assertIn("gklib", self.stack.printer("ps"))
+        self.assertDone(self.do("install", options=dict(start=True, autostart=True, screen=False, ace=True)),
+                        "connect", "copy", "files", "settings", "start", "server", "klipper")
         assertSet()
 
     def test_7_another_key(self):

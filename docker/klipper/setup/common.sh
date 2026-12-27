@@ -1,6 +1,6 @@
 # The start of each script that __main__.py runs on the printer, in BusyBox ash.
 # They answer with lines NAME=VALUE.
-# shellcheck shell=dash disable=SC2009,SC2034
+# shellcheck shell=dash disable=SC2034
 APP=90-lan-tunnel-k3m
 say() {
     echo "$1=$2"
@@ -21,9 +21,11 @@ new_dir=$RINKHALS_HOME/.$APP.new     # __main__.py unpacks the app here
 log_file=/tmp/$APP/tunnel.log
 
 # Rinkhals' menu and web page start and stop the app as well. And "stop" gives the printer
-# back to GoKlipper in the background, which is only done when "restore" is gone
+# back to GoKlipper in the background, which is only done when "restore" is gone. Not with
+# "ps": it cuts its lines after 80 characters. The brackets keep grep from finding itself
 working() {
-    ps | grep -v grep | grep -q -e "$APP/app.sh start" -e "$APP/app.sh stop" -e "$APP/app.sh restore"
+    cat /proc/[0-9]*/cmdline 2> /dev/null | tr '\0' ' ' |
+        grep -q -e "$APP/[a]pp.sh start" -e "$APP/[a]pp.sh stop" -e "$APP/[a]pp.sh restore"
 }
 wait_for_app() {
     waited=0

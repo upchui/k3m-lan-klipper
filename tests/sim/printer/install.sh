@@ -8,11 +8,15 @@ set -eu
 mkdir -p /printer/bin
 cd /printer/bin
 for tool in awk basename cat chmod chrt cp cut date df dirname dmesg find grep head \
-    ifconfig kill ln ls md5sum mkdir mv nice nohup printf ps readlink realpath rm sed \
+    ifconfig kill ln ls md5sum mkdir mv nice nohup printf readlink realpath rm sed \
     setsid sleep sort stty sync tail tar timeout touch tr umount uname usleep wc wget; do
     /sim/busybox --list | grep -qx "$tool" || { echo "BusyBox has no $tool"; exit 1; }
     ln -s /sim/busybox "$tool"
 done
+# The printer's cuts its lines, so whatever comes later in a long command is not found
+# shellcheck disable=SC2016
+printf '#!/bin/sh\n/sim/busybox ps "$@" | cut -c 1-79\n' > ./ps
+chmod +x ./ps
 ln -s /sim/busybox-sh ash
 ln -s /sim/busybox-sh sh
 ln -s "$(command -v jq)" "$(command -v socat)" "$(command -v python3)" "$(command -v unzip)" .

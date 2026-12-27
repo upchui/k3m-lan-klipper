@@ -274,7 +274,7 @@ class Job:
         if self.options.get("pid"):
             self.take_pid_values()
         renew_lines()
-        await asyncio.to_thread(klipper, "gcode/restart")
+        await self.restart_klipper()
         if self.options.get("start"):
             self.step("klipper")
             await self.wait_for_klipper()
@@ -320,6 +320,18 @@ class Job:
             klipper("gcode/script", script="\n".join(lines))
         except (OSError, ValueError) as error:
             self.note("spools", str(error))
+
+    async def restart_klipper(self):
+        """It may be starting right now, because the line to the printer has just ended. Then
+        nobody listens for a moment, and it may have read the old config."""
+        end = time.monotonic() + 30
+        while True:
+            try:
+                return await asyncio.to_thread(klipper, "gcode/restart")
+            except (ConnectionRefusedError, FileNotFoundError):
+                if time.monotonic() > end:
+                    raise
+            await asyncio.sleep(0.5)
 
     async def wait_for_klipper(self):
         end = time.monotonic() + 180
