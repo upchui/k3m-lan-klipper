@@ -131,10 +131,10 @@ answer is in [docs/open-questions.md](docs/open-questions.md).
 
 ## Setup
 
-For the very first time, follow [docs/first-start.md](docs/first-start.md)
-instead. It contains these steps, in a safe order.
+You need a Kobra 3 Max with [Rinkhals](https://github.com/rinkhals-community/Rinkhals) and a network
+cable, see [Requirements](#requirements). The printer has to be idle.
 
-**Server**
+### 1. Start the server
 
 ```sh
 git clone https://github.com/upchui/k3m-lan-klipper.git
@@ -142,43 +142,58 @@ cd k3m-lan-klipper
 docker compose up -d
 ```
 
-The first start builds everything and takes some minutes. Then open the address of the
-server in the browser, `http://ADDRESS_OF_SERVER`: that is Mainsail. It also comes back by
-itself when the server restarts.
+The first start takes some minutes. No settings are needed.
 
-- **No settings are needed.** Another port than 80 and a few more are in
-  [.env.example](.env.example).
+### 2. Connect the printer
+
+Open `http://ADDRESS_OF_SERVER` in the browser and click **"Setup"** in the menu. Enter:
+
+| Field | Value |
+|---|---|
+| Address of the printer | the IP address of its network cable |
+| User | `root` |
+| Password | `rockchip`, the default with Rinkhals |
+
+Then press **"Check the printer"**. This only looks and changes nothing.
+
+![Address, user and password on the page "Setup"](docs/images/setup-1-connect.png)
+
+### 3. Install
+
+Press **"Install"**. The page puts the app on the printer, stops GoKlipper, and connects Klipper.
+
+![What the page has found, the settings, and the button "Install"](docs/images/setup-2-install.png)
+
+> [!IMPORTANT]
+> **The first time**, switch "Start the tunnel now" off before you install, and go on with
+> [step 2 of docs/first-start.md](docs/first-start.md#2-connect-no-heating-no-movement). Stay next to
+> the printer.
+
+<details>
+<summary><b>More about the setup</b>: settings, data, access, password, without the page</summary>
+
+<br>
+
+- **Settings:** another port than 80 and a few more are in [.env.example](.env.example).
 - **Your data** is in `docker-data/`: config, G-code files, logs and print history. The files
   belong to the user with the number 1000, usually the first one of the server.
 - **Everyone in your LAN can control the printer**, without a login. `TRUSTED_CLIENTS` in
   `.env` narrows that down.
+- **Later**, the same page changes the settings, puts a newer version of the app on the printer, and
+  uninstalls it. While the server prints, it is locked.
+- **The server starts by itself** again after a restart of the computer.
+- **The password** goes from your browser to the server without encryption, like everything in
+  Mainsail. The server uses it for this one job and does not store it. The connection from
+  there to the printer is encrypted. At the first connection, the server cannot know whether
+  it is really your printer. Later it notices if another device answers.
+- **Without the page**, for example if SSH is switched off: build the package with
+  `./printer-app/build-swu.sh`, install and configure it as described in the
+  [app's README](printer-app/90-lan-tunnel-k3m/README.md), and set `PRINTER_IP` in
+  `.env`, see [.env.example](.env.example).
 
-**Printer**
+</details>
 
-It needs Rinkhals and the network cable, and has to be idle.
-
-1. In Mainsail's menu, open **"Setup"**. Enter the printer's address and the user and
-   password for SSH. The default ones are in Rinkhals' documentation.
-2. "Check the printer" only looks: model, versions, cable, serial ports, free space. What
-   speaks against an installation is listed there.
-3. Choose the settings and press "Install". The page copies the app to the printer, allows
-   only this server to connect, and sets the server. If you leave "Start the tunnel now"
-   on, it also **stops GoKlipper** and waits until Klipper is ready.
-
-The same page changes the settings later, puts a newer version of the app on the printer, and
-**uninstalls** it. While the server prints, it is locked.
-
-> The password goes from your browser to the server without encryption, like everything in
-> Mainsail. The server uses it for this one job and does not store it. The connection from
-> there to the printer is encrypted. At the first connection, the server cannot know whether
-> it is really your printer. Later it notices if another device answers.
-
-Without the page, for example if SSH is switched off: build the package with
-`./printer-app/build-swu.sh`, install and configure it as described in the
-[app's README](printer-app/90-lan-tunnel-k3m/README.md), and set `PRINTER_IP` in
-`.env`, see [.env.example](.env.example).
-
-**Slicer**
+### 4. Set up the slicer
 
 - Upload: host type "OctoPrint/Klipper", with Mainsail's address.
 - OrcaSlicer can also read the spools in the ACE, see [ace/README.md](ace/README.md#spools-in-orcaslicer).
