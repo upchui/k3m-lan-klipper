@@ -79,6 +79,7 @@ def translate(status, print_file=None, path="", instances=(), nozzle=0.4):
         done, left = print_file.progress(position, speed_mode) if active else (state == "complete", 0)
         if state == "printing" and not layer and layers and not stats.get("print_duration"):
             state = preparing(status)
+    objects, names = status.get("exclude_object") or {}, print_file.objects if print_file else {}
     name = path if stats.get("filename") else ""
     result = {name: {} for name in EMPTY}
     result.update({
@@ -111,9 +112,8 @@ def translate(status, print_file=None, path="", instances=(), nozzle=0.4):
             "is_homing": 0, "progress": round(float(done), 3),
             "remain_time": int(left), "time_left": int(left), "total_time": int(total)},
         "exclude_object": {
-            "current_object": (status.get("exclude_object") or {}).get("current_object") or "",
-            "excluded_objects": [o["name"] if isinstance(o, dict) else o for o in (
-                status.get("exclude_object") or {}).get("excluded_objects") or []],
+            "current_object": names.get(objects.get("current_object"), objects.get("current_object")) or "",
+            "excluded_objects": [names.get(name, name) for name in objects.get("excluded_objects") or []],
             "set_time": 0},
         "toolhead": {
             "axis_maximum": toolhead.get("axis_maximum") or [0] * 4,

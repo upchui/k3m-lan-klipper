@@ -185,8 +185,8 @@ class Klipper:
     def __init__(self):
         self.objects = {
             "toolhead": {"homed_axes": "xyz"}, "idle_timeout": {"state": "Ready"},
-            "gcode_move": {"homing_origin": [0, 0, 0, 0]}, "save_variables": {"variables": {}},
-            "configfile": {"settings": {"probe_ks1": {"z_offset": .035}, "extruder": {"nozzle_diameter": .6}}}}
+            "save_variables": {"variables": {}},
+            "configfile": {"settings": {"extruder": {"nozzle_diameter": .6}}}}
         self.status, self.instances, self.nozzle, self.ran, self.error = self.objects, [], .4, [], None
         self.kept = program.kept.Kept(self)
 
@@ -281,31 +281,27 @@ class Commands(unittest.TestCase):
         self.screen.active = True
         self.assertEqual([], self.script("SLEEP_MODE"))
 
-    def test_what_is_kept(self):
-        self.klipper.objects["gcode_move"]["homing_origin"] = [0, 0, -.1, 0]
-        self.assertEqual(['SAVE_VARIABLE VARIABLE=screen_z_offset VALUE="[-0.1, 0.035]"'],
-                         self.ask("move/z_offset_apply"))
+    def test_the_size_of_the_nozzle(self):
         self.assertEqual(['SAVE_VARIABLE VARIABLE=screen_nozzle VALUE="[0.4, 0.6]"'],
                          self.ask("print/set_extru_diameter", S=.4))
-        for variables, homed, origin, offset, nozzle in (
-                ({}, "", 0, [], .6),
-                ({"screen_z_offset": [-.1, .035], "screen_nozzle": [.4, .6]}, "", 0,
-                 ["SET_GCODE_OFFSET Z=-0.100"], .4),
-                # Somebody has changed the config since then
-                ({"screen_z_offset": [-.1, .5], "screen_nozzle": [.4, .8]}, "", 0, [], .6),
-                # Klipper is at work, only this program has started anew
-                ({"screen_z_offset": [-.1, .035]}, "xyz", 0, [], .6),
-                ({"screen_z_offset": [-.1, .035]}, "", .02, [], .6)):
+        for variables, expected in (({}, .6), ({"screen_nozzle": [.4, .6]}, .4),
+                                    ({"screen_nozzle": [.4, .8]}, .6)):     # the config has changed
             self.klipper.objects["save_variables"]["variables"] = variables
-            self.klipper.objects["toolhead"]["homed_axes"] = homed
-            self.klipper.objects["gcode_move"]["homing_origin"] = [0, 0, origin, 0]
-            self.klipper.ran = []
             asyncio.run(self.klipper.kept.restore())
-            self.assertEqual((offset, nozzle), (self.klipper.ran, self.klipper.nozzle), variables)
+            self.assertEqual(expected, self.klipper.nozzle)
 
     def test_skipping_objects(self):
         self.assertEqual(['EXCLUDE_OBJECT NAME="A B"', 'EXCLUDE_OBJECT NAME="C"'],
                          self.ask("exclude_object/set_objects", exclude_objects=["A B", "C"]))
+        # Klipper writes the names in capitals, and the screen compares them with the file's
+        with tempfile.NamedTemporaryFile("w", suffix=".gcode") as file:
+            file.write("; a\nEXCLUDE_OBJECT_DEFINE NAME=Cube_1 CENTER=1,1\nEXCLUDE_OBJECT_DEFINE NAME=b\n"
+                       ";LAYER_CHANGE\nG1 X1\n")
+            file.flush()
+            print_file = gcode.PrintFile(file.name)
+        now = status.translate({"exclude_object": {"excluded_objects": ["CUBE_1"], "current_object": "B"}}, print_file)
+        self.assertEqual((["Cube_1"], "b"), tuple(
+            now["exclude_object"][name] for name in ("excluded_objects", "current_object")))
 
     def test_the_filament_sensor(self):
         sensor = self.klipper.objects[status.SENSOR] = {"enabled": True}

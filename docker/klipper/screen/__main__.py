@@ -115,7 +115,7 @@ class Klipper:
                     try:
                         await self.kept.restore()
                     except (KlipperError, LookupError, TypeError) as error:
-                        log("cannot set the Z offset again: %s" % error)
+                        log("cannot read the size of the nozzle: %s" % error)
             await asyncio.sleep(1)
 
     async def stay_connected(self):
@@ -331,14 +331,8 @@ class Screen:
         await self.klipper.run("M106 S%d" % round(params["speed"] * 2.55))
         return {}
 
-    async def keep_offset(self, params):
-        """It is active already. This comes when the window that changes it is closed."""
-        await self.klipper.kept.save_offset()
-        return {}
-
     async def set_nozzle(self, params):
-        """Klipper's moves do not depend on it, but the screen shows it."""
-        await self.klipper.kept.save_nozzle(params["S"])
+        await self.klipper.kept.save(float(params["S"]))
         return {}
 
     async def objects_of_the_print(self, params):
@@ -373,8 +367,8 @@ class Screen:
         "fan/set_fan": set_fan, "level/auto_level": choose_leveling, "flow/flow_cali": choose_flow,
         "reson/resonance_detect": choose_resonance, "config/save_config": nothing,
         "exclude_object/get_objects": objects_of_the_print, "exclude_object/set_objects": exclude,
-        "emergency_stop": emergency_stop, "move/z_offset_apply": keep_offset,
-        "print/set_extru_diameter": set_nozzle, "led/set_led": nothing,     # it has no such light
+        "emergency_stop": emergency_stop, "print/set_extru_diameter": set_nozzle,
+        "led/set_led": nothing,     # it has no such light
     }
 
     async def handle(self, request):

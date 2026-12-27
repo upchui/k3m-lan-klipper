@@ -127,8 +127,8 @@ connected, orange while it is not. Without the tunnel it is not there.
 - "PID calibration" and the button "Flow-calibration" of a file work. The results are kept
   without a restart.
 - The vibration compensation measures X and Y with Klipper. The result is in use at once and kept.
-- The Z offset that you set during a print is kept, also after a restart. It counts on top of
-  the one in the config. Who changes that one starts anew at 0.
+- Objects can be skipped if the slicer has written their outlines and a preview of 512 x 512
+  dots into the file. Without these, the screen has no button for it.
 - "Unload" on the page for moving the axes cuts the filament first, and homes the axes for
   that if necessary. With a spool of the ACE in the nozzle, it goes back into the ACE.
 - When nobody has touched the screen for a while, it goes to sleep and switches the motors, the
