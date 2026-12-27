@@ -1,0 +1,22 @@
+Do not advise to flash the MCUs.
+
+Their firmware is Anycubic's, older than this Klipper, and stays as it is. For what it does
+not know, Klipper uses the older command, and nothing is missing. But Mainsail showed a warning
+for each MCU at every start ("has deprecated code ... flashing is recommended"). Now it is only
+in the log.
+
+Applies to Klipper3d/klipper, see versions.env for the commit.
+
+--- a/klippy/configfile.py
++++ b/klippy/configfile.py
+@@ -537,9 +537,7 @@
+             msg = ("MCU '%s' has deprecated code (it is missing feature '%s')."
+                    " Recompiling and flashing is recommended (MCU version '%s',"
+                    " host version '%s')." % (mcu_name, feature, vmcu, vhost))
+-        res = {'type': 'deprecated_mcu_code', 'message': msg,
+-               'mcu': mcu_name, 'feature': feature}
+-        self._add_deprecated(res)
++        logging.info("Not shown to the user: %s", msg)
+     # Status reporting
+     def _build_status_config(self, config):
+         self.status_raw_config = {}
