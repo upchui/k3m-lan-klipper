@@ -10,7 +10,7 @@
 <a href="https://github.com/rinkhals-community/Rinkhals"><img src="https://img.shields.io/badge/firmware-Rinkhals-e0762f?style=flat-square" alt="Needs Rinkhals"></a>
 <a href="#setup"><img src="https://img.shields.io/badge/docker-compose-2496ed?style=flat-square&logo=docker&logoColor=white" alt="Docker Compose"></a>
 
-**[Setup](#setup)** · **[Try it without a printer](#try-it-without-a-printer)** · **[What is tested](#what-is-tested)** · **[Requirements](#requirements)** · **[Everyday use](#everyday-use)** · **[Documentation](#more)**
+**[Setup](#setup)** · **[Try it without a printer](#try-it-without-a-printer)** · **[What is tested](#what-is-tested)** · **[Requirements](#requirements)** · **[Security](#who-can-control-the-printer)** · **[Everyday use](#everyday-use)** · **[Documentation](#more)**
 
 </div>
 
@@ -30,6 +30,9 @@ lines of its two MCUs, and of the ACE Pro, over wired LAN.
   progress, set temperatures and spools.
 - **One command on the server**, `docker compose up -d`. A page in Mainsail then installs the app
   on the printer, changes its settings, and removes it again.
+- **Not every device in your network gets to the motors and heaters any more.** The tunnel only lets
+  your server's Klipper container in, by its address and a secret key, and adds no delay to the
+  data. [How that works](#who-can-control-the-printer), and what else to close.
 - **ACE Pro in Mainsail:** slots, dryer with presets, filament backup, and purging that is
   calculated for each pair of colors.
 - **Files from Anycubic's slicer print as they are.**
@@ -57,6 +60,57 @@ Printer (Rinkhals)                      Docker host, same wired LAN
 
 Why: the printer's own computer has one slow core and about 213 MB of memory.
 When it cannot keep up, a print stops with "Timer too close".
+
+## Who can control the printer
+
+**Since version 0.5.0 of the app, being in the same network is not enough to get into the tunnel.**
+Whoever is in there controls motors and heaters directly, so the printer lets only one in: the
+Klipper container of your server. A connection has to pass two checks:
+
+1. **The address.** The tunnel listens only on the printer's wired address, and closes connections
+   from any address but the server's at once.
+2. **The key.** Another device could take over the server's address, and other programs on the server
+   have the same one. So the printer also asks for a key, 32 random bytes that the page "Setup"
+   makes when it installs the app. It goes to the printer over SSH, and only the printer and the
+   Klipper container have it.
+
+```mermaid
+sequenceDiagram
+    participant P as Printer
+    participant K as Klipper container
+    K->>P: connects to a port of the tunnel
+    Note over P: Is it the server's address? If not, close
+    P->>K: random number A
+    K->>P: random number B + HMAC-SHA256(key, "server", port, A, B)
+    Note over P: Does the server know the key? If not, close
+    P->>K: HMAC-SHA256(key, "printer", port, A, B)
+    Note over K: Is it my printer? If not, close
+    Note over P,K: Serial data, straight through socat
+```
+
+- **The key itself is never sent through the tunnel**, only a proof that the other side knows it. The
+  random numbers are new each time, so a recorded answer is of no use later.
+- **Both sides prove it**, so the server also notices a device that only pretends to be the printer.
+- **No extra delay while printing.** The check runs once, when a connection opens. Then the program
+  that did it hands over to `socat`, and the data takes the same way as without a key.
+
+The code is in [door.py](printer-app/90-lan-tunnel-k3m/door.py). The
+[test in the emulator](tests/emulator.py) tries to get in from another address, and from the server's
+address without the key.
+
+**What this does not cover:** the data is neither encrypted nor signed, so a device that can change
+the traffic between printer and server is not kept out. And the tunnel is not the only way to the
+printer:
+
+| Way | Who gets in | What you can do |
+|---|---|---|
+| Tunnel, ports 7003 to 7021 of the printer | only the Klipper container: right address **and** key | nothing, "Setup" does it |
+| Mainsail on the server | **by default everyone in your LAN**, without a login | set `TRUSTED_CLIENTS` in `.env` to the addresses that may, everyone else has to log in |
+| SSH of the printer | everyone who knows the password, and `rockchip` is public | change it. With it, someone can also read the key |
+| Rinkhals' web page, port 8090 of the printer | everyone in your LAN, it can stop the tunnel | belongs to Rinkhals. A network of its own for the printer helps |
+
+If you have installed the app before version 0.5.0, or by hand, there is no key and only the
+address counts. Install it again on the page "Setup" to get one.
 
 ## Try it without a printer
 
@@ -202,18 +256,6 @@ Press **"Install"**. The page puts the app on the printer, stops GoKlipper, and 
 - End G-code: `PRINT_END CUT_TIP=1`, or `CUT_TIP=0` to keep the filament in.
 
 These are the macros of the K3M config, see ACEPRO's README for their options.
-
-## Who can control the printer
-
-| Way | Who gets in | What you can do |
-|---|---|---|
-| Tunnel, ports 7003 to 7021 of the printer | only the container of Klipper: right address **and** key | nothing, "Setup" does it |
-| Mainsail on the server | everyone in your LAN | set `TRUSTED_CLIENTS` in `.env` to the addresses that may |
-| SSH of the printer | everyone who knows the password, and `rockchip` is public | change it. With it, someone can also read the key |
-| Rinkhals' web page, port 8090 of the printer | everyone in your LAN, it can stop the tunnel | belongs to Rinkhals. A network of its own for the printer helps |
-
-If you have installed the app before version 0.5.0, or by hand, there is no key and only the
-address counts. Install it again on the page "Setup" to get one.
 
 ## Everyday use
 
