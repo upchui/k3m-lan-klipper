@@ -7,7 +7,7 @@ In /run/k3m are the following. The first three also say how the hardware was lef
 and it goes on from there:
   world         what the hardware does, see emulator/mcu/world.h
   printer.json  what the printer's computer does
-  ace.json      what the filament box does
+  ace.json      what the filament box does, and under "second" the same of another one
   clock         the time for all of them, see emulator/printer/qemu/clock.h
   screen.sock   its screen, VNC
   control.sock  commands, one JSON object per line, see Printer.command()
@@ -169,18 +169,19 @@ class Printer:
         raise SystemExit("the MCU emulator does not start")
 
     async def show_ace(self):
-        """Tells the viewer, and passes on what goes wrong in the box."""
-        run = asyncio.create_task(self.ace.run())
+        """Tells the viewer, and passes on what goes wrong in the boxes."""
+        run = asyncio.gather(*(one.run() for one in self.aces))
         part = RUN / "ace.json.part"
         while not run.done():
-            part.write_text(json.dumps(dict(self.ace.box.view(), plugged=self.ace.plugged,
-                                            on_bus=self.ace.on_bus)))
+            first, second = (dict(one.box.view(), plugged=one.plugged, on_bus=one.on_bus)
+                             for one in self.aces)
+            part.write_text(json.dumps(dict(first, second=second)))
             part.rename(RUN / "ace.json")
             await asyncio.sleep(0.2)
         run.result()
 
     async def power_on(self):
-        for name in "main.sock", "nozzle.sock", "screen.sock", "qmp.sock", "ace.sock":
+        for name in "main.sock", "nozzle.sock", "screen.sock", "qmp.sock", "ace.sock", "ace2.sock":
             (RUN / name).unlink(missing_ok=True)
         disk = STATE / "emmc.qcow2"
         if not disk.exists():
@@ -210,6 +211,9 @@ class Printer:
             "-device", "usb-net,netdev=net0,mac=%s" % MAC,
             "-chardev", "socket,id=ace,server=on,wait=off,path=%s" % (RUN / "ace.sock"),
             "-device", "usb-redir,chardev=ace",
+            # The second one is plugged into the first, so it is deeper in the USB tree
+            "-chardev", "socket,id=ace2,server=on,wait=off,path=%s" % (RUN / "ace2.sock"),
+            "-device", "usb-hub,port=3", "-device", "usb-redir,chardev=ace2,port=3.1",
             *os.environ.get("EMULATOR_QEMU_ARGS", "").split(),  # for a look inside
             stdin=subprocess.DEVNULL)
         self.qmp = Qmp(self.on_event)
@@ -259,7 +263,7 @@ class Printer:
                          STATE / "emmc.qcow2"):
                 path.unlink(missing_ok=True)
             await self.start_boards()
-            self.ace.box, self.ace.plugged = ace.Box(self.world, self.clock), True
+            self.new_boxes()
             self.set_cable(True)
             self.installing = asyncio.create_task(self.install())
             await self.power_on()
@@ -401,9 +405,17 @@ class Printer:
                 self.update(installed=installed)
         log("everything is installed")
 
+    def new_boxes(self):
+        """The second one is there, but its cable is not plugged in."""
+        boxes = []
+        for number, one in enumerate(self.aces):
+            one.box, one.plugged = ace.Box(self.world, self.clock, boxes), number == 0
+
     # Commands from the viewer and the tests
 
-    async def command(self, name, /, **arguments):
+    async def command(self, name, /, box=0, **arguments):
+        """box: 0 or 1, for the commands about the filament box."""
+        one = self.aces[box]
         if name == "power_cycle":
             await self.power_cycle()
         elif name == "reset":
@@ -421,15 +433,15 @@ class Printer:
                 else:
                     await self.change_usb(remove=arguments["name"])
         elif name == "ace":
-            self.ace.plugged = bool(arguments["plugged"])
+            one.plugged = bool(arguments["plugged"])
         elif name == "softness":
             self.world.softness = float(arguments["seconds"])
         elif name == "load":
-            self.ace.box.load(arguments["index"])
+            one.box.load(arguments["index"])
         elif name == "new_spool":
-            self.ace.box.new_spool(int(arguments["index"]))
+            one.box.new_spool(int(arguments["index"]))
         elif name == "slot":
-            slot = self.ace.box.slots[int(arguments["index"])]
+            slot = one.box.slots[int(arguments["index"])]
             slot.empty = bool(arguments.get("empty", slot.empty))
             slot.chip = bool(arguments.get("chip", slot.chip))
             slot.kind = str(arguments.get("type", slot.kind))
@@ -463,10 +475,12 @@ class Printer:
         self.clock = clock.Clock(RUN / "clock")
         self.tunnel = dhcp.Counter("tap0", 7003)
         await self.start_boards()
-        self.ace = ace.UsbDevice(ace.Box(self.world, self.clock), RUN / "ace.sock", log)
-        if box:
-            self.ace.box.restore(box)
-            self.ace.plugged = box["plugged"]
+        self.aces = [ace.UsbDevice(None, RUN / name, log) for name in ("ace.sock", "ace2.sock")]
+        self.new_boxes()
+        for one, view in zip(self.aces, (box, box.get("second"))):
+            if view:
+                one.box.restore(view)
+                one.plugged = view["plugged"]
         (RUN / "control.sock").unlink(missing_ok=True)
         await asyncio.start_unix_server(self.serve, RUN / "control.sock")
         await self.power_on()

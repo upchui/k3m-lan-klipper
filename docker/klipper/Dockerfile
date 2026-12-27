@@ -43,7 +43,7 @@ COPY --from=build /opt/venv /opt/venv
 COPY --from=build /opt/klipper /opt/klipper
 COPY --from=build /opt/default-config /opt/default-config
 COPY docker/klipper/tunnel.sh docker/klipper/entrypoint.sh docker/klipper/settings.sh \
-     docker/klipper/healthcheck.py docker/klipper/reconnect.py /usr/local/bin/
+     docker/klipper/healthcheck.py docker/klipper/reconnect.py docker/klipper/ace_watch.py /usr/local/bin/
 COPY docker/klipper/screen/ /opt/screen/
 COPY docker/klipper/setup/ /opt/setup/
 COPY printer-app/90-lan-tunnel-k3m/ /opt/setup/app/

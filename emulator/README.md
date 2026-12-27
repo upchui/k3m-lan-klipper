@@ -49,6 +49,7 @@ Both pages have no login and are only reachable from this computer.
   the default with Rinkhals. "Uninstall" there takes the app off again.
 - **Pull the network cable** while it heats or prints, and watch how long the heaters
   stay on. Plug it in again, and Klipper connects by itself.
+- **Plug in a second filament box**, or unplug the first: Klipper finds none, one or two by itself.
 - **Unplug the filament box**, or switch the printer **off and on**.
 - **Change the filament** from Klipper: open "ACE Pro" in Mainsail's menu. It shows the
   slots, loads and unloads them, and runs the dryer, see

@@ -11,7 +11,7 @@ import harness
 
 APP = "/useremain/home/rinkhals/apps/90-lan-tunnel-k3m"
 RINKHALS = ". /useremain/rinkhals/.current/tools.sh\n"
-PORTS = 7003, 7005, 7010, 7020, 7021
+PORTS = 7003, 7005, 7010, 7011, 7020, 7021
 GCODES = "/useremain/app/gk/gcodes"
 
 

@@ -124,6 +124,8 @@ connected, orange while it is not. Without the tunnel it is not there.
   program does that. Left like this, the print does what is set
   [in Mainsail](../../README.md#everyday-use): by default it uses the kept mesh. Switched off, it
   does not measure. Switched off and on again, it measures the bed for this one print.
+- "PID calibration" and the button "Flow-calibration" of a file work. The results are kept
+  without a restart.
 - The vibration compensation measures X and Y with Klipper. The result is in use at once and kept.
 - The Z offset that you set during a print is kept, also after a restart. It counts on top of
   the one in the config. Who changes that one starts anew at 0.

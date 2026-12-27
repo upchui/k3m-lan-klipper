@@ -1,7 +1,15 @@
 # ACE Pro
 
-**Off by default.** Print from a plain spool until that works, then switch the
-ACE on. It has printed with several colors on a real printer.
+One or two ACE Pros, the second one plugged into the first, work without any setting. It has
+printed with several colors on a real printer. Two of them have only been tried in emulation.
+
+- **Without one**, prints use the spool holder.
+- **Plugged in**, an ACE is found within seconds and switched on. For a second one, Klipper
+  restarts once.
+- **Unplugged or switched off**, it counts as gone after a minute.
+
+All of that waits until the printer is idle and its heaters are off. So nothing changes during a print. The first ACE has
+the tools T0 to T3, the second one T4 to T7.
 
 There are two ways to connect the ACE Pro (gen 1) to a Klipper on the server:
 
@@ -16,8 +24,9 @@ There are two ways to connect the ACE Pro (gen 1) to a Klipper on the server:
 
 **Why option 1 needs a patch:** the driver looks for the ACE in the list of the
 computer's USB serial ports. The end of a tunnel is a plain PTY and never
-appears there. The patch adds one configured path to that list, described like an
-ACE, while the path exists. Everything else in the driver stays as it is. As
+appears there. The patch adds the paths of both ACEs to that list, described like an
+ACE, while they exist. How many there are finds
+[ace_watch.py](../docker/klipper/ace_watch.py): it asks each line, and only an ACE answers. Everything else in the driver stays as it is. As
 there is no USB description to detect the generation from, `ace_K3M.cfg` names
 the protocol: `ace1_json`.
 
@@ -27,12 +36,7 @@ hears nothing for about 3 seconds, and comes back at once. That matches the cycl
 of about 3.6 seconds seen while GoKlipper hung. Relay and driver survived such
 drops in the simulation.
 
-## Switch it on
-
-1. Mainsail, "Setup": switch "Connect the ACE Pro too" on and install again. If the printer was
-   not set up on that page: set `ACE_TUNNEL=1` in `.env` and run `docker compose up -d`. This restarts Klipper, so not during a print.
-2. In Mainsail, open "ACE Pro" in the menu and click "Switch the ACE on". The choice is
-   saved. The output pin "ACE Pro" on the dashboard does the same.
+## Tools
 
 A print loads the slot that its start G-code names with `tool=[initial_tool]`. Anycubic's
 slicer does not write that, so then the first `T` command in the file counts. T0 is the
@@ -68,8 +72,10 @@ entry there, not the file, to get rid of it: a missing file is written again.
 
 ## Switch it off
 
-Click "Switch the ACE off" on the page, or switch the pin off. To remove the connection as well, undo
-step 1.
+Click "Switch the ACE off" on the page, or switch the output pin "ACE Pro" on the dashboard off.
+Then it stays off, also with an ACE connected, until you switch it on again. To never look for one,
+switch "Look for ACE Pros" off on the page "Setup" and install again, or set `ACE_TUNNEL=0` in
+`.env` if the printer was not set up there.
 
 With the ACE off, nobody talks to it, so it keeps leaving and rejoining the
 printer's USB bus every few seconds. For the tunnel that is harmless. Whether it
@@ -83,7 +89,7 @@ ACEPRO's README describes the cable under "original cable and connector genders"
 only `D+`, `D-` and `GND` are connected. Wire colours differ between
 manufacturers, so measure. Then:
 
-1. In the top folder of this repo, create `compose.override.yaml` and leave the ACE off in step 1 above:
+1. In the top folder of this repo, create `compose.override.yaml` and set `ACE_TUNNEL=0`:
 
    ```yaml
    services:

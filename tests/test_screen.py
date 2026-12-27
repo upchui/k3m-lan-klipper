@@ -707,6 +707,37 @@ class Screen(unittest.TestCase):
                 'SDCARD_PRINT_FILE FILENAME="%sMainsail/calibration.gcode"' % GCODES)))
         self.stack.gcode("SET_PIN PIN=Bed_Mesh_Before_Print VALUE=0")
 
+    def test_9b_kept_values_of_heaters_and_filament(self):
+        """What PID and flow calibration have found is used after a restart, also instead of the
+        value in a file. The measuring itself needs the emulator, see tests/emulator.py."""
+        kept = "/opt/printer_data/config/print_calibration.json"
+        heaters = "heater_bed", "extruder"
+        settings = self.stack.query("configfile")["settings"]
+        values = json.loads(self.stack.exec("klipper", "cat", kept))
+        values["pid"] = {name: {"config": ["%.3f" % settings[name]["pid_k" + part] for part in "pid"],
+                                "result": ["50.000", "2.000", "300.000"]} for name in heaters}
+        values["flow"] = {"PLA": .0444}
+        self.write("klipper", kept, json.dumps(values))
+        self.write("klipper", SERVER + "flow.gcode", "; filament_type = PLA\nPRINT_PID_CALIBRATION BEDTEMP=60 "
+                   "EXTRUDERTEMP=220\nPRINT_FLOW_CALIBRATION\nM900 K0.02\nSET_PRESSURE_ADVANCE ADVANCE=0.03\n")
+        self.write("klipper", SERVER + "other.gcode",
+                   "; filament_type = PETG\nSET_PRESSURE_ADVANCE ADVANCE=0.03\n")
+        self.screen.close()
+        self.stack.gcode("RESTART")
+        time.sleep(1)
+        self.stack.wait_state("ready")
+        self.screen = Gkapi(self.stack)
+        for name, expected in ("flow", .0444), ("other", .03):
+            before = len(self.stack.klippy_log())
+            self.stack.gcode("SDCARD_PRINT_FILE FILENAME=%s.gcode" % name)
+            for _ in range(100):
+                if self.stack.query("print_stats")["state"] != "printing":
+                    break
+                time.sleep(.1)
+            self.assertEqual("complete", self.stack.query("print_stats")["state"])
+            self.assertEqual(expected, self.stack.query("extruder")["pressure_advance"])
+            self.assertNotIn("Doing it this one time", self.stack.klippy_log()[before:])
+
 
 if __name__ == "__main__":
     unittest.main()

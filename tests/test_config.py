@@ -44,22 +44,28 @@ class Config(unittest.TestCase):
             "MOVE_FLUSH_POS", "TO_THROW_POSITION", "CUT_TIP", "FLUSH_POOP", "_FLUSH_POOP",
             "_ACE_PURGE", "_RESUME_PURGE", "RESUME_NOZZLE_WIPE_SEQUENCE", "_PRIME_NOZZLE",
             # The start of a print
-            "G9111"}, macros)
+            "G9111", "_FILAMENT_AT_START", "_PAUSE_WITHOUT_FILAMENT",
+            "_FILAMENT_INSERTED"}, macros)
+        # What happens without filament
+        self.assertEqual(["gcode:"], [line[2:] for line in changes.pop("delayed_gcode _WAIT_FOR_FILAMENT")][:1])
+        sensor = changes.pop("filament_tracker filament_runout_nozzle")
+        self.assertIn("+ PAUSE", sensor)
+        self.assertIn("+ _FILAMENT_INSERTED", sensor)
+        self.assertFalse([line for line in sensor if re.match(r". \w+: ", line)], "the sensor's settings")
         # Everything that is not a macro, so also currents, limits and heaters, line by line
         self.assertEqual({
             "virtual_sdcard": ["- path: /home/k3mklipper/printer_data/gcodes",
                                "+ path: /opt/printer_data/gcodes"],
             "mcu": ["- serial : /dev/ttyGS0", "+ serial : /run/k3m/mcu"],
             "mcu nozzle_mcu": ["- serial : /dev/ttyGS1", "+ serial : /run/k3m/nozzle_mcu"],
-            "filament_tracker filament_runout_nozzle": [
-                "+ MOVE_FLUSH_POS",
-                "+ PURGE_IN_CHUNKS PURGELENGTH=150 PURGESPEED=300 PURGE_MAX_CHUNK_LENGTH=150",
-                "- M83", "- G92 E0", "- G1 E150 F300", "- G92 E0", "- FLUSH_POOP"],
             "color_purge": ["+ file: ~/printer_data/config/color_purge.json", "+ multiplier: 1.0"],
             "print_first_tool": [],
             "print_calibration": ["+ file: ~/printer_data/config/print_calibration.json"],
             "output_pin Bed_Mesh_Before_Print": ["+ pin: print_calibration:bed_mesh", "+ value: 0"],
             "output_pin Resonance_Test_Before_Print": ["+ pin: print_calibration:resonance", "+ value: 0"],
+            "output_pin PID_Calibration_Before_Print": ["+ pin: print_calibration:pid", "+ value: 0"],
+            "output_pin Flow_Calibration_Before_Print": ["+ pin: print_calibration:flow", "+ value: 0"],
+            "flow_calibration": [],
         }, {name: lines for name, lines in changes.items() if not name.startswith("gcode_macro ")})
 
     def test_the_motor_current_goes_back_after_a_cut(self):

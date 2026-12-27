@@ -17,38 +17,53 @@ number=$1
 places=${0%/*}/ace-places
 
 # "place tty" of each, the closest first: 1-1.3 ttyACM0
-found=$(for tty in /sys/class/tty/ttyACM*; do
-    # device is the USB interface, its parent the USB device
-    read -r vendor < "$tty/device/../idVendor" || continue
-    read -r product < "$tty/device/../idProduct" || continue
-    [ "$vendor:$product" = 28e9:018a ] || continue
-    place=$(cd -P "$tty/device/.." && pwd) || continue
-    echo "${place##*/} ${tty##*/}"
-done 2> /dev/null | awk '{
-    n = split($1, part, /[-.]/)
-    key = sprintf("%03d", n)
-    for (i = 1; i <= n; i++) key = key sprintf("%03d", part[i])
-    print key, $1, $2 }' | sort | cut -d " " -f 2- | head -n 2)
-[ -n "$found" ] || exit 1
+find_boxes() {
+    for tty in /sys/class/tty/ttyACM*; do
+        # device is the USB interface, its parent the USB device
+        read -r vendor < "$tty/device/../idVendor" || continue
+        read -r product < "$tty/device/../idProduct" || continue
+        [ "$vendor:$product" = 28e9:018a ] || continue
+        place=$(cd -P "$tty/device/.." && pwd) || continue
+        echo "${place##*/} ${tty##*/}"
+    done 2> /dev/null | awk '{
+        n = split($1, part, /[-.]/)
+        key = sprintf("%03d", n)
+        for (i = 1; i <= n; i++) key = key sprintf("%03d", part[i])
+        print key, $1, $2 }' | sort | cut -d " " -f 2- | head -n 2
+}
 
-now=$(echo "$found" | cut -d " " -f 1)
-known=$(cat "$places" 2> /dev/null)
-if [ "$now" != "$known" ]; then
-    # One of two that is where it always was: the other one is only away
-    if [ "$(echo "$now" | wc -l)" = 1 ] && echo "$known" | grep -qxF "$now"; then
-        now=$known
-    else
-        # Somebody has changed the cables. Who is connected may have the wrong one now
-        [ -z "$known" ] || for process in /proc/[0-9]*; do
-            ! tr '\0' ' ' < "$process/cmdline" 2> /dev/null | grep -q "FILE:/dev/ttyACM[0-9]*,rawer" ||
-                kill "${process#/proc/}"
-        done
-        echo "$now" > "$places"
+# Sets tty to the one with this number, if it is there
+choose() {
+    tty=
+    found=$(find_boxes)
+    [ -n "$found" ] || return 1
+    now=$(echo "$found" | cut -d " " -f 1)
+    known=$(cat "$places" 2> /dev/null)
+    if [ "$now" != "$known" ]; then
+        # One of two that is where it always was: the other one is only away
+        if [ "$(echo "$now" | wc -l)" = 1 ] && echo "$known" | grep -qxF "$now"; then
+            now=$known
+        else
+            # Somebody has changed the cables. Who is connected may have the wrong one now
+            [ -z "$known" ] || for process in /proc/[0-9]*; do
+                ! tr '\0' ' ' < "$process/cmdline" 2> /dev/null | grep -q "FILE:/dev/ttyACM[0-9]*,rawer" ||
+                    kill "${process#/proc/}"
+            done
+            echo "$now" > "$places"
+        fi
     fi
-fi
+    place=$(echo "$now" | sed -n "${number}p")
+    [ -n "$place" ] || return 1
+    tty=$(echo "$found" | awk -v place="$place" '$1 == place { print $2 }')
+    [ -n "$tty" ]
+}
 
-place=$(echo "$now" | sed -n "${number}p")
-[ -n "$place" ] || exit 1
-tty=$(echo "$found" | awk -v place="$place" '$1 == place { print $2 }')
-[ -n "$tty" ] || exit 1
+# With nobody asking it anything, an ACE is there for 3 seconds and then away for a moment. So
+# wait for it: who comes in that moment would else find nothing, maybe every time
+tries=1
+until choose; do
+    [ $tries -lt 5 ] || exit 1
+    tries=$((tries + 1))
+    sleep 1
+done
 exec socat -d STDIO "FILE:/dev/$tty,rawer,b115200,clocal,hupcl=0,crtscts=0"

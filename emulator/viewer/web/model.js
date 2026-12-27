@@ -151,7 +151,7 @@ export class Model {
     this.frame();
     this.moving();
     this.touchscreen(screenCanvas);
-    this.filamentBox();
+    this.boxes = [this.filamentBox(ACE.x), this.filamentBox(ACE.x + ACE.w + 40)];
     this.network();
   }
 
@@ -233,19 +233,19 @@ export class Model {
     if (this.screen) this.screen.material.map = this.screenTexture;
   }
 
-  filamentBox() {
-    const group = new THREE.Group();
-    group.position.set(ACE.x, ACE.y, ACE.z);
-    this.root.add(group);
+  filamentBox(x) {
+    const group = new THREE.Group(), tubes = new THREE.Group();
+    group.position.set(x, ACE.y, ACE.z);
+    this.root.add(group, tubes);
     box(group, light, ACE.w, 90, ACE.d, 0, 45, 0);
     box(group, dark, ACE.w - 40, 44, 2, 0, 46, ACE.d / 2 + 1);
-    this.boxLamp = box(group, new THREE.MeshBasicMaterial({ color: 0x333333 }),
+    const lamp = box(group, new THREE.MeshBasicMaterial({ color: 0x333333 }),
       26, 5, 3, ACE.w / 2 - 40, 78, ACE.d / 2 + 1);
     const lid = box(group, new THREE.MeshStandardMaterial(
       { color: 0xbfd4e6, transparent: true, opacity: 0.16, roughness: 0.1, depthWrite: false }),
       ACE.w, 140, ACE.d, 0, 160, 0);
     lid.renderOrder = 1;
-    this.spools = [0, 1, 2, 3].map(i => {
+    const spools = [0, 1, 2, 3].map(i => {
       const spool = new THREE.Group();
       spool.position.set((i - 1.5) * 86, 150, 0);
       group.add(spool);
@@ -256,9 +256,10 @@ export class Model {
         box(spool, light, 3.4, 22, 9, side, 78, 0);
       }
       const roll = cylinder(spool, plastic(0xffffff), 1, 62, 0, 0, 0, "x");
-      return { spool, roll, tube: new Tube(this.root),
-        outlet: new THREE.Vector3(ACE.x + (i - 1.5) * 30, ACE.y + 90, ACE.z - ACE.d / 2 - 6) };
+      return { spool, roll, tube: new Tube(tubes),
+        outlet: new THREE.Vector3(x + (i - 1.5) * 30, ACE.y + 90, ACE.z - ACE.d / 2 - 6) };
     });
+    return { group, tubes, lamp, spools };
   }
 
   network() {
@@ -310,19 +311,25 @@ export class Model {
     const lit = printer?.power ? (printer.backlight ?? 0) / 255 : 0;
     this.screen.material.color.setScalar(lit ? 0.35 + 0.65 * lit : 0);
     if (ace) {
-      this.boxLamp.material.color.set(!ace.plugged ? 0x333333 : ace.on_bus ? 0x52e07a : 0xffb35c);
       const hub = this.root.worldToLocal(this.head.localToWorld(this.hub.clone()));
-      this.spools.forEach(({ spool, roll, tube, outlet }, i) => {
-        const slot = ace.slots[i], color = slot.color.map(c => c / 255);
-        roll.visible = !slot.empty;
-        const radius = 35 + 58 * Math.sqrt(slot.left);
-        roll.scale.set(radius, 1, radius);
-        roll.material.color.setRGB(...color, THREE.SRGBColorSpace);
-        spool.rotation.x = -slot.tip / radius;
-        tube.update(outlet, hub, color, slot.empty ? 0 : Math.min(1, slot.tip / ace.head));
-      });
+      this.showBox(this.boxes[0], ace, hub);
+      this.showBox(this.boxes[1], ace.second, hub);
+      this.boxes[1].group.visible = this.boxes[1].tubes.visible = ace.second.plugged;
     }
     return animated;
+  }
+
+  showBox({ lamp, spools }, ace, hub) {
+    lamp.material.color.set(!ace.plugged ? 0x333333 : ace.on_bus ? 0x52e07a : 0xffb35c);
+    spools.forEach(({ spool, roll, tube, outlet }, i) => {
+      const slot = ace.slots[i], color = slot.color.map(c => c / 255);
+      roll.visible = !slot.empty;
+      const radius = 35 + 58 * Math.sqrt(slot.left);
+      roll.scale.set(radius, 1, radius);
+      roll.material.color.setRGB(...color, THREE.SRGBColorSpace);
+      spool.rotation.x = -slot.tip / radius;
+      tube.update(outlet, hub, color, slot.empty ? 0 : Math.min(1, slot.tip / ace.head));
+    });
   }
 
   // Touch: from the place on the panel to the pixels, the same quarter turn

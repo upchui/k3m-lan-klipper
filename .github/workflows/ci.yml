@@ -47,6 +47,7 @@ jobs:
       - run: ./tests/run.sh
         env:
           TEST_JOBS: 1
+          K3M_REVISION: ${{ github.sha }} # for the banner about updates
       # The images that were just tested. The job "publish" gives them their final names
       - name: Upload the images
         if: env.PUBLISH == 'true'
@@ -118,7 +119,10 @@ jobs:
           images="klipper moonraker mainsail emulator emulator-viewer"
           for image in $images; do
             image=$IMAGES/$image:$GITHUB_SHA
-            docker buildx imagetools create -t "$image" "$image-amd64" "$image-arm64"
+            # Servers compare this with their own, see docker/moonraker/k3m_updates.py
+            docker buildx imagetools create -t "$image" \
+              --annotation "index:org.opencontainers.image.revision=$GITHUB_SHA" \
+              "$image-amd64" "$image-arm64"
           done
           for image in $images; do
             docker buildx imagetools create -t "$IMAGES/$image:latest" "$IMAGES/$image:$GITHUB_SHA"

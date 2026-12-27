@@ -270,7 +270,7 @@ These are the macros of the K3M config, see ACEPRO's README for their options.
   minute before you home or print, also if Klipper is ready: the printer is still busy with its
   own start then, and in emulation homing often failed.
 - **Starting the tunnel ends a print that GoKlipper is running.**
-- **Calibration before a print**: Mainsail has two switches for it in the panel
+- **Calibration before a print**: Mainsail has four switches for it in the panel
   "Miscellaneous". They stay as you set them, also after a restart.
   - **On:** it is measured before each print.
   - **Off**, as by default: each print uses the last result, also after a restart. If there is
@@ -280,6 +280,11 @@ These are the macros of the K3M config, see ACEPRO's README for their options.
   nozzle, with `BED_MESH_CALIBRATE` or with "Auto-leveling" on the printer's screen. The
   resonance test measures the vibrations of X and Y and takes some minutes. If its first time
   does not work, the print goes on with the values of the config.
+
+  "PID" tunes the heaters of the bed and the nozzle for the temperatures of the print, which takes
+  several minutes. "Flow" is the printer's "Flow-calibration": the sensor in the head finds the
+  pressure advance, once for each material. A print uses the measured value even if its file has
+  another one. `FLOW_CALIBRATE MATERIAL=PLA` measures it again for a material.
 
   On the printer's screen, the button "Leveling" is on each time you open a file. That alone
   measures nothing, these switches decide. To measure for one print, switch it off and on again.
@@ -299,11 +304,19 @@ These are the macros of the K3M config, see ACEPRO's README for their options.
 - **ACE Pro**: the entry "ACE Pro" in Mainsail's menu shows what is in the slots. There
   you set material and color, load and unload, dry with presets of your own, choose how much is purged
   when the color changes, and switch the filament backup on or off: with it, a print goes on with another spool of the same material
-  and color when one runs out. The ACE is off by default. How to switch it on, and the alternative with a cable:
+  and color when one runs out. One or two ACE Pros are found by themselves,
+  and without one, prints use the spool holder. More, and the alternative with a cable:
   [ace/README.md](ace/README.md).
+- **Out of filament**: the print is paused, and a dialog says what to do. New filament is pulled in
+  by itself. With an ACE the filament backup goes first. A print that starts without filament is
+  paused before its first layer.
 - **"Unauthorized" under a name of your own**: Mainsail answers under the address of the
   server and under the usual names of a home network, like `printer.lan` or `printer`. Put any
   other name into `WEB_NAMES` in `.env`, then `docker compose up -d`.
+- **A banner in Mainsail** says when there is a newer version, or when the app on the printer is
+  older than the one of the server. For the second, install it again on the page "Setup". For the first the server asks
+  GitHub every six hours at most, while Mainsail is open. `check_for_updates: False` below
+  `[k3m_updates]` in `moonraker-custom.conf` turns that off.
 - **Update**: `git pull`, then `docker compose up -d`, while nothing is printing. It gets the
   finished images from GitHub, nothing is built on your server. Any later `docker compose up -d` does
   the same, also after a change in `.env`. To stay on one version, set `IMAGE_TAG` there. What is

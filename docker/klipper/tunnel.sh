@@ -34,12 +34,14 @@ while :; do
             "PTY,link=/run/k3m/$name,rawer,mode=0600" 2>&1 | tail -n 1 | sed 's/^.*socat\[[0-9]*\] //')
         message=${message:-connection closed}
     fi
+    # Without an ACE, the question of ace_watch.py is never read. That is no fault
+    case $name:$message in ace*"reset by peer") message="connection closed" ;; esac
     # Once per change, not every second while the printer is off
     [ "$message" = "$last" ] || echo "tunnel $name: $message"
     last=$message
-    # Without an ACE the printer closes the connection at once. Each one starts a Python there,
-    # which it needs its time for: do not ask it every second whether there is one now
-    if [ $(($(date +%s) - started)) -ge 5 ]; then short=0; else short=$((short + 1)); fi
-    case $name in ace*) [ $short -lt 5 ] || sleep 9 ;; esac
+    # Without an ACE the printer closes the connection after some seconds. Each one starts a Python
+    # there, which it needs its time for: do not ask it all the time whether there is one now
+    if [ $(($(date +%s) - started)) -ge 10 ]; then short=0; else short=$((short + 1)); fi
+    case $name in ace*) [ $short -lt 5 ] || sleep 5 ;; esac
     sleep 1
 done

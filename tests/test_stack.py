@@ -65,6 +65,7 @@ class EndToEnd(unittest.TestCase):
         for path, content in (("/", "<html"), ("/ace/ace.html", "switchBackup("),
                               ("/ace/k3m.js", "switchBackup("), ("/ace/k3m.css", ".k3m-presets"),
                               ("/setup/", "setup.js"), ("/setup/setup.js", "/server/k3m/setup"),
+                              ("/", "/k3m/updates.js"), ("/k3m/updates.js", "/server/k3m/updates"),
                               ("/server/files/config/.theme/navi.json", "/ace/ace.html"),
                               ("/server/files/config/.theme/navi.json", "/setup/index.html")):
             with urllib.request.urlopen(self.url + path) as reply:
@@ -73,6 +74,21 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual([], self.http("/server/info")["warnings"])
         # The name at the top of Mainsail, not the number of a container
         self.assertEqual("Kobra-3-Max", self.http("/printer/info")["hostname"])
+
+    def test_3b_something_newer(self):
+        """What the banner in Mainsail shows. GitHub is not asked for images that were built here."""
+        version = json.loads((harness.ROOT / "printer-app/90-lan-tunnel-k3m/app.json").read_text())["version"]
+        for _ in range(20):
+            updates = self.http("/server/k3m/updates")
+            if updates["app"]["now"]:
+                break
+            time.sleep(1)
+        self.assertEqual({"now": version, "newest": version, "update": False}, updates["app"])
+        self.assertFalse(updates["server"]["update"])
+        for old, update in ("0", True), ("0.6.0", True), ("0.10.0", False), (version, False):
+            self.stack.exec("klipper", "sh", "-c", "echo '%s' > /opt/printer_data/run/printer-app.json" % json.dumps(
+                {"printer": old, "here": version}))
+            self.assertEqual(update, self.http("/server/k3m/updates")["app"]["update"], old)
 
     def test_4_only_the_web_port_is_published(self):
         for service in "klipper", "moonraker", "printer":
@@ -423,12 +439,33 @@ class Ace(unittest.TestCase):
             self.assertLess(time.monotonic(), end, "the ACE is not served")
             time.sleep(0.3)
 
-    def test_1_off_by_default(self):
-        self.assertEqual(0, self.stack.query("output_pin ACE_Pro")["value"])
-        self.assertFalse(self.stack.query("ace")["ace_pro_enabled"])
+    def mode(self, name, text=None):
+        self.stack.exec("printer", "sh", "-c",
+                        "echo %s > /tmp/%s.mode" % (text, name) if text else "rm -f /tmp/%s.mode" % name)
 
-    def test_2_connects_and_survives_drops_every_few_seconds(self):
-        self.stack.gcode("SET_PIN PIN=ACE_Pro VALUE=1")
+    def boxes(self):
+        """(whether the ACE is switched on, the state of each box that the driver knows)"""
+        names = [name for name in self.stack.api("objects/list")["objects"]
+                 if name.startswith("ace_instance_")]
+        return (self.stack.query("output_pin ACE_Pro")["value"] > 0.5,
+                [self.stack.query(name)["connection_state"] for name in sorted(names)])
+
+    def wait_boxes(self, on, states, timeout):
+        end = time.monotonic() + timeout
+        while True:
+            try:
+                now = self.boxes()
+            except (RuntimeError, ValueError, KeyError):
+                now = "Klipper restarts"
+            if now == (on, states):
+                return
+            self.assertLess(time.monotonic(), end, now)
+            time.sleep(1)
+
+    def test_1_one_box_is_found(self):
+        self.wait_boxes(True, ["connected"], 60)
+
+    def test_2_survives_drops_every_few_seconds(self):
         self.wait_stays()
         slots = self.stack.query("ace_instance_0")["slots"]
         self.assertEqual(["ready"] * 4, [s["status"] for s in slots])
@@ -454,14 +491,37 @@ class Ace(unittest.TestCase):
             self.stack.gcode("M23 t%d.gcode" % tool)
             self.assertEqual({"tool": tool}, self.stack.query("print_first_tool"))
 
-    def test_4_ace_unplugged_and_switched_off(self):
+    def test_5_a_second_box_and_none(self):
+        self.mode("ace2")
+        self.wait_boxes(True, ["connected"] * 2, 60)
+        self.assertIn("T7", self.stack.query("gcode")["commands"])
+        time.sleep(5)   # it was away while Klipper started
+        # The second one alone is not taken for the first
+        self.mode("ace", "gone")
+        for _ in range(8):
+            time.sleep(1)
+            self.assertEqual("connected", self.boxes()[1][1])
+        self.assertIn("arrive", self.stack.exec("printer", "tail", "-n", "1", "/tmp/ace2.log"))
+        self.mode("ace2", "gone")
+        self.wait_boxes(False, ["disabled"], 120)
+        # Both at once
+        self.mode("ace")
+        self.mode("ace2")
+        self.wait_boxes(True, ["connected"] * 2, 60)
+        self.mode("ace2", "gone")
+        self.wait_boxes(True, ["connected"], 120)
+
+    def test_6_switched_off_by_hand_it_stays_off(self):
+        self.stack.gcode("SET_PIN PIN=ACE_Pro VALUE=0")
+        time.sleep(15)
+        self.assertEqual((False, ["disabled"]), self.boxes())
+
+    def test_4_ace_unplugged_for_a_moment(self):
         self.stack.exec("printer", "sh", "-c", "echo gone > /tmp/ace.mode")
         time.sleep(8)
         self.assertEqual("ready", self.stack.info()["state"])
         self.stack.exec("printer", "rm", "/tmp/ace.mode")
         self.wait_stays()
-        self.stack.gcode("SET_PIN PIN=ACE_Pro VALUE=0")
-        time.sleep(1)
         self.stack.gcode("G28 X")
         self.assertEqual("ready", self.stack.info()["state"])
 

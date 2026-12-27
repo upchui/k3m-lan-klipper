@@ -195,6 +195,14 @@ def box():
     return json.loads(run("docker", "exec", PROJECT + "-printer-1", "cat", "/run/k3m/ace.json"))
 
 
+def boxes():
+    """(whether the ACE is switched on, for how many boxes the driver is there)"""
+    known = [name for name in klipper("objects/list")["objects"] if name.startswith("ace_instance_")]
+    if query("output_pin ACE_Pro")["value"]:
+        assert all((query(name)["silent_for"] or 0) < 60 for name in known)
+    return query("output_pin ACE_Pro")["value"], len(known)
+
+
 def wait(what, condition, timeout):
     start = time.monotonic()
     while True:
@@ -322,6 +330,51 @@ def main():
     before = hardware()
     assert before["bed"]["temp"] > 30 and before["printed"] > 3, before
     step("printed a square", start)
+
+    # The model of the filament has a right value for the pressure advance
+    for softness in .05, .02:
+        control("softness", seconds=softness)
+        gcode("MOVE_FLUSH_POS\nFLOW_CALIBRATE MATERIAL=PETG", 120)
+        found = query("extruder")["pressure_advance"]
+        assert abs(found - softness) < .004, (found, softness)
+    step("the flow calibration has found the pressure advance of two filaments", start)
+
+    gcode("TURN_OFF_HEATERS")
+    control("ace", box=1, plugged=True)
+    wait("a second filament box", lambda: boxes() == (1, 2), 90)
+    gcode("G28\nM104 S210\nMOVE_HEAT_POS\nM109 S210", 300)
+    gcode("T5", 300)
+    tips = [slot["tip"] for slot in box()["slots"] + box()["second"]["slots"]]
+    assert tips[5] >= box()["head"] and sum(tip > box()["hub"] for tip in tips) == 1, tips
+    step("a second box was found, and its second spool has replaced the one of the first", start)
+
+    gcode("TURN_OFF_HEATERS")
+    control("ace", box=1, plugged=False)
+    control("ace", plugged=False)
+    wait("printing without a box", lambda: boxes() == (0, 1), 150)
+    control("load", index=0)    # by hand, as from the spool holder
+    gcode("G28\nM104 S210\nMOVE_HEAT_POS\nM109 S210", 300)
+    run("docker", "exec", "-i", PROJECT + "-klipper-1", "sh", "-c",
+        "cat > /opt/printer_data/gcodes/runout.gcode", input="G90\nM83\nG1 X100 Y100 Z5 F6000\n" + "".join(
+            "G1 X%d E4 F1200\n" % x for x in (200, 100) * 6) + "M400\n")
+    gcode("SDCARD_PRINT_FILE FILENAME=runout.gcode")
+    time.sleep(12)
+    assert query("print_stats")["state"] == "printing"
+    control("load", index=None)
+    wait("the pause without filament", lambda: query("print_stats")["state"] == "paused", 20)
+    printed = query("virtual_sdcard")["file_position"]
+    control("load", index=1)    # while the head still moves to the side
+    wait("the new filament to be pulled in", lambda: not query("gcode_macro _FILAMENT_INSERTED")["waiting"]
+         and query("idle_timeout")["state"] == "Ready", 90)
+    assert query("virtual_sdcard")["file_position"] == printed
+    gcode("INSERT_RESUME_PRINT", 120)
+    wait("the end of the print", lambda: query("print_stats")["state"] == "complete", 120)
+    step("without a box: paused when the filament ended, new one pulled in, printed to the end", start)
+    gcode("TURN_OFF_HEATERS")
+    control("load", index=2)
+    control("ace", plugged=True)
+    wait("the box again", lambda: boxes() == (1, 1), 90)
+    gcode("M140 S50\nM109 S210", 200)
 
     control("cable", on=False)
     pulled = hardware()["now"]

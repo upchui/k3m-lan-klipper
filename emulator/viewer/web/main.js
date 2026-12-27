@@ -16,6 +16,7 @@ const TEXTS = {
     speed: "Speed", slow: s => `slow motion, ${s} %`,
     unplug: "Pull the network cable", plug: "Plug in the network cable",
     power_cycle: "Power cycle", usb_out: "Unplug the box", usb_in: "Plug in the box",
+    usb2_out: "Unplug the second box", usb2_in: "Plug in a second box",
     confirm: "Switch the printer off and on again? A running print is lost.",
     waiting: "Waiting for the printer …", off: "Off", starting: "The printer is starting …",
     installing: n => `Installs ${n} from a USB stick …`, running: "Running",
@@ -45,6 +46,7 @@ const TEXTS = {
     speed: "Tempo", slow: s => `Zeitlupe, ${s} %`,
     unplug: "Netzwerkkabel ziehen", plug: "Netzwerkkabel einstecken",
     power_cycle: "Aus- und einschalten", usb_out: "Box abziehen", usb_in: "Box einstecken",
+    usb2_out: "Zweite Box abziehen", usb2_in: "Zweite Box einstecken",
     confirm: "Drucker aus- und wieder einschalten? Ein laufender Druck geht verloren.",
     waiting: "Warte auf den Drucker …", off: "Aus", starting: "Der Drucker startet …",
     installing: n => `Installiert ${n} vom USB-Stick …`, running: "Läuft",
@@ -166,7 +168,7 @@ addEventListener("pointerup", () => {
 
 // State
 
-let state = { world: null, printer: null, ace: null }, socket, shownBox = "", shownFiles = "";
+let state = { world: null, printer: null, ace: null }, socket, shownFiles = "";
 let switching = false, resetting = false; // until the reply comes
 
 function message(text) {
@@ -211,6 +213,32 @@ function status({ printer }) {
   return printer.cable ? T.running : T.unplugged;
 }
 
+const shownBoxes = {};
+function showBox(id, box, ace) {
+  $(id).hidden = box > 0 && !ace.plugged;
+  // New lines only when something is different: a click needs the button to stay
+  const now = JSON.stringify({ ...ace, second: null });
+  if (shownBoxes[id] === now) return;
+  shownBoxes[id] = now;
+  const lines = ace.slots.map((slot, i) => {
+    const line = document.createElement("div"), dot = document.createElement("i");
+    const name = document.createElement("span"), value = document.createElement("span");
+    const hand = document.createElement("button"), loaded = slot.tip >= ace.head;
+    hand.textContent = slot.empty ? T.new_spool : loaded ? T.unload : T.load;
+    hand.onclick = () => slot.empty ? order("new_spool", { box, index: i })
+      : order("load", { box, index: loaded ? null : i });
+    line.className = "slot";
+    dot.style.background = slot.empty ? "none" : `rgb(${slot.color})`;
+    name.textContent = `${box * 4 + i + 1}  ${slot.empty ? T.empty : slot.type}`;
+    value.textContent = slot.empty ? "" : `${number(slot.tip, 0)} mm`;
+    line.append(dot, name, value, hand);
+    return line;
+  });
+  const note = !ace.plugged || !ace.on_bus ? T.box_off
+    : ace.dryer_status.status === "drying" ? T.drying(ace.temp) : "";
+  $(id).replaceChildren(...lines, note);
+}
+
 function showState() {
   const { world, printer, ace } = state;
   $("status").textContent = status(state);
@@ -233,25 +261,9 @@ function showState() {
       [T.speed, speed < 95 ? T.slow(speed) : "100 %", speed < 95 && "on"],
     ]);
   }
-  // New lines only when something is different: a click needs the button to stay
-  if (ace && shownBox !== (shownBox = JSON.stringify(ace))) {
-    const lines = ace.slots.map((slot, i) => {
-      const line = document.createElement("div"), dot = document.createElement("i");
-      const name = document.createElement("span"), value = document.createElement("span");
-      const hand = document.createElement("button"), loaded = slot.tip >= ace.head;
-      hand.textContent = slot.empty ? T.new_spool : loaded ? T.unload : T.load;
-      hand.onclick = () => slot.empty ? order("new_spool", { index: i })
-        : order("load", { index: loaded ? null : i });
-      line.className = "slot";
-      dot.style.background = slot.empty ? "none" : `rgb(${slot.color})`;
-      name.textContent = `${i + 1}  ${slot.empty ? T.empty : slot.type}`;
-      value.textContent = slot.empty ? "" : `${number(slot.tip, 0)} mm`;
-      line.append(dot, name, value, hand);
-      return line;
-    });
-    const note = !ace.plugged || !ace.on_bus ? T.box_off
-      : ace.dryer_status.status === "drying" ? T.drying(ace.temp) : "";
-    $("box").replaceChildren(...lines, note);
+  if (ace) {
+    showBox("box", 0, ace);
+    showBox("box2", 1, ace.second);
   }
   const files = printer?.files ?? [];
   if (shownFiles !== (shownFiles = JSON.stringify(files))) {
@@ -272,6 +284,7 @@ function showState() {
   $("cable").textContent = printer?.cable === false ? T.plug : T.unplug;
   $("power").disabled = $("reset").disabled = resetting || !printer;
   $("usb").textContent = ace?.plugged === false ? T.usb_in : T.usb_out;
+  $("usb2").textContent = ace?.second.plugged ? T.usb2_out : T.usb2_in;
   const { tunnel } = state;
   $("control").textContent = switching ? T.switching
     : tunnel == null ? (state.busy ? T.by_busy : T.by_unknown) : tunnel ? T.by_server : T.by_printer;
@@ -282,6 +295,7 @@ function showState() {
 }
 $("cable").onclick = () => order("cable", { on: state.printer?.cable === false });
 $("usb").onclick = () => order("ace", { plugged: state.ace?.plugged === false });
+$("usb2").onclick = () => order("ace", { box: 1, plugged: !state.ace?.second.plugged });
 $("tunnel").onclick = () => { order("tunnel", { on: !state.tunnel }); switching = true; showState(); };
 $("power").onclick = () => { if (confirm(T.confirm)) order("power_cycle"); };
 $("stick").onclick = () => order("usb", { on: !state.printer?.usb });

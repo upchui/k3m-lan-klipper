@@ -18,6 +18,8 @@ until [ -e /dev/ttyS3 ] && [ -e /dev/ttyS0 ]; do sleep 0.1; done
 
 if [ "${FAKE_ACE:-0}" = 1 ]; then
     python3 /sim/fake_ace.py &
+    [ -e /tmp/ace2.mode ] || echo gone > /tmp/ace2.mode
+    python3 /sim/fake_ace.py 2 &
 fi
 
 dropbear -F -E -P /run/dropbear.pid -r /sim/ssh_key &
