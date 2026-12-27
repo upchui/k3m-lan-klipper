@@ -15,14 +15,22 @@ concurrency:
 
 env:
   IMAGES: ghcr.io/upchui/k3m-lan-klipper
+  PUBLISH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
 
 jobs:
+  # Both processors on a machine of their own kind, nothing is emulated
   tests:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arch: amd64, runner: ubuntu-24.04}
+          - {arch: arm64, runner: ubuntu-24.04-arm}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     permissions:
       contents: read
-      packages: write # only for the step "Publish"
+      packages: write # only used on "main"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,47 +44,79 @@ jobs:
             sudo modprobe sch_netem
           }
       - run: ./tests/run.sh
-      # The images that were just tested, for "docker compose up -d". "latest" comes last, when
-      # all of them are there
-      - name: Publish the images
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+      # The images that were just tested. The job "publish" gives them their final names
+      - name: Upload the images
+        if: env.PUBLISH == 'true'
         env:
           TOKEN: ${{ github.token }}
+          TAG: ${{ github.sha }}-${{ matrix.arch }}
         run: |
           echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          images="klipper moonraker mainsail"
-          for image in $images; do
-            docker tag "$IMAGES/$image" "$IMAGES/$image:$GITHUB_SHA"
-            docker push --quiet "$IMAGES/$image:$GITHUB_SHA"
+          for image in klipper moonraker mainsail; do
+            docker tag "$IMAGES/$image" "$IMAGES/$image:$TAG"
+            docker push --quiet "$IMAGES/$image:$TAG"
           done
-          for image in $images; do docker push --quiet "$IMAGES/$image"; done
 
   # Compiles QEMU, which the cache in the registry spares most times
   emulator:
-    needs: tests
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
+    if: github.event_name != 'pull_request'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arch: amd64, runner: ubuntu-24.04}
+          - {arch: arm64, runner: ubuntu-24.04-arm}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     permissions:
       contents: read
-      packages: write
+      packages: write # only used on "main"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Build and publish the images of the emulator
+      - name: Build the images of the emulator, and upload them
+        env:
+          TOKEN: ${{ github.token }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          docker buildx create --use
+          docker compose -f emulator/compose.yaml config > "$RUNNER_TEMP/emulator.yaml"
+          set --
+          if [ "$PUBLISH" = true ]; then
+            echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+            set -- --push
+          fi
+          for target in firmware:emulator viewer:emulator-viewer; do
+            image=$IMAGES/${target#*:}
+            target=${target%%:*}
+            set -- "$@" --set "$target.tags=$image:$GITHUB_SHA-$ARCH" \
+              --set "$target.cache-from=type=registry,ref=$image:cache-$ARCH"
+            [ "$PUBLISH" != true ] ||
+              set -- "$@" --set "$target.cache-to=type=registry,ref=$image:cache-$ARCH,mode=max"
+          done
+          docker buildx bake --progress plain -f "$RUNNER_TEMP/emulator.yaml" "$@" firmware viewer
+
+  # Only when everything has worked on both: one name for both processors, Docker takes the
+  # right one by itself. "latest" comes last, when all of them are there
+  publish:
+    needs: [tests, emulator]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      packages: write
+    steps:
+      - name: Publish the images
         env:
           TOKEN: ${{ github.token }}
         run: |
           echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker buildx create --use
-          docker compose -f emulator/compose.yaml config > "$RUNNER_TEMP/emulator.yaml"
-          set --
-          for target in firmware:emulator viewer:emulator-viewer; do
-            image=$IMAGES/${target#*:}
-            target=${target%%:*}
-            set -- "$@" --set "$target.tags=$image:$GITHUB_SHA" --set "$target.tags=$image:latest" \
-              --set "$target.cache-from=type=registry,ref=$image:cache" \
-              --set "$target.cache-to=type=registry,ref=$image:cache,mode=max"
+          images="klipper moonraker mainsail emulator emulator-viewer"
+          for image in $images; do
+            image=$IMAGES/$image:$GITHUB_SHA
+            docker buildx imagetools create -t "$image" "$image-amd64" "$image-arm64"
           done
-          docker buildx bake --progress plain --push -f "$RUNNER_TEMP/emulator.yaml" "$@" firmware viewer
+          for image in $images; do
+            docker buildx imagetools create -t "$IMAGES/$image:latest" "$IMAGES/$image:$GITHUB_SHA"
+          done
