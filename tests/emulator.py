@@ -448,9 +448,7 @@ def main():
     step("nobody else gets into the tunnel, not even with the server's address", start)
 
     install(start=False, autostart=False)
-    received = hardware()["mcu"][0]["rx_bytes"]
-    wait("GoKlipper", lambda: hardware()["mcu"][0]["rx_bytes"] > received + 1000, 180)
-
+    wait("GoKlipper", lambda: python("viewer", GOKLIPPER).strip() == "ready", 180)
     wait("the printer's Moonraker", lambda: python("viewer", FILE, "write") == "", 240)
     time.sleep(45)  # until Linux has written it to the storage
     kept, spools, before = settings(), box()["slots"], hardware()
