@@ -14,6 +14,7 @@ import json
 import os
 import pathlib
 import re
+import secrets
 import shlex
 import sys
 import tarfile
@@ -30,6 +31,8 @@ DATA = pathlib.Path("/opt/printer_data")
 SOCKET = DATA / "run/setup.sock"
 CONFIG = DATA / "config/printer.cfg"
 DEFAULT_CONFIG = pathlib.Path("/opt/default-config/printer.cfg")
+# Not among the config files, which Mainsail shows. As in tunnel.sh and screen/link.py
+KEY = DATA / "run/tunnel.key"
 # As in settings.sh
 SETTINGS = DATA / "config/printer-connection.conf"
 DEFAULTS = {"PRINTER_IP": "", "ACE_TUNNEL": "0", "SCREEN": "1"}
@@ -67,6 +70,14 @@ def write_settings(**changes):
     settings = dict(read_settings(), **changes)
     replace(SETTINGS, "# Written by the page \"Setup\". These go before the ones in .env.\n"
             + "".join("%s=%s\n" % setting for setting in settings.items()))
+
+
+def write_key(key):
+    new = KEY.with_name(KEY.name + ".new")
+    new.unlink(missing_ok=True)
+    new.touch(0o600)
+    new.write_text(key + "\n")
+    new.replace(KEY)
 
 
 def renew_lines():
@@ -185,7 +196,7 @@ class Job:
         finally:
             self.printer, self.running = None, False    # nobody needs the password any more
 
-    async def remote(self, name, *arguments):
+    async def remote(self, name, *arguments, before=b""):
         """Runs one of the scripts on the printer and returns what it says."""
         said = {}
 
@@ -194,7 +205,7 @@ class Job:
                 self.step(value)
             else:
                 said.setdefault(key, []).append(value)
-        await self.printer.run(" ".join(["sh", "-s", *map(shlex.quote, arguments)]), script(name), heard)
+        await self.printer.run(" ".join(["sh", "-s", *map(shlex.quote, arguments)]), before + script(name), heard)
         if "error" in said:
             raise SetupError(*said["error"][0].partition(" ")[::2])
         if "end" not in said:
@@ -245,15 +256,19 @@ class Job:
         if not ADDRESS.fullmatch(self.info["server"]):
             raise SetupError("server_address", self.info["server"])
 
+        # A new one each time, so an old copy of it is worth nothing
+        key = secrets.token_hex(32)
         self.step("copy")
         new = shlex.quote("/useremain/home/rinkhals/.%s.new" % APP)
         if await self.printer.run("rm -rf %s && mkdir -p %s && tar -x -f - -C %s" % (new, new, new),
                                   app_package()):
             raise SetupError("copy")
         await self.remote("install.sh", self.info["server"], address if len(self.info["wired"]) > 1 else "",
-                          "01"[bool(self.options.get("autostart"))], "01"[bool(self.options.get("start"))])
+                          "01"[bool(self.options.get("autostart"))], "01"[bool(self.options.get("start"))],
+                          before=b"key=%s\n" % key.encode())
 
         self.step("server")
+        write_key(key)
         write_settings(PRINTER_IP=name, ACE_TUNNEL="01"[bool(self.options.get("ace"))],
                        SCREEN="01"[bool(self.options.get("screen", True))])
         if self.options.get("pid"):
@@ -281,6 +296,7 @@ class Job:
         """Only here, for a printer that is not there any more."""
         self.step("server")
         write_settings(PRINTER_IP="")
+        KEY.unlink(missing_ok=True)
         renew_lines()
 
     def take_pid_values(self):

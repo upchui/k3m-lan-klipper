@@ -9,6 +9,7 @@ set -u
 # shellcheck source=SCRIPTDIR/settings.sh
 . settings.sh
 name=$1 port=$2
+key_file=/opt/printer_data/run/tunnel.key # from the page "Setup"
 
 # keep*: a printer that is gone is noticed after 5 + 3 * 1 seconds. While data
 # waits to be sent, keepalive is silent: TCP_USER_TIMEOUT (option 18 of level
@@ -20,6 +21,11 @@ while :; do
         message="no printer is set up"
     elif [ "$name" = ace ] && [ "$ACE_TUNNEL" != 1 ]; then
         message="switched off"
+    elif [ -e "$key_file" ]; then
+        # Proves that this is the server, and then runs the same socat
+        message=$(/opt/venv/bin/python -IS /opt/setup/app/door.py "$PRINTER_IP" "$port" "$key_file" \
+            "PTY,link=/run/k3m/$name,rawer,mode=0600" 2>&1 | tail -n 1 | sed 's/^.*socat\[[0-9]*\] //')
+        message=${message:-connection closed}
     else
         message=$(socat \
             "TCP4:$PRINTER_IP:$port,connect-timeout=5,nodelay,keepalive,keepidle=5,keepintvl=1,keepcnt=3,setsockopt=6:18:i8000" \

@@ -19,6 +19,7 @@ services:
     environment:
       START_APP: ${START_APP:-1}
       FAKE_ACE: 1
+      SERVER_IP: ${SERVER_IP}
     # NET_ADMIN: tc and ip. SYS_NICE: "nice -n -20" as on the printer.
     cap_add: [NET_ADMIN, SYS_NICE]
     # For the USB ids of the fake ACE. AppArmor, for example on Ubuntu, allows no writing there
@@ -32,6 +33,9 @@ services:
   klipper:
     environment:
       PRINTER_IP: ${KNOWN_PRINTER-${PRINTER_IP}}
+    networks:
+      default:
+        ipv4_address: ${SERVER_IP}
 
   # Sits in Klipper's network to disturb the traffic that leaves the server
   servernet:

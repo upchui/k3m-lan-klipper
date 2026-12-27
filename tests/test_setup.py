@@ -125,6 +125,13 @@ class Setup(unittest.TestCase):
         self.assertEqual(sorted(path.name for path in SOURCE.iterdir() if path.is_file()),
                          sorted(self.stack.printer("ls " + APP).split()))
         self.assertEqual("0", self.enabled())
+        # Both have the same key, and nobody else can read it
+        key = self.server("cat /opt/printer_data/run/tunnel.key")
+        self.assertRegex(key, "^[0-9a-f]{64}\n$")
+        self.assertEqual(key, self.stack.printer("cat %s.key" % APP))
+        self.assertIn("-rw-------", self.stack.printer("ls -l %s.key" % APP))
+        self.assertEqual("600", self.server("stat -c %a /opt/printer_data/run/tunnel.key").strip())
+        self.assertNotIn(key.strip(), json.dumps(self.ask()))
         # The heaters' values are the printer's, and nothing else in the config is different
         settings = self.stack.query("configfile")["settings"]
         self.assertEqual([21.5, 1.9, 55.25], [settings["extruder"]["pid_k" + part] for part in "pid"])

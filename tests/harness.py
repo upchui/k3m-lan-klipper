@@ -78,7 +78,7 @@ class Stack:
     def __init__(self, name, subnet, **env):
         self.project = "k3mtest-" + name
         self.printer_ip = "%s.%d.10" % (NET, subnet)
-        settings = dict(PRINTER_IP=self.printer_ip,
+        settings = dict(PRINTER_IP=self.printer_ip, SERVER_IP="%s.%d.11" % (NET, subnet),
                         SUBNET="%s.%d.0/24" % (NET, subnet),
                         WEB_BIND="127.0.0.1", WEB_PORT=0,
                         TRUSTED_CLIENTS="%s.%d.0/24" % (NET, subnet),

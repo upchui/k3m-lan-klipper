@@ -7,9 +7,10 @@
 #   7020 the printer's screen: what it says to GoKlipper goes to the server
 #   7021 print files for the screen, see files.py
 #
-# The tunnel has no login: anyone who reaches it controls motors and heaters.
-# So it only listens on one wired address: the one it is given, or, if it knows
-# which client to accept, the only one the printer has.
+# Whoever gets into the tunnel controls motors and heaters. So it only listens on one
+# wired address, the one it is given or the only one the printer has, only accepts the
+# address of the server, and asks it for the key that the page "Setup" has made, see
+# door.py. Without a key, for example if the app was installed by hand, only the address counts.
 #
 # Runs in BusyBox ash. Writes to /tmp only, except for one link in the folder of
 # the print files, and deletes old logs of gkapi in /tmp.
@@ -25,6 +26,7 @@ STATE_DIR=/tmp/$APP_NAME
 PID_FILE=$STATE_DIR/pid
 RESTORE_FILE=$STATE_DIR/restore # as PID_FILE, of the background part of "stop"
 LOG_FILE=$STATE_DIR/tunnel.log
+KEY_FILE=$USER_APP_PATH/$APP_NAME.key
 USED=$STATE_DIR/used            # exists when a Klipper may have set up the MCUs
 MOONRAKER=40-moonraker          # the app of Rinkhals
 GKLIB_SOCKET=/tmp/unix_uds1     # gkapi, the screen's partner, asks GoKlipper here
@@ -144,10 +146,9 @@ EOF
 check_settings() {
     case $ALLOWED_CLIENT in
         *[!0-9.]*) fail "allowed_client $ALLOWED_CLIENT is not an IPv4 address, not starting" ;;
+        "") fail "allowed_client is not set, not starting. See the app's README" ;;
     esac
     if [ -z "$BIND_ADDRESS" ]; then
-        [ -n "$ALLOWED_CLIENT" ] ||
-            fail "allowed_client is not set, not starting. See the app's README"
         BIND_ADDRESS=$(wired_addresses)
         case $BIND_ADDRESS in
             "") return ;; # not yet
@@ -297,9 +298,13 @@ start_gklib() {
 # listen PORT ADDRESS [NICE]: one connection at a time, each opens ADDRESS anew.
 # A server that vanished is noticed after 5 + 3 * 1 seconds by keepalive. While
 # data waits to be sent, keepalive is silent: TCP_USER_TIMEOUT (option 18 of
-# level 6), 8000 ms as raw bytes, covers that.
+# level 6), 8000 ms as raw bytes, covers that. With a key, door.py goes first and then
+# opens ADDRESS itself. A damaged key lets nobody in.
 listen() {
-    nice -n "${3:--20}" socat -d "TCP4-LISTEN:$1,bind=$BIND_ADDRESS$RANGE,reuseaddr,fork,max-children=1,nodelay,keepalive,keepidle=5,keepintvl=1,keepcnt=3,setsockopt-listen=6:18:x401f0000" "$2" &
+    target=$2
+    [ ! -e "$KEY_FILE" ] || target="EXEC:python3 -IS $APP_ROOT/door.py,nofork"
+    K3M_KEY=$KEY_FILE K3M_TARGET=$2 \
+        nice -n "${3:--20}" socat -d "TCP4-LISTEN:$1,bind=$BIND_ADDRESS,range=$ALLOWED_CLIENT/32,reuseaddr,fork,max-children=1,nodelay,keepalive,keepidle=5,keepintvl=1,keepcnt=3,setsockopt-listen=6:18:x401f0000" "$target" &
     listeners="$listeners $!"
 }
 
@@ -350,8 +355,6 @@ run() {
 # Succeeds when the printer has another address, fails when a listener has died
 serve() {
     listeners=
-    RANGE=
-    [ -z "$ALLOWED_CLIENT" ] || RANGE=",range=$ALLOWED_CLIENT/32"
     serial=rawer,b576000,clocal,crtscts=0
     listen 7003 "FILE:$MAIN_DEVICE,$serial"
     listen 7005 "FILE:$NOZZLE_DEVICE,$serial"
@@ -364,6 +367,11 @@ serve() {
     # Not one of the listeners: the tunnel works without it
     nice -n 10 "$APP_ROOT/icon.py" &
     log "$APP_NAME: tunnel is open on $BIND_ADDRESS"
+    if [ -e "$KEY_FILE" ]; then
+        log "$APP_NAME: only for $ALLOWED_CLIENT with the key"
+    else
+        log "$APP_NAME: only for $ALLOWED_CLIENT, without a key"
+    fi
     # All or nothing: with a listener missing, "status" would be a lie
     # shellcheck disable=SC2086
     while kill -0 $listeners 2> /dev/null; do

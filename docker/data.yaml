@@ -2,7 +2,7 @@
 # does. Docker creates missing folders for root only, so these two start as root, hand the
 # folders over to their own user, and go on as that one, see their entrypoint.sh.
 #
-# The volume "run" stays: it has no data, only the sockets between the containers.
+# The volume "run" stays: it has the sockets between the containers, and the key of the tunnel.
 services:
   klipper:
     user: root

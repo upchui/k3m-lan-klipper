@@ -16,8 +16,8 @@ controls that Klipper.
 > **Read this first.** It prints on a real Kobra 3 Max, so far on one. For the
 > first time, follow [docs/first-start.md](../../docs/first-start.md).
 >
-> **There is no login.** Whoever reaches these ports controls motors and heaters, and
-> can read the print files on the printer.
+> **Whoever gets into these ports controls motors and heaters**, and can read the print files on
+> the printer. So the app only accepts the address of the server, and asks it for a key.
 
 ## Install
 
@@ -51,9 +51,13 @@ set_app_property 90-lan-tunnel-k3m allowed_client ADDRESS_OF_SERVER
 
 | Setting | Meaning |
 |---|---|
-| `allowed_client` | **Set it.** The address of the server, the only one that may connect. |
-| `bind_address` | The printer's own IPv4 address on the wired adapter. The app listens there and nowhere else. Empty: it finds the address itself, but only with `allowed_client` set, and follows when the printer gets another one. |
+| `allowed_client` | The address of the server, the only one that may connect. Without it, the app does not start. |
+| `bind_address` | The printer's own IPv4 address on the wired adapter. The app listens there and nowhere else. Empty: it finds the address itself, and follows when the printer gets another one. |
 | `main_device`, `nozzle_device` | Serial ports, if the defaults turn out to be wrong |
+
+**The key** is in `90-lan-tunnel-k3m.key` beside the folder of the app, and only root can read it. The
+page "Setup" makes a new one at each installation. Without that file, for example after an
+installation by hand, only the address counts. How it is checked: [door.py](door.py).
 
 Give the printer and the server fixed addresses in the router. With a new one of the
 server, the app refuses its connections, and with a new one of the printer, the server does
@@ -127,7 +131,7 @@ connected, orange while it is not. Without the tunnel it is not there.
 ## It refuses to start when
 
 - the printer is not a Kobra 3 Max (`KOBRA_MODEL_CODE` is not `K3M`)
-- both addresses are empty
+- `allowed_client` is empty
 - `bind_address` is not an address of this printer, on Wi-Fi or loopback
 - `bind_address` is empty, and the printer has no wired address or more than one
 - another interface, usually Wi-Fi, is in the same network as the wired one.

@@ -14,7 +14,7 @@ docker run --rm -v "$PWD:/repo:ro" -w /repo "$SHELLCHECK_IMAGE" -x \
 
 echo "== build"
 # Placeholders: the settings are only needed to read the Compose files
-PRINTER_IP=192.0.2.10 SUBNET=192.0.2.0/24 WEB_BIND=127.0.0.1 TRUSTED_CLIENTS=192.0.2.0/24 \
+PRINTER_IP=192.0.2.10 SERVER_IP=192.0.2.11 SUBNET=192.0.2.0/24 WEB_BIND=127.0.0.1 TRUSTED_CLIENTS=192.0.2.0/24 \
     docker compose --progress quiet --env-file versions.env \
     -f docker/stack.yaml -f tests/compose.yaml build
 # What a user runs reads the same files in another way, and without any settings

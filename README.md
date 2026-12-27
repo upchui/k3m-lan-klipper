@@ -125,9 +125,9 @@ answer is in [docs/open-questions.md](docs/open-questions.md).
   x86-64 only.
 
 > [!WARNING]
-> **The tunnel has no login.** Whoever reaches ports 7003 and 7005 of the printer
-> controls its motors and heaters. Only use it in a network where you trust
-> every device, never forward these ports, and set `allowed_client`.
+> **Only the server gets into the tunnel**: the printer accepts its address alone, and asks for a
+> key that the page "Setup" has made. But the data is not encrypted, so never forward these ports,
+> and [close the other ways to the printer](#who-can-control-the-printer) as well.
 
 ## Setup
 
@@ -202,6 +202,18 @@ Press **"Install"**. The page puts the app on the printer, stops GoKlipper, and 
 - End G-code: `PRINT_END CUT_TIP=1`, or `CUT_TIP=0` to keep the filament in.
 
 These are the macros of the K3M config, see ACEPRO's README for their options.
+
+## Who can control the printer
+
+| Way | Who gets in | What you can do |
+|---|---|---|
+| Tunnel, ports 7003 to 7021 of the printer | only the container of Klipper: right address **and** key | nothing, "Setup" does it |
+| Mainsail on the server | everyone in your LAN | set `TRUSTED_CLIENTS` in `.env` to the addresses that may |
+| SSH of the printer | everyone who knows the password, and `rockchip` is public | change it. With it, someone can also read the key |
+| Rinkhals' web page, port 8090 of the printer | everyone in your LAN, it can stop the tunnel | belongs to Rinkhals. A network of its own for the printer helps |
+
+If you have installed the app before version 0.5.0, or by hand, there is no key and only the
+address counts. Install it again on the page "Setup" to get one.
 
 ## Everyday use
 

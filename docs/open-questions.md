@@ -198,6 +198,9 @@ nozzle MCU, Y on the main MCU) send values without a pause.
 - **On a printer:** checking and installing worked.
 - **In emulation:** yes, with Rinkhals 20261214_01_test: check, install, install again over an
   open tunnel, and uninstall, after which GoKlipper came back.
+- **In emulation, with "Start the tunnel whenever the printer is switched on":** after a power cycle
+  Klipper was ready by itself 45 seconds later, also when the power went right after the
+  installation, or when the server started later than the printer.
 - **Not known:** whether another version of Rinkhals has the same SSH access and the same
   functions in `tools.sh`, whether the PID values are in the same files, and how long
   GoKlipper takes to start there. The page waits 40 seconds for it. Not tried: a printer

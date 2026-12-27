@@ -38,7 +38,11 @@ class App(unittest.TestCase):
         return self.box.sh("for d in /proc/[0-9]*; do read -r n < $d/comm && [ \"$n\" = %s ]"
                            " && echo ${d#/proc/}; done 2> /dev/null; true" % name).split()
 
+    client = None
+
     def set(self, **properties):
+        """Without another one, the printer itself is the allowed client."""
+        self.client = properties.setdefault("allowed_client", self.client or self.address)
         self.box.sh(RINKHALS + "\n".join(
             "set_app_property 90-lan-tunnel-k3m %s '%s'" % i for i in properties.items()))
 
@@ -363,6 +367,29 @@ echo 'sleep 4; touch /tmp/moonraker' > /tmp/moonraker.sh""" % (app, app))
         out = self.box.sh("socat -u TCP4:%s:7003 STDOUT; true" % self.address)
         self.assertEqual("", out)
         self.assertIn("refusing connection", self.box.sh("cat /tmp/90-lan-tunnel-k3m/tunnel.log"))
+
+    def test_key(self):
+        """The right address is not enough: an open connection gets nothing from the MCU,
+        and nothing gets there. With the key, it is the same line as without."""
+        key = "5a" * 32
+        self.box.sh("(umask 077; echo %s > %s.key)" % (key, APP))
+        self.start()
+        log = "cat /tmp/90-lan-tunnel-k3m/tunnel.log"
+        self.assertIn("with the key", self.box.sh(log))
+        for port in PORTS:
+            out = self.box.sh("head -c 100 /dev/zero | socat -t 2 - TCP4:%s:%d | wc -c" % (self.address, port))
+            # The question for the key, nothing else
+            self.assertEqual("36", out.strip())
+        self.assertEqual(len(PORTS), self.box.sh(log).count("wrong key"))
+        self.assertEqual(0, len(self.pids("ace-relay.sh")) + len(self.pids("files.py")))
+
+        def connect(key):
+            self.box.sh("echo %s > /tmp/key" % key)
+            return self.box.sh("printf '{\"do\": \"list\"}\\n' > /tmp/ask; %s/door.py %s 7021 /tmp/key"
+                               " 'OPEN:/tmp/ask!!OPEN:/tmp/said,creat,trunc' 2>&1; cat /tmp/said 2> /dev/null; true"
+                               % (APP, self.address))
+        self.assertIn("closed the connection", connect("a5" * 32))
+        self.assertEqual({"files": {}}, json.loads(connect(key)))
 
     def test_print_files(self):
         """What the server may read and write through port 7021."""

@@ -24,6 +24,11 @@ Rinkhals.Apps, which is for the Kobra S1 only.
   check again that nobody has the MCU ports open, and start one `socat` per port.
   In the background because Rinkhals gives an app 5 seconds to start and `gklib`
   can take longer to end.
+- **Only the server.** `socat` refuses every other address. Another device could take that address, and
+  other programs on the server have it too, so `door.py` then asks for the key of this
+  installation, in both directions. The key itself is never sent. After that `socat` has the connection to itself, so
+  there is no extra delay. It proves who connects, but does not encrypt: a device that can change
+  the traffic between both is not kept out.
 - **One connection per port.** A second client waits, so two Klippers cannot talk to
   one MCU.
 - **All or nothing:** if one listener dies, the app closes everything.
@@ -80,6 +85,8 @@ browser -- nginx -- Moonraker (k3m_setup.py) -- run/setup.sock -- docker/klipper
 - **The settings of the server** are in `printer-connection.conf` in the config folder and go
   before those in `.env`. `tunnel.sh` reads them again for every connection, so no
   container has to restart.
+- **The key of the tunnel** is in the volume `run`, not among the config files, which Mainsail shows. If
+  the volume is deleted, install again on the page.
 - **Not stored:** the password. `ssh` gets it from the memory of the program. The key of the
   printer is stored, and another key is refused until you accept it on the page.
 - **Heater values:** the K3M config has the PID values of someone else's printer. The page reads

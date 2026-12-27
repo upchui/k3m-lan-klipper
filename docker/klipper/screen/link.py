@@ -1,9 +1,15 @@
 """JSON messages that end with the byte 3: Klipper's and GoKlipper's API."""
 import asyncio
+import hmac
 import json
 import socket
+import sys
+
+sys.path.append("/opt/setup/app")
+import door    # noqa: E402
 
 END = b"\x03"
+KEY = "/opt/printer_data/run/tunnel.key"       # as in tunnel.sh
 
 
 class Link:
@@ -52,4 +58,17 @@ async def connect(address, port):
             (socket.IPPROTO_TCP, socket.TCP_KEEPINTVL, 1), (socket.IPPROTO_TCP, socket.TCP_KEEPCNT, 3),
             (socket.IPPROTO_TCP, socket.TCP_USER_TIMEOUT, 8000)):
         line.setsockopt(level, option, value)
+    try:
+        if key := door.read_key(KEY):
+            async with asyncio.timeout(door.PATIENCE):
+                answer, expected = door.reply(key, port, await reader.readexactly(door.HELLO))
+                writer.write(answer)
+                if not hmac.compare_digest(await reader.readexactly(door.PROOF), expected):
+                    raise ConnectionError("this is not the printer that was set up")
+    except asyncio.IncompleteReadError:
+        writer.close()
+        raise ConnectionError("the printer refuses the connection") from None
+    except BaseException:
+        writer.close()
+        raise
     return reader, writer
