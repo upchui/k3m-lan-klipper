@@ -513,6 +513,30 @@ class Icon(unittest.TestCase):
             self.assertEqual(shown, bytes(self.screen))
             self.assertTrue(self.icon.whole())
 
+    def test_is_mended_at_once(self):
+        """Without a look at the whole bar, and never over something else."""
+        self.icon.show(self.module.GREEN)
+        shown = bytes(self.screen)
+        self.paint(172, 209, b"\0\0\0\xff")
+        self.icon.wait()
+        self.assertFalse(self.icon.whole())
+        self.assertTrue(self.icon.mend())
+        self.assertEqual(shown, bytes(self.screen))
+        self.assertTrue(self.icon.whole())
+        # A symbol is in its place now
+        self.paint(172, 262, self.SYMBOL)
+        shown = bytes(self.screen)
+        self.assertFalse(self.icon.mend())
+        self.assertEqual(shown, bytes(self.screen))
+        # The bar is darkened behind a message
+        self.paint(172, 209, b"\0\0\0\xff")
+        self.paint(210, 262, b"\x33\x33\x33\xff")
+        self.assertFalse(self.icon.mend())
+        # The bar is gone: nothing stays behind
+        self.paint(0, 271, b"\0\0\0\xff")
+        self.assertFalse(self.icon.mend())
+        self.assertIsNone(self.show(self.module.GREEN))
+
     def test_is_darkened_with_the_bar(self):
         """Behind a message."""
         self.paint(210, 262, b"\x33\x33\x33\xff")

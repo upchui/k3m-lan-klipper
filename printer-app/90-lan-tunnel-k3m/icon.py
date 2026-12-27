@@ -3,9 +3,12 @@
 
 Green: the server is connected. Orange: it is not.
 
-The bar belongs to Anycubic's program, which does not know of this and paints over it now
-and then. So this looks all the time. It only ever paints on black, next to the
-symbols on the right, and paints nothing if there is no room. When the bar is darkened, this is too.
+The bar belongs to Anycubic's program, which does not know of this and paints over it whenever
+something else on the page changes. So this looks all the time, and is quicker than the screen,
+which takes 17 ms for a picture: else the symbol would flicker. The field of the temperatures
+reaches up to the symbols, and is painted several times per second while a heater is on. It only ever paints on black,
+next to the symbols on the right, and paints nothing if there is no room. When the bar is
+darkened, this is too.
 """
 import mmap
 import os
@@ -40,6 +43,9 @@ ffffffffffffff
 00f00000000f00
 00f00000000f00""".split()]
 WIDTH = len(BRIDGE[0])
+LOOK = 0.003    # seconds between two looks at three dots of the symbol
+LOOKS = 10      # after so many, one at all of it
+CHECK = 1       # seconds until the connection and the other symbols are looked at again
 
 
 def place(x, y):
@@ -49,8 +55,11 @@ def place(x, y):
 class Icon:
     def __init__(self, screen):
         self.screen = screen
+        self.numbers = memoryview(screen).cast("I")     # one for each dot
         self.dots = {}      # place: what it has now, what it had before
-        self.lines = {}     # the same as pieces of the memory, to compare it quickly
+        self.lines = []     # the same as pieces of the memory: place, now, before
+        self.some = [(0, self.numbers[0])] * 3      # three dots of it, as numbers
+        self.bar = range(0), []     # the other symbols: columns, what they have
 
     def symbols(self):
         """Where the symbols of the bar begin, and how bright they are."""
@@ -67,7 +76,28 @@ class Icon:
         return SHORT, 0     # none, so this is not the bar
 
     def whole(self):
-        return all(self.screen[i:i + len(line)] == line for i, line in self.lines.items())
+        return all(self.screen[start:start + len(now)] == now for start, now, _ in self.lines)
+
+    def wait(self):
+        """Until a part of it is gone, but not for long. Most of the time is spent here, and
+        the printer has one slow processor."""
+        numbers, sleep = self.numbers, time.sleep
+        (a, dot_a), (b, dot_b), (c, dot_c) = self.some
+        for _ in range(LOOKS):
+            sleep(LOOK)
+            if numbers[a] != dot_a or numbers[b] != dot_b or numbers[c] != dot_c:
+                return
+
+    def mend(self):
+        """Paints it again where it was, if there is what was there before. Is everything as it
+        was then? If not, show() has to look at the whole bar, which takes much longer."""
+        for start, now, before in self.lines:
+            if self.screen[start:start + len(now)] == before:
+                self.screen[start:start + len(now)] = now
+        return self.whole() and self.columns(self.bar[0]) == self.bar[1]
+
+    def columns(self, places):
+        return [self.screen[i:i + BAR * 4] for i in places]
 
     def show(self, colour):
         end, light = self.symbols()
@@ -87,7 +117,19 @@ class Icon:
                 self.dots[i] = dot, now
                 self.screen[i:i + 4] = dot
         starts = [place(x, TOP) for x in range(left, left + WIDTH)] if dots else []
-        self.lines = {i: self.screen[i:i + len(BRIDGE) * 4] for i in starts}
+        self.lines = []
+        for start in starts:
+            now = self.screen[start:start + len(BRIDGE) * 4]
+            before = bytearray(now)
+            for i in range(0, len(now), 4):
+                if start + i in self.dots:
+                    before[i:i + 4] = self.dots[start + i][1]
+            self.lines.append((start, now, bytes(before)))
+        # Where the bridge has its road. Without a bridge, any dot
+        middle = [start // 4 + 8 for start in starts[::6]] or [0] * 3
+        self.some = [(i, self.numbers[i]) for i in middle]
+        places = [place(x, 0) for x in range(end, SHORT)]
+        self.bar = places, self.columns(places)
 
     def erase(self):
         for i, (dot, before) in self.dots.items():
@@ -121,11 +163,10 @@ def main():
     try:
         while True:
             icon.show(GREEN if connected() else ORANGE)
-            # While the nozzle heats up, its temperature is painted all the time, and
-            # that field is a bit larger than its text
-            for _ in range(30):
-                time.sleep(0.03)
-                if not icon.whole():
+            end = time.monotonic() + CHECK
+            while time.monotonic() < end:
+                icon.wait()
+                if not icon.whole() and not icon.mend():
                     break
     finally:
         icon.erase()

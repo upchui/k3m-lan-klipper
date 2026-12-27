@@ -121,7 +121,9 @@ beside Moonraker: prints do not depend on it, and Klipper cannot tell who has pr
 
 - **Bridge symbol:** the app paints it, `icon.py`, straight into the memory of the screen
   `/dev/fb0`, because `K3SysUi` has no place for something new. It only paints where the bar
-  is black, beside the other symbols, and repairs it when `K3SysUi` has painted over it.
+  is black, beside the other symbols. The field of the temperatures reaches up to them, and
+  `K3SysUi` paints it several times per second while a heater is on. So `icon.py` looks every
+  3 ms and repairs it, mostly before the screen shows the next picture.
 
 The protocol is not documented. It was read from what the programs of firmware 2.5.3.4
 say to each other in the [emulated printer](../emulator/README.md). Another version may

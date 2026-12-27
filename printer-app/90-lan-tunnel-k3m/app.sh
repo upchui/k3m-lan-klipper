@@ -364,8 +364,9 @@ serve() {
     listen 7020 "UNIX-LISTEN:$GKLIB_SOCKET,unlink-early,accept-timeout=10" 0
     show_server_files
     listen 7021 "EXEC:$APP_ROOT/files.py $SERVER_FILES,nofork" 10
-    # Not one of the listeners: the tunnel works without it
-    nice -n 10 "$APP_ROOT/icon.py" &
+    # Not one of the listeners: the tunnel works without it. After them, but before the
+    # screen's program: it needs little time, but at once, or the symbol flickers
+    nice -n -10 "$APP_ROOT/icon.py" &
     log "$APP_NAME: tunnel is open on $BIND_ADDRESS"
     if [ -e "$KEY_FILE" ]; then
         log "$APP_NAME: only for $ALLOWED_CLIENT with the key"
