@@ -290,6 +290,9 @@ These are the macros of the K3M config, see ACEPRO's README for their options.
   measures nothing, these switches decide. To measure for one print, switch it off and on again.
   Without these switches your config is from before they
   existed, see "Update".
+- **Quiet, Standard, Sport**: the three speeds of the printer's screen are also in Mainsail, below
+  the slider for the speed in the panel "Toolhead". You can change them during a print, and both
+  places show the same.
 - **The printer's name** at the top of Mainsail is "Kobra-3-Max" until you choose one: the cogs
   at the top right, "General", "Printer Name". It applies to every browser and to OrcaSlicer.
 - **The menu has no "Setup"?** Then you have a menu of your own in `.theme/navi.json`, which

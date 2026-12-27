@@ -17,10 +17,10 @@ FROM ${MAINSAIL_IMAGE}
 COPY --from=fetch /src/acepro/ace_status_integration/web/ /usr/share/nginx/html/ace/
 COPY docker/mainsail/setup/ /usr/share/nginx/html/setup/
 COPY docker/mainsail/k3m/ /usr/share/nginx/html/k3m/
-# The banner about updates. Browsers keep index.html until its number in sw.js is another one
+# The banner about updates and the print speeds. Browsers keep index.html until its number in sw.js is another one
 RUN cd /usr/share/nginx/html \
- && sed -i 's|</head>|<script src="/k3m/updates.js" defer></script></head>|' index.html \
- && grep -q k3m/updates.js index.html \
+ && sed -i 's|</head>|<script src="/k3m/updates.js" defer></script><script src="/k3m/speed.js" defer></script></head>|' index.html \
+ && grep -q k3m/speed.js index.html \
  && old=$(sed -n 's/.*url:"index.html",revision:"\([0-9a-f]*\)".*/\1/p' sw.js) && [ -n "$old" ] \
  && sed -i "s/$old/$(md5sum index.html | cut -d " " -f 1)/" sw.js
 COPY docker/mainsail/moonraker.conf /etc/nginx/extra-conf.d/
