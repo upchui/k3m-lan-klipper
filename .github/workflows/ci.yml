@@ -43,7 +43,10 @@ jobs:
             sudo apt-get install -y "linux-modules-extra-$(uname -r)"
             sudo modprobe sch_netem
           }
+      # One at a time: the simulated printer has to keep up, or Klipper stops with an error
       - run: ./tests/run.sh
+        env:
+          TEST_JOBS: 1
       # The images that were just tested. The job "publish" gives them their final names
       - name: Upload the images
         if: env.PUBLISH == 'true'

@@ -12,7 +12,8 @@ of whose pins is called "power_pin" in the maker's config. So a restart in the s
 
 When the line itself is gone, that reset reaches no controller. Klipper tries it only once,
 and so it went into "error" when the line was back. Now a reset that did not arrive does not
-count, and the next start resets the controllers.
+count, and the next start resets the controllers. The same if the main controller stops while
+Klipper is still connecting: it does not know the other one yet, and cannot reset it.
 
 Applies to Klipper3d/klipper, see versions.env for the commit.
 
@@ -45,17 +46,34 @@ Applies to Klipper3d/klipper, see versions.env for the commit.
              logging.exception("Unhandled exception during post run")
 --- a/klippy/mcu.py
 +++ b/klippy/mcu.py
-@@ -732,7 +732,8 @@
+@@ -671,6 +671,7 @@
+             self._restart_method = config.getchoice('restart_method',
+                                                     restart_methods, None)
+         self._reset_cmd = self._config_reset_cmd = None
++        self._is_identified = False
+         self._is_mcu_bridge = False
+         # Register handlers
+         printer.register_event_handler("klippy:firmware_restart",
+@@ -704,6 +705,7 @@
+         # else a reset will trigger the built-in bootloader.
+         return (self._restart_method != "cheetah")
+     def _mcu_identify(self):
++        self._is_identified = True
+         self._reset_cmd = self._mcu.try_lookup_command("reset")
+         self._config_reset_cmd = self._mcu.try_lookup_command("config_reset")
+         ext_only = self._reset_cmd is None and self._config_reset_cmd is None
+@@ -732,7 +734,9 @@
              or not self._clocksync.is_active()):
              logging.info("Unable to issue reset command on MCU '%s'",
                           self._name)
 -            return
-+            # False: it has one, but does not hear it
-+            return self._reset_cmd is None and self._config_reset_cmd is None
++            # False: it has one, but does not hear it, or is not known yet
++            return (self._is_identified and self._reset_cmd is None
++                    and self._config_reset_cmd is None)
          if self._reset_cmd is None:
              # Attempt reset via config_reset command
              logging.info("Attempting MCU '%s' config_reset command", self._name)
-@@ -757,7 +758,7 @@
+@@ -757,7 +761,7 @@
          if self._restart_method == 'rpi_usb':
              self._restart_rpi_usb()
          elif self._restart_method == 'command':

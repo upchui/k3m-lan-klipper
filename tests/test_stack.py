@@ -119,6 +119,20 @@ print(json.dumps([problems(dict(info, model="K3M", wired=["192.0.2.10"], free_kb
             self.assertEqual((material, expected, 230), (lane["material"], lane["color"], lane["nozzle_temp"]))
         self.assertNotIn("lane sync unavailable", self.stack.klippy_log())
 
+    def test_6b_a_reset_that_reaches_nobody_does_not_count(self):
+        """Not while Klipper still connects, if the first MCU stops before the second is known.
+        Klipper would not reset it again and stay in "error"."""
+        code = """import sys, types
+sys.path.insert(0, "/opt/klipper/klippy")
+import mcu
+helper = mcu.MCURestartHelper.__new__(mcu.MCURestartHelper)
+helper._name, helper._reset_cmd, helper._config_reset_cmd = "x", None, None
+helper._clocksync = types.SimpleNamespace(is_active=lambda: True)
+for helper._is_identified in False, True:
+    print(helper._restart_via_command())"""
+        said = self.stack.exec("klipper", "/opt/venv/bin/python", "-c", code)
+        self.assertEqual("False\nTrue", said.strip())
+
     def test_7_names_of_the_home_network_work_and_others_do_not(self):
         """Another website could point its name to the server, and then control the printer."""
         for name in "3d.lan", "3d", "server.fritz.box", "3d.lan:8080", "3d:8080":
