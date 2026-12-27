@@ -51,9 +51,10 @@ MOST_PAGES = 30         # open at the same time
 
 # ---------------------------------------------------------------- Kobra 3 Max
 
-# The ports of the tunnel. The last two are the ACE Pro and what the printer's screen gets to know
-MAIN, NOZZLE, ACE, SCREEN = 7003, 7005, 7010, 7020
-NAMES = {MAIN: "Main MCU", NOZZLE: "Nozzle MCU", ACE: "ACE Pro", SCREEN: "Screen"}
+# The ports of the tunnel: both boards, the ACE Pro, what the printer's screen gets to know, and a
+# second ACE Pro that is plugged into the first
+MAIN, NOZZLE, ACE, SCREEN, ACE2 = 7003, 7005, 7010, 7020, 7011
+NAMES = {MAIN: "Main MCU", NOZZLE: "Nozzle MCU", ACE: "ACE Pro", SCREEN: "Screen", ACE2: "ACE Pro 2"}
 FREQ = 72e6
 
 # Axis: (mm per step, sign of the direction bit). From ACEPRO's printer_K3M.cfg:
@@ -252,11 +253,12 @@ class ScreenFramer(Framer):
 # ------------------------------------------------------------------- ACE Pro
 
 class Ace:
-    """What is known about the filament box. It says most of that itself, once per second. But it
+    """What is known about a filament box. It says most of that itself, once per second. But it
     only knows spools with a chip. Material and colour of the others, and which one is loaded, are
     in the messages for the printer's screen."""
 
-    def __init__(self):
+    def __init__(self, number):
+        self.number = number    # 0 or 1. The slots of the second one are T4 to T7
         self.seen = 0.0         # when it answered last
         self.trip = None        # how long that took, in seconds
         self.asked = {}         # requests that wait for their answer
@@ -307,10 +309,11 @@ class Ace:
         """From the messages for the screen. They only have what has changed."""
         if "current_filament" in news:
             box, _, slot = str(news["current_filament"]).partition("-")
-            self.loaded = int(slot) if box == "0" and slot.isdigit() else None
+            self.loaded = int(slot) if box == str(self.number) and slot.isdigit() else None
         boxes = news.get("filament_hubs") or []
-        for slot in boxes[0].get("slots", []) if boxes else []:
-            self.spool(slot.get("index"), slot)
+        for i, box in enumerate(boxes):
+            for slot in box.get("slots", []) if box.get("id", i) == self.number else []:
+                self.spool(slot.get("index"), slot)
 
     def spool(self, index, slot):
         if index not in range(16):
@@ -333,7 +336,7 @@ class Ace:
                           "hot": [hot["min"], hot["max"]] if hot.get("max") else None})
         dryer = self.status.get("dryer_status") or {}
         return {
-            "silent": max(0, now - self.seen), "trip": self.trip and self.trip * 1000,
+            "number": self.number, "silent": max(0, now - self.seen), "trip": self.trip and self.trip * 1000,
             "model": self.info.get("model"), "firmware": self.info.get("firmware"),
             "status": self.status.get("status"), "action": self.status.get("action"),
             "temp": self.status.get("temp"), "fan": self.status.get("fan_speed"),
@@ -500,7 +503,7 @@ GRID = 0.002            # the path is sampled this often, in seconds
 POINT = struct.Struct("<QiiiBI")        # tick, x and y in 1/1000 mm, z in 1/10000 mm, flags, layer
 RANK = "X", "Y", "Y1", "Z", "E"
 WAYS = {port: (2 * i, 2 * i + 1) for i, port in enumerate(NAMES)}      # to the printer, from the printer
-EVENT = 8
+EVENT = 2 * len(NAMES)
 GAP = 0.06              # a pause this long separates two batches of step commands
 
 
@@ -761,7 +764,7 @@ class Decoder:
         self.layers_new, self.layer_from = False, (0.0, 0.0)
         self.ended = False      # the current layer is in this list already
         self.temps, self.heat, self.drivers = {}, {}, {}
-        self.ace = Ace()
+        self.aces = {ACE: Ace(0), ACE2: Ace(1)}
         self.screen = {}        # requests of the screen that wait for their answer
         self.counts = collections.Counter()
         self.log = Ring(20000, lambda row: len(row[2]) if len(row) == 3 else 0, 4000000)
@@ -781,7 +784,8 @@ class Decoder:
         try:
             with open(self.cache_file) as f:
                 saved = json.load(f)
-            self.ace.by_hand = {int(k): (kind, colour) for k, (kind, colour) in saved.get("spools", {}).items()}
+            for ace, name in zip(self.aces.values(), ("spools", "spools2")):
+                ace.by_hand = {int(k): (kind, colour) for k, (kind, colour) in saved.get(name, {}).items()}
             for port, mcu in self.mcus.items():
                 entry = saved.get(str(port))
                 if entry:
@@ -798,7 +802,7 @@ class Decoder:
             return
         data = {str(p): {"dict": m.raw, "roles": m.roles, "cycles": m.cycles}
                 for p, m in self.mcus.items() if m.has_dict}
-        data["spools"] = self.ace.by_hand
+        data["spools"], data["spools2"] = (ace.by_hand for ace in self.aces.values())
         try:
             with open(self.cache_file + ".new", "w") as f:
                 json.dump(data, f)
@@ -874,17 +878,18 @@ class Decoder:
             self.now = max(self.now, when)
             way = WAYS[port][not to_printer]
             self.stats.message(port, to_printer)
-            spools = dict(self.ace.by_hand)
-            if port == ACE:
+            spools = [dict(ace.by_hand) for ace in self.aces.values()]
+            if port in self.aces:
+                ace = self.aces[port]
                 if "method" in message:
-                    self.ace.request(message, when)
+                    ace.request(message, when)
                     name, body = message["method"], message.get("params")
                 else:
-                    name = self.ace.answer(message, when) or "answer"
+                    name = ace.answer(message, when) or "answer"
                     body = message.get("result")
                     name += f": {message.get('msg') or 'done'}" + (" (refused)" if message.get("code") else "")
                 if to_printer:
-                    self.count(f"ACE {name}")
+                    self.count(f"{'ACE' if port == ACE else 'ACE 2'} {name}")
             elif "method" in message:
                 name, body = message["method"], message.get("params")
                 if message.get("id") is not None:
@@ -894,20 +899,24 @@ class Decoder:
                 news = body.get("status") if isinstance(body, dict) else None
                 if isinstance(news, dict):
                     body = news
-                    self.ace.hub(news.get("filament_hub") or {})
+                    self.hub(news)
                 self.count(f"screen {name}")
             else:
                 name, asked = self.screen.pop(message.get("id"), ("answer", {}))
                 body = message.get("result", message.get("error"))
                 if isinstance(body, dict):
-                    if name == "filament_hub/filament_info" and asked.get("id", 0) == 0:
-                        self.ace.spool(body.get("index"), body)
+                    if name == "filament_hub/filament_info" and asked.get("id", 0) in (0, 1):
+                        self.aces[(ACE, ACE2)[asked.get("id", 0)]].spool(body.get("index"), body)
                     elif isinstance(body.get("status"), dict):
-                        self.ace.hub(body["status"].get("filament_hub") or {})
+                        self.hub(body["status"])
                 name += ":"
-            if self.ace.by_hand != spools:
+            if [ace.by_hand for ace in self.aces.values()] != spools:
                 self._save()
             self.note(way, f"{name} {json.dumps(body, ensure_ascii=False)}" if body else name, when)
+
+    def hub(self, news):
+        for ace in self.aces.values():
+            ace.hub(news.get("filament_hub") or {})
 
     def frame(self, port, to_printer, seq, data, when):
         with self.lock:
@@ -1518,7 +1527,9 @@ class Decoder:
                 "job": self.job.state(self.fed), "all": self.all.state(self.fed), "trips": self.stats.classes,
                 "motors": {a: [s.total, s.total * abs(s.scale)] for a, s in self.steppers.items()},
                 "traffic": {NAMES[port]: [n, self.now - since, *to, *back]
-                            for port, (n, since, to, back) in sorted(self.stats.traffic.items())},
+                            for port, (n, since, to, back) in sorted(self.stats.traffic.items())
+                            # The server also looks for boxes that are not there
+                            if port not in self.aces or back[2]},
             }
 
     def state(self):
@@ -1538,7 +1549,7 @@ class Decoder:
                 "silent": self.now - self.last_packet,
                 "still": self.now - max(m.last_step for m in self.mcus.values()),
                 "printing": self.now - self.printed < 1.5,
-                "ace": self.ace.state(self.now), "alert": self.alert, "freq": [self.mcus[p].freq for p in (MAIN, NOZZLE)],
+                "aces": [box for ace in self.aces.values() if (box := ace.state(self.now))], "alert": self.alert, "freq": [self.mcus[p].freq for p in (MAIN, NOZZLE)],
             }
 
 
@@ -1552,7 +1563,7 @@ class Flow:
 
     def __init__(self, decoder, port, to_printer):
         self.decoder, self.port, self.to_printer = decoder, port, to_printer
-        self.framer = FRAMERS[port, to_printer] = {ACE: AceFramer, SCREEN: ScreenFramer}.get(port, Framer)()
+        self.framer = FRAMERS[port, to_printer] = {ACE: AceFramer, ACE2: AceFramer, SCREEN: ScreenFramer}.get(port, Framer)()
         self.next = None
         self.peer = None
         self.seen = 0.0
@@ -1947,14 +1958,14 @@ dd.bad { color: var(--bad); }
 #split { grid-column: 1; display: grid; place-items: center; cursor: row-resize; touch-action: none; border-radius: 6px; }
 #split::before { content: ''; width: 46px; height: 4px; border-radius: 2px; background: #39424f; }
 #split:hover::before { background: #5b6878; }
-#spools { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 2px -6px 11px; }
-#spools div { padding: 7px 2px 6px; border: 1px solid transparent; border-radius: 9px; text-align: center; font-size: 12.5px; line-height: 1.3; color: var(--dim); }
-#spools .loaded { border-color: #3b82f6; background: #16243a; color: var(--ink); }
-#spools b { display: block; font-weight: 600; color: var(--strong); }
-#spools i { display: block; width: 42px; height: 42px; margin: 4px auto 5px; border-radius: 50%; background: radial-gradient(circle, var(--panel) 0 16%, #4a5563 17% 21%, #2a313b 22% 35%, #0000 36%), var(--colour); box-shadow: inset 0 0 0 1.5px #ffffff38; }
-#spools .unknown i { --colour: repeating-linear-gradient(45deg, #39424f 0 4px, #2a313b 4px 8px); }
-#spools .empty i { background: none; border: 1.5px dashed #4a5563; box-shadow: none; }
-#spools span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spools { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 2px -6px 11px; }
+.spools div { padding: 7px 2px 6px; border: 1px solid transparent; border-radius: 9px; text-align: center; font-size: 12.5px; line-height: 1.3; color: var(--dim); }
+.spools .loaded { border-color: #3b82f6; background: #16243a; color: var(--ink); }
+.spools b { display: block; font-weight: 600; color: var(--strong); }
+.spools i { display: block; width: 42px; height: 42px; margin: 4px auto 5px; border-radius: 50%; background: radial-gradient(circle, var(--panel) 0 16%, #4a5563 17% 21%, #2a313b 22% 35%, #0000 36%), var(--colour); box-shadow: inset 0 0 0 1.5px #ffffff38; }
+.spools .unknown i { --colour: repeating-linear-gradient(45deg, #39424f 0 4px, #2a313b 4px 8px); }
+.spools .empty i { background: none; border: 1.5px dashed #4a5563; box-shadow: none; }
+.spools span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .title { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
 .title span { font-size: 13px; font-weight: 600; color: var(--good); }
 .title .off { color: var(--warn); }
@@ -2047,10 +2058,15 @@ dd.bad { color: var(--bad); }
       <div>Speed<b id="speed">–</b></div>
       <div>Flow<b id="flow">–</b></div>
     </section>
-    <section id="ace" hidden>
-      <div class="title"><h2>ACE Pro</h2><span id="ace-state"></span></div>
-      <div id="spools" role="list" aria-label="Spools"></div>
-      <dl id="ace-values"></dl>
+    <section id="ace0" hidden>
+      <div class="title"><h2>ACE Pro</h2><span id="ace-state0"></span></div>
+      <div id="spools0" class="spools" role="list" aria-label="Spools"></div>
+      <dl id="ace-values0"></dl>
+    </section>
+    <section id="ace1" hidden>
+      <div class="title"><h2>ACE Pro 2</h2><span id="ace-state1"></span></div>
+      <div id="spools1" class="spools" role="list" aria-label="Spools of the second box"></div>
+      <dl id="ace-values1"></dl>
     </section>
     <section><h2>Since listening began</h2><dl id="place"></dl></section>
     <section><h2>Tunnel</h2><dl id="tunnel"></dl></section>
@@ -2554,14 +2570,14 @@ function time(seconds) {
   const minutes = Math.ceil(seconds / 60);
   return [minutes >= 60 && `${Math.floor(minutes / 60)} h`, (minutes % 60 || !minutes) && `${minutes % 60} min`].filter(Boolean).join(' ');
 }
-function showAce(ace) {
-  $('ace').hidden = !ace;
+function showAce(ace, box) {
+  $(`ace${box}`).hidden = !ace;
   if (!ace) return;
-  const quiet = ace.silent > 6, { move, assist } = ace;
-  put($('ace-state'), quiet ? 'No answer' : move ? `${move[1] === 'feeding' ? 'Feeding' : 'Unwinding'} T${move[0]}` : ace.action ? ace.action[0].toUpperCase() + ace.action.slice(1)
+  const quiet = ace.silent > 6, { move, assist } = ace, tool = slot => `T${box * 4 + slot}`, state = $(`ace-state${box}`);
+  put(state, quiet ? 'No answer' : move ? `${move[1] === 'feeding' ? 'Feeding' : 'Unwinding'} ${tool(move[0])}` : ace.action ? ace.action[0].toUpperCase() + ace.action.slice(1)
     : ace.drying ? 'Drying' : ace.status === 'ready' ? 'Ready' : ace.status || '');
-  $('ace-state').className = quiet ? 'off' : '';
-  const list = $('spools');
+  state.className = quiet ? 'off' : '';
+  const list = $(`spools${box}`);
   while (list.children.length > ace.slots.length) list.lastElementChild.remove();
   ace.slots.forEach((slot, i) => {
     if (!list.children[i]) {
@@ -2573,19 +2589,19 @@ function showAce(ace) {
     const node = list.children[i], empty = slot.status === 'empty', loaded = ace.loaded === slot.index;
     const kind = [empty ? 'empty' : slot.type ? '' : 'unknown', loaded && 'loaded'].filter(Boolean).join(' ');
     if (node.className !== kind) node.className = kind;
-    put(node.children[0], `T${slot.index}`);
+    put(node.children[0], tool(slot.index));
     const colour = !empty && slot.type && slot.color ? `linear-gradient(rgb(${slot.color}) 0 0)` : '';
     if (node.dataset.colour !== colour) { node.dataset.colour = colour; node.children[1].style.setProperty('--colour', colour); if (!colour) node.children[1].style.removeProperty('--colour'); }
     put(node.children[2], empty ? 'empty' : slot.type || 'unknown');
-    const about = [`T${slot.index}`, empty ? 'empty' : slot.type || 'a spool without a chip, nobody has said what it is',
+    const about = [tool(slot.index), empty ? 'empty' : slot.type || 'a spool without a chip, nobody has said what it is',
       !empty && slot.color && slot.type && `colour #${slot.color.map(v => v.toString(16).padStart(2, '0')).join('')}`,
       !empty && slot.chip && `read from its chip${slot.sku ? ` (${slot.sku})` : ''}`, !empty && !slot.chip && slot.type && 'set by hand',
       slot.hot && `nozzle ${slot.hot[0]} to ${slot.hot[1]} °C`, loaded && 'loaded',
       !['ready', 'empty'].includes(slot.status) && slot.status].filter(Boolean).join(', ');
     if (node.title !== about) node.title = about;
   });
-  table('ace-values', [
-    ...move ? [['Motor', `${number(move[2])} mm at ${number(move[3])} mm/s`]] : assist !== null ? [['Motor', `T${assist} follows the extruder`]] : [],
+  table(`ace-values${box}`, [
+    ...move ? [['Motor', `${number(move[2])} mm at ${number(move[3])} mm/s`]] : assist !== null ? [['Motor', `${tool(assist)} follows the extruder`]] : [],
     ['Dryer', ace.drying ? `${number(ace.target)} °C, ${time(ace.left)} left` : 'off'],
     ['Temperature', ace.temp === null ? '–' : `${number(ace.temp)} °C`],
     ...ace.fan ? [['Fan', `${number(ace.fan)} rpm`]] : [],
@@ -2623,7 +2639,7 @@ function show(s) {
   table('motors', motors.length + fans.length ? [...motors, ...fans] : [['No reports yet', '']]);
   table('counts', s.counts.map(([name, n]) => [name, number(n)]));
 
-  showAce(s.ace);
+  for (const box of [0, 1]) showAce(s.aces.find(ace => ace.number === box), box);
   $('alert').hidden = !s.alert;
   if (s.alert) put($('alert'), `${s.alert[1]}, at ${clock(s.alert[0] * 1000).slice(0, 8)}`);
   put($('empty').firstElementChild, gone ? 'Waiting for Klipper' : 'Connected');
@@ -2643,7 +2659,7 @@ function clock(ms) {
 
 // Every single one, up to several thousand per second. A row is [time, way, text] or, for steps,
 // [time, way, motor, interval, count, add, direction]. Only the rows in sight are in the document.
-const WAYS = ['to main', 'from main', 'to nozzle', 'from nozzle', 'to ACE', 'from ACE', 'to screen', 'from screen', ''], EVENT = 8;
+const WAYS = ['to main', 'from main', 'to nozzle', 'from nozzle', 'to ACE', 'from ACE', 'to screen', 'from screen', 'to ACE 2', 'from ACE 2', ''], EVENT = 10;
 const AXES = ['X', 'Y', 'Y1', 'Z', 'E'], STEP = [32, 48, 48, 8, 4.604715].map(turn => turn / 3200);    // mm
 const ROW = 20, MOST = 200000, HEAVIEST = 20e6;  // rows, and characters in them: older ones are forgotten
 const scroll = $('scroll'), rows = $('rows');

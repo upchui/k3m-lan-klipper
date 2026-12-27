@@ -105,7 +105,7 @@ printer:
 | Way | Who gets in | What you can do |
 |---|---|---|
 | Tunnel, ports 7003 to 7021 of the printer | only the Klipper container: right address **and** key | nothing, "Setup" does it |
-| Mainsail on the server | **by default everyone in your LAN**, without a login | set `TRUSTED_CLIENTS` in `.env` to the addresses that may, everyone else has to log in |
+| Mainsail on the server | **by default everyone in your LAN**, without a login | set `TRUSTED_CLIENTS` in `.env` to the addresses that may, everyone else gets no access |
 | SSH of the printer | everyone who knows the password, and `rockchip` is public | change it. With it, someone can also read the key |
 | Rinkhals' web page, port 8090 of the printer | everyone in your LAN, it can stop the tunnel | belongs to Rinkhals. A network of its own for the printer helps |
 
@@ -292,7 +292,7 @@ These are the macros of the K3M config, see ACEPRO's README for their options.
   existed, see "Update".
 - **LIVE VIEW** in the menu shows what Klipper sends to the printer: the path of the nozzle, the
   temperatures, each command and statistics about the connection. It only listens and cannot
-  control anything. It does not show a second ACE Pro. `LIVE_VIEW=0` in `.env` switches it off.
+  control anything, and gets all of that from the network packets themselves. `LIVE_VIEW=0` in `.env` switches it off.
 - **Quiet, Standard, Sport**: the three speeds of the printer's screen are also in Mainsail, below
   the slider for the speed in the panel "Toolhead". You can change them during a print, and both
   places show the same.
@@ -304,7 +304,7 @@ These are the macros of the K3M config, see ACEPRO's README for their options.
   overwrites it. The defaults of a new version are in the image under
   `/opt/default-config`.
 - **Moonraker settings** go into `moonraker-custom.conf`.
-- **A client is asked to log in** if its address is not in `TRUSTED_CLIENTS`. By default,
+- **A device is refused** ("Unauthorized") if its address is not in `TRUSTED_CLIENTS`. By default,
   that is everyone who is not in a private network. With rootless Docker or Docker Desktop,
   Docker hides the real address: everyone who reaches the port then counts as trusted.
 - **ACE Pro**: the entry "ACE Pro" in Mainsail's menu shows what is in the slots. There

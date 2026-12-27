@@ -1,0 +1,84 @@
+"""The page "LIVE VIEW": docker/klipper/kobra_live.py reads along what goes over the network."""
+import io
+import json
+import struct
+import sys
+import unittest
+
+import harness
+
+sys.path.insert(0, str(harness.ROOT / "docker/klipper"))
+sys.dont_write_bytecode = True
+import kobra_live as live  # noqa: E402
+
+SERVER, PRINTER = bytes((192, 0, 2, 11)), bytes((192, 0, 2, 10))
+
+
+class Wire:
+    """A recording as tcpdump makes it on "any": Linux cooked v2, IPv4, TCP."""
+
+    def __init__(self):
+        self.data = bytearray(struct.pack("<IHHiIII", 0xa1b2c3d4, 2, 4, 0, 0, 262144, 276))
+        self.now, self.sent = 1000.0, {}
+
+    def tcp(self, port, to_printer, body):
+        self.now += 0.01
+        ends = (SERVER, PRINTER, 40000 + port, port) if to_printer else (PRINTER, SERVER, port, 40000 + port)
+        for flags, data in ((2, b""), (24, body)) if ends not in self.sent else ((24, body),):
+            seq = self.sent.get(ends, 0)
+            self.sent[ends] = seq + len(data) + (flags == 2)
+            packet = struct.pack("!BBHHHBBH4s4s", 0x45, 0, 40 + len(data), 0, 0, 64, 6, 0, *ends[:2])
+            packet += struct.pack("!HHIIBBHHH", *ends[2:], seq, 0, 0x50, flags, 1000, 0, 0) + data
+            packet = b"\x08\x00" + bytes(18) + packet
+            self.data += struct.pack("<IIII", int(self.now), int(self.now % 1 * 1e6), len(packet), len(packet)) + packet
+
+    def ace(self, port, to_printer, **message):
+        text = json.dumps(message).encode()
+        self.tcp(port, to_printer, b"\xff\xaa" + struct.pack("<H", len(text)) + text
+                 + struct.pack("<H", live.crc16(text)) + b"\xfe")
+
+    def decoder(self):
+        decoder = live.Decoder()
+        live.Sniffer(decoder).pcap(io.BytesIO(bytes(self.data)))
+        return decoder
+
+
+def status(color):
+    return {"status": "ready", "action": "", "temp": 25, "dryer_status": {"status": "stop"}, "slots": [
+        {"index": i, "status": "ready", "type": "PLA", "color": color, "rfid": 2 * (i > 0), "sku": ""}
+        for i in range(4)]}
+
+
+class Live(unittest.TestCase):
+    def test_two_boxes_are_kept_apart(self):
+        wire = Wire()
+        for port, color in (7010, [1, 1, 1]), (7011, [2, 2, 2]):
+            wire.ace(port, True, id=1, method="get_status")
+            wire.ace(port, False, id=1, code=0, msg="success", result=status(color))
+        hand = [{"id": n, "slots": [{"index": 0, "type": kind, "color": [9, 9, n], "rfid": 0}]}
+                for n, kind in enumerate(("PETG", "TPU"))]
+        wire.tcp(7020, True, json.dumps({"method": "notify", "params": {"status": {"filament_hub": {
+            "current_filament": "1-2", "filament_hubs": hand}}}}).encode() + b"\x03")
+        first, second = wire.decoder().state()["aces"]
+        self.assertEqual([0, 1], [first["number"], second["number"]])
+        self.assertEqual(["PETG", "TPU"], [box["slots"][0]["type"] for box in (first, second)])
+        self.assertEqual([[1, 1, 1], [2, 2, 2]], [box["slots"][1]["color"] for box in (first, second)])
+        self.assertEqual([None, 2], [first["loaded"], second["loaded"]])
+
+    def test_a_box_that_is_not_there_is_not_shown(self):
+        wire = Wire()
+        wire.ace(7010, True, id=1, method="get_status")
+        wire.ace(7010, False, id=1, code=0, msg="success", result=status([1, 1, 1]))
+        wire.ace(7011, True, id=1, method="get_info")      # the server looks for it, nobody answers
+        decoder = wire.decoder()
+        self.assertEqual([0], [box["number"] for box in decoder.state()["aces"]])
+        self.assertEqual(["ACE Pro"], list(decoder.totals()["traffic"]))
+
+    def test_the_page_has_a_name_for_every_line(self):
+        ways = live.PAGE.split("const WAYS = [")[1].split("]")[0].split(",")
+        self.assertEqual(live.EVENT + 1, len(ways))
+        self.assertIn("EVENT = %d;" % live.EVENT, live.PAGE)
+
+
+if __name__ == "__main__":
+    unittest.main()
