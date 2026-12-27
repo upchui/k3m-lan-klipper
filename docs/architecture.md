@@ -128,7 +128,8 @@ beside Moonraker: prints do not depend on it, and Klipper cannot tell who has pr
 - **Errors:** the screen looks for certain words of GoKlipper in an error, other ones for each
   kind of request. It shows a window if it finds them, and else may wait forever. `words.py` puts
   them in front of Klipper's message. For homing there are none in the answer: that error is
-  read in a line of the console, so the server sends one.
+  read in a line of the console, so the server sends one. Some windows stay until the printer is
+  switched off. So these only come for errors where GoKlipper would show them too.
 
 - **Bridge symbol:** the app paints it, `icon.py`, straight into the memory of the screen
   `/dev/fb0`, because `K3SysUi` has no place for something new. It only paints where the bar

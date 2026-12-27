@@ -173,7 +173,8 @@ task. To be looked at with the printer:
 - **Known:** nothing. How `gkapi` talks to GoKlipper is not documented.
 - **In emulation:** yes, with the programs of firmware 2.5.3.4 and the changes that
   Rinkhals makes to `K3SysUi`. Tried were starting, pausing and stopping a print,
-  temperatures, moving, levelling, the spools, the dryer and the filament backup. The symbol of the
+  temperatures, moving, levelling, vibration compensation, skipping objects, loading and unloading
+  with and without the ACE, the spools, the dryer and the filament backup. The symbol of the
   bridge needs a `/dev/fb0` with 480 dots per line and 32 bits. Otherwise it is missing, and
   `tunnel.log` says so.
 - **How to find out:** step 2 for the temperatures, step 6 for a print. What the server
