@@ -1,4 +1,5 @@
 """Klipper's status as GoKlipper would report it."""
+import words
 
 # What gkapi may ask for and what this Klipper does not have
 EMPTY = ("chamber_temp", "cs1237", "fan_generic air_filter_fan", "fan_generic box_fan",
@@ -63,7 +64,7 @@ def translate(status, print_file=None, path="", instances=(), nozzle=0.4):
     sdcard = status.get("virtual_sdcard") or {}
     move = status.get("gcode_move") or {}
     extruder = status.get("extruder") or {}
-    toolhead = status.get("toolhead") or {}
+    toolhead, webhooks = status.get("toolhead") or {}, status.get("webhooks") or {}
     state = stats.get("state", "standby")
     active = state in ("printing", "paused")
     position = sdcard.get("file_position", 0)
@@ -98,7 +99,7 @@ def translate(status, print_file=None, path="", instances=(), nozzle=0.4):
         "print_stats": {
             "filament_used": round(stats.get("filament_used", 0), 1), "filename": name,
             "info": {"current_layer": layer, "total_layer": layers},
-            "message": stats.get("message") or "", "state": state,
+            "message": words.message(stats.get("message") or ""), "state": state,
             "print_duration": int(stats.get("print_duration", 0)),
             "total_duration": int(stats.get("total_duration", 0))},
         "virtual_sdcard": {
@@ -124,8 +125,8 @@ def translate(status, print_file=None, path="", instances=(), nozzle=0.4):
         "mcu": {"mcu_version": VERSION}, "mcu nozzle_mcu": {"mcu_version": VERSION},
         "ota_filament_hub": {"progress": 0, "state": "standby", "version": ""},
         "verify_heater heater_bed": {"err_status": 0, "name": "heater_bed"},
-        "webhooks": {key: (status.get("webhooks") or {}).get(key, "") for key in (
-            "state", "state_message")}})
+        "webhooks": {"state": webhooks.get("state", ""),
+                     "state_message": words.message(webhooks.get("state_message") or "")}})
     return result
 
 

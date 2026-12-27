@@ -3,6 +3,7 @@ import re
 
 # Degrees of the nozzle if the spool says nothing, as the screen offers them
 TEMPERATURES = {"PLA": 210, "PETG": 240, "TPU": 220, "ABS": 250, "ASA": 250, "PA": 260, "PC": 260}
+SENSOR = "filament_tracker filament_runout_nozzle"
 
 
 def temperature(material):
@@ -16,7 +17,8 @@ class Boxes:
             ("info", self.info), ("filament_info", self.spool), ("set_filament_info", self.set_spool),
             ("get_config", self.settings), ("set_config", self.set_settings),
             ("start_drying", self.start_drying), ("stop_drying", self.stop_drying),
-            ("query_version", self.version), ("filament_recognition", self.nothing))}
+            ("query_version", self.version), ("filament_recognition", self.nothing),
+            ("popup", self.eject))}
 
     def box(self, number):
         return self.klipper.status.get("ace_instance_%d" % number) or {}
@@ -55,12 +57,20 @@ class Boxes:
             material, degrees or temperature(material)))
         return {}
 
+    async def eject(self, params):
+        """Pulls a spool's filament out of the box, so that it can be taken away."""
+        await self.klipper.run("ACE_FULL_UNLOAD TOOL=%d" % (params["id"] * 4 + params["index"]))
+        return {}
+
     async def settings(self, params):
         """Asked anew: the screen wants to know right after it has changed something."""
         answer = await self.klipper.call("objects/query", {"objects": {
-            "ace": ["endless_spool_enabled"], "color_purge": ["multiplier"]}})
-        ace, purge = (answer["status"].get(name) or {} for name in ("ace", "color_purge"))
-        return {"auto_refill": int(bool(ace.get("endless_spool_enabled"))), "runout_detect": 1,
+            "ace": ["endless_spool_enabled", "ace_pro_enabled"], "color_purge": ["multiplier"],
+            SENSOR: ["enabled"]}})
+        ace, purge, sensor = (answer["status"].get(name) or {} for name in ("ace", "color_purge", SENSOR))
+        return {"auto_refill": int(bool(ace.get("endless_spool_enabled"))),
+                # With a box it is always on, and the screen says so
+                "runout_detect": int(bool(ace.get("ace_pro_enabled") or sensor.get("enabled", True))),
                 "flush_multiplier": purge.get("multiplier", 1.0),
                 "flush_multiplier_editable": int("multiplier" in purge),
                 "flush_volume_max": 800, "flush_volume_min": 107}
@@ -70,6 +80,9 @@ class Boxes:
         if "auto_refill" in params and int(bool(params["auto_refill"])) != now["auto_refill"]:
             await self.klipper.run(
                 "ACE_%s_ENDLESS_SPOOL" % ("ENABLE" if params["auto_refill"] else "DISABLE"))
+        if "runout_detect" in params and int(bool(params["runout_detect"])) != now["runout_detect"]:
+            await self.klipper.run("SET_FILAMENT_SENSOR SENSOR=%s ENABLE=%d" % (
+                SENSOR.split()[1], bool(params["runout_detect"])))
         multiplier = round(params.get("flush_multiplier") or now["flush_multiplier"], 1)
         # The screen shows one digit and sends it with every change on this page
         if now["flush_multiplier_editable"] and multiplier != round(now["flush_multiplier"], 1):
