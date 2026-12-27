@@ -464,6 +464,8 @@ class Ace(unittest.TestCase):
 
     def test_1_one_box_is_found(self):
         self.wait_boxes(True, ["connected"], 60)
+        # The line of a second box is there all the time, but this driver has no business with it
+        self.assertNotIn("found: /run/k3m/ace2", self.stack.klippy_log())
 
     def test_2_survives_drops_every_few_seconds(self):
         self.wait_stays()
