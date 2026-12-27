@@ -248,13 +248,16 @@ class Screen:
         await self.klipper.run("ACE_CHANGE_TOOL TOOL=%d" % (box * 4 + spool))
 
     async def unload(self, line):
-        await self.klipper.run("ACE_CHANGE_TOOL TOOL=-1")
+        """The cutter needs homed axes, and the driver only homes for loading."""
+        now = self.now()["filament_hub"]
+        there = now["filament_present"] or now["current_filament"]
+        await self.klipper.run(*(self.home_first() if there else []), "ACE_CHANGE_TOOL TOOL=-1")
 
     async def cut_and_unload(self, script):
         """From the page for moving the axes. The rest of the script pulls the filament out."""
         now = self.now()["filament_hub"]
         if now["current_filament"]:
-            await self.klipper.run("ACE_CHANGE_TOOL TOOL=-1")
+            await self.unload(script)
             return
         commands = script.splitlines()[1:]
         if now["filament_present"]:

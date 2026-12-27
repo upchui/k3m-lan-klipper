@@ -265,7 +265,13 @@ class Commands(unittest.TestCase):
         self.klipper.objects["ace"] = {"ace_pro_enabled": True, "current_index": 1}
         self.klipper.objects["ace_instance_0"] = {"connection_state": "connected", "slots": []}
         self.klipper.instances = [0]
-        self.assertEqual(["ACE_CHANGE_TOOL TOOL=-1"], self.script(script))
+        # The driver only homes for loading
+        for command in script, "UNWIND_FILAMENT ID=0 INDEX=1":
+            self.assertEqual(["G28", "ACE_CHANGE_TOOL TOOL=-1"], self.script(command))
+        self.klipper.objects["ace"]["current_index"] = -1
+        self.assertEqual(["G28", "ACE_CHANGE_TOOL TOOL=-1"], self.script("UNWIND_FILAMENT ID=-1 INDEX=-1"))
+        self.klipper.objects["toolhead"]["homed_axes"] = "xyz"
+        self.assertEqual(["ACE_CHANGE_TOOL TOOL=-1"], self.script("UNWIND_FILAMENT ID=0 INDEX=1"))
         self.assertEqual(["ACE_FULL_UNLOAD TOOL=6"], self.ask("filament_hub/popup", id=1, index=2))
 
     def test_resonances(self):
