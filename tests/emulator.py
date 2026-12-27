@@ -76,7 +76,7 @@ with urllib.request.urlopen("http://printer:7125/printer/info", timeout=20) as r
 """
 # Dots of the touchscreen, which is 480 x 272 and stands upright: X, Y and the last X.
 # Over VNC, as the web page
-DOT = """
+SCREEN = """
 import socket, struct, sys
 s = socket.socket(socket.AF_UNIX)
 s.connect("/run/k3m/screen.sock")
@@ -93,6 +93,8 @@ send(read(12), 0)
 send(b"\\1", read(1)[0] + 4)
 width, height, _, name = struct.unpack(">HH16sI", send(b"\\1", 24))
 read(name)
+"""
+DOT = SCREEN + """
 s.write(struct.pack(">BBHi", 2, 0, 1, 0))
 s.write(struct.pack(">BBHHHH", 3, 0, 0, 0, width, height))
 u, v, last = map(int, (sys.argv + sys.argv[1:2])[1:4])
@@ -105,6 +107,15 @@ while left:
         for row in range(height - 1 - last, height - u):
             if x <= v < x + w and y <= row < y + h:
                 print(*part[((row - y) * w + v - x) * 4:][2::-1])
+"""
+
+# A finger on X, Y
+TAP = SCREEN + """
+import time
+u, v = map(int, sys.argv[1:])
+for down in 1, 0:
+    s.write(struct.pack(">BBHH", 5, down, v, height - 1 - u))
+    time.sleep(0.25)
 """
 # Long enough to look at the screen. First the preparation, then two layers
 PRINT = """; estimated printing time (normal mode) = 1m 0s
@@ -376,6 +387,11 @@ def main():
     control("ace", plugged=True)
     wait("the box again", lambda: boxes() == (1, 1) and ready(), 90)
     gcode("M140 S50\nM109 S210", 200)
+    # The printer's messages about the filament and the end of the print darken the symbol
+    for dot in ("138", "333"), ("133", "386"):
+        python("viewer", TAP, *dot)
+        time.sleep(2.5)
+    wait("the symbol of the bridge", lambda: bridge() == "green", 30)
 
     control("cable", on=False)
     pulled = hardware()["now"]

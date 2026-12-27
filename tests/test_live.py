@@ -74,6 +74,18 @@ class Live(unittest.TestCase):
         self.assertEqual([0], [box["number"] for box in decoder.state()["aces"]])
         self.assertEqual(["ACE Pro"], list(decoder.totals()["traffic"]))
 
+    def test_the_path_ends_where_the_nozzle_stops(self):
+        decoder = live.Decoder()
+        for axis, way in ("X", 80.0), ("Y", 0.0), ("Z", 0.0), ("E", 0.0):
+            stepper = decoder.steppers[axis]
+            stepper.t, stepper.p = [1000.0, 1001.0], [0.0, way]
+            stepper.last_start = 1000.9
+        decoder.mcus[live.MAIN].last_step = 1000.5
+        for i in range(60):
+            decoder.advance(1000 + i / 20)
+        points = [live.POINT.unpack(point) for point in decoder.path.news()[0]]
+        self.assertEqual(80000, points[-1][1])
+
     def test_the_page_has_a_name_for_every_line(self):
         ways = live.PAGE.split("const WAYS = [")[1].split("]")[0].split(",")
         self.assertEqual(live.EVENT + 1, len(ways))

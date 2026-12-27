@@ -1354,7 +1354,9 @@ class Decoder:
             quiet = now - self.mcus[MAIN].last_step
             end = max(s.t[-1] for s in known)
             # Klipper sends the commands sorted by their beginning
-            horizon = end if quiet > 0.6 else min(max(s.last_start for s in known), end)
+            # At rest a little more than all of them, for the look ahead below: or the path would
+            # end before the nozzle does
+            horizon = end + 0.06 if quiet > 0.6 else min(max(s.last_start for s in known), end)
             # The extruder is on another connection, give its commands time to arrive
             self.horizons.append((now, horizon))
             ready = None
@@ -1984,7 +1986,8 @@ dd.bad { color: var(--bad); }
 #rows .from span:last-child { color: #b9c1cc; }
 #rows .event span:last-child { color: var(--warn); font-weight: 600; }
 
-@media (min-width: 901px) and (min-height: 640px) { body { height: 100vh; } }
+/* Always a fixed height: without one, the list of commands and the map would grow for ever */
+@media (min-width: 901px) { body { height: max(100vh, 640px); } }
 @media (max-width: 900px) {
   body { padding: 12px; gap: 12px; }
   main { grid-template-columns: minmax(0, 1fr); grid-template-rows: max(340px, 58vh) auto 340px; gap: 12px; }
@@ -2506,8 +2509,11 @@ function frame(now) {
   // The path comes in portions. Stay a little behind the newest point, to draw it evenly
   const end = T[T.length - 1];
   if (play === null || end - play > 4000) play = end - 350;
-  // After a standstill, do not play the pause that has already been waited through
-  if (play < end && over) play = Math.max(play, Math.min(play + over, end - 350));
+  // After a standstill, do not play the pause: it has already been waited through
+  const i = shown;
+  if (i && i < T.length && X[i] === X[i - 1] && Y[i] === Y[i - 1] && Z[i] === Z[i - 1]) {
+    play = Math.max(play, Math.min(T[i], end - 350));
+  }
   const late = (end - play) * 2;
   if (play < end) { play = Math.min(end, play + dt / 2 * (late > 1000 ? 1.3 : late < 400 ? 0.8 : 1)); over = 0; } else over += dt / 2;
   reveal();
