@@ -20,8 +20,9 @@ import time
 from tornado.httpclient import AsyncHTTPClient, HTTPClientError
 
 IMAGE = "upchui/k3m-lan-klipper/moonraker"
-REVISION = "org.opencontainers.image.revision"
-INDEX = "application/vnd.oci.image.index.v1+json"
+# A list with an image for each processor, and one image. Docker has names of its own for both
+LIST = "application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json"
+IMAGE_TYPE = "application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json"
 APP = pathlib.Path("/opt/printer_data/run/printer-app.json")
 HOURS = 6
 
@@ -42,15 +43,26 @@ class K3mUpdates:
         self.server.register_endpoint("/server/k3m/updates", ["GET"], self.answer)
 
     async def look(self):
+        """The commit that the newest image was made from. It is in the settings of the image, as
+        K3M_REVISION, the same as in this one."""
         client = AsyncHTTPClient()
 
         async def get(url, **headers):
-            reply = await client.fetch(url, headers=headers, request_timeout=10)
+            try:
+                reply = await client.fetch(url, headers=headers, request_timeout=10, follow_redirects=False)
+            except HTTPClientError as error:
+                if error.code not in (301, 302, 307, 308) or error.response is None:
+                    raise
+                # The address where the file really is. The login is not for that server
+                reply = await client.fetch(error.response.headers["Location"], request_timeout=10)
             return json.loads(reply.body)
         token = (await get("https://ghcr.io/token?scope=repository:%s:pull" % IMAGE))["token"]
-        index = await get("https://ghcr.io/v2/%s/manifests/latest" % IMAGE,
-                          Authorization="Bearer " + token, Accept=INDEX)
-        return (index.get("annotations") or {}).get(REVISION)
+        login, url = "Bearer " + token, "https://ghcr.io/v2/%s/" % IMAGE
+        images = await get(url + "manifests/latest", Authorization=login, Accept=LIST)
+        image = await get(url + "manifests/" + images["manifests"][0]["digest"],
+                          Authorization=login, Accept=IMAGE_TYPE)
+        settings = await get(url + "blobs/" + image["config"]["digest"], Authorization=login)
+        return dict(line.split("=", 1) for line in settings["config"]["Env"]).get("K3M_REVISION")
 
     async def answer(self, web_request):
         async with self.lock:
@@ -59,7 +71,7 @@ class K3mUpdates:
                 self.asked = time.monotonic()
                 try:
                     self.newest = await self.look()
-                except (HTTPClientError, OSError, ValueError, KeyError) as error:
+                except (HTTPClientError, OSError, ValueError, KeyError, IndexError) as error:
                     logging.info("k3m_updates: GitHub does not answer: %s", error)
         try:
             app = json.loads(await asyncio.to_thread(APP.read_text))

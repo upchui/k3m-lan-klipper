@@ -119,10 +119,7 @@ jobs:
           images="klipper moonraker mainsail emulator emulator-viewer"
           for image in $images; do
             image=$IMAGES/$image:$GITHUB_SHA
-            # Servers compare this with their own, see docker/moonraker/k3m_updates.py
-            docker buildx imagetools create -t "$image" \
-              --annotation "index:org.opencontainers.image.revision=$GITHUB_SHA" \
-              "$image-amd64" "$image-arm64"
+            docker buildx imagetools create -t "$image" "$image-amd64" "$image-arm64"
           done
           for image in $images; do
             docker buildx imagetools create -t "$IMAGES/$image:latest" "$IMAGES/$image:$GITHUB_SHA"
