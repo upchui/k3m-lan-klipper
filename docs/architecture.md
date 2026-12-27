@@ -120,6 +120,14 @@ beside Moonraker: prints do not depend on it, and Klipper cannot tell who has pr
 - **Leveling:** the screen sends the state of this button when the page of a file opens, and
   when it is pressed. At first it is always on, and that is nobody's wish: then the switch in
   Mainsail decides. Off, or off and on again, counts for the next print from the screen only.
+- **Errors:** the screen looks for certain words of GoKlipper in an error, other ones for each
+  kind of request. It shows a window if it finds them, and else may wait forever. `words.py` puts
+  them in front of Klipper's message. For homing there are none in the answer: that error is
+  read in a line of the console, so the server sends one.
+- **What is set for good:** GoKlipper writes the Z offset into its config at once. Klipper would
+  have to restart for that, in the middle of a print. So `kept.py` saves it with `SAVE_VARIABLE`,
+  together with the config's own `z_offset`, and sets it again when Klipper has started. If the
+  config has another `z_offset` by then, somebody has moved the offset there, and it would count twice.
 
 - **Bridge symbol:** the app paints it, `icon.py`, straight into the memory of the screen
   `/dev/fb0`, because `K3SysUi` has no place for something new. It only paints where the bar
