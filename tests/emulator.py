@@ -74,7 +74,8 @@ import json, urllib.request
 with urllib.request.urlopen("http://printer:7125/printer/info", timeout=20) as reply:
     print(json.load(reply)["result"]["state"])
 """
-# A dot of the touchscreen, which is 480 x 272 and stands upright. Over VNC, as the web page
+# Dots of the touchscreen, which is 480 x 272 and stands upright: X, Y and the last X.
+# Over VNC, as the web page
 DOT = """
 import socket, struct, sys
 s = socket.socket(socket.AF_UNIX)
@@ -94,15 +95,16 @@ width, height, _, name = struct.unpack(">HH16sI", send(b"\\1", 24))
 read(name)
 s.write(struct.pack(">BBHi", 2, 0, 1, 0))
 s.write(struct.pack(">BBHHHH", 3, 0, 0, 0, width, height))
-u, v = map(int, sys.argv[1:])
+u, v, last = map(int, (sys.argv + sys.argv[1:2])[1:4])
 left = width * height
 while left:
     for _ in range(struct.unpack(">2xH", read(4))[0]):
         x, y, w, h, _ = struct.unpack(">HHHHi", read(12))
         part = read(w * h * 4)
         left -= w * h
-        if x <= v < x + w and y <= height - 1 - u < y + h:
-            print(*part[((height - 1 - u - y) * w + v - x) * 4:][2::-1])
+        for row in range(height - 1 - last, height - u):
+            if x <= v < x + w and y <= row < y + h:
+                print(*part[((row - y) * w + v - x) * 4:][2::-1])
 """
 # Long enough to look at the screen. First the preparation, then two layers
 PRINT = """; estimated printing time (normal mode) = 1m 0s
@@ -120,6 +122,28 @@ s = socket.socket(socket.AF_UNIX)
 s.connect("/run/k3m/control.sock")
 s.sendall(sys.argv[1].encode() + b"\\n")
 print(s.makefile().readline())
+"""
+# What the page "Setup" sends, or {}: how far it is
+SETUP = """
+import socket, sys
+s = socket.socket(socket.AF_UNIX)
+s.connect("/opt/printer_data/run/setup.sock")
+s.sendall(sys.argv[1].encode() + b"\\n")
+print(s.makefile().readline())
+"""
+# Someone who wants to get into the tunnel, and sends 100 bytes to the port
+STRANGER = """
+import socket, sys
+with socket.create_connection((sys.argv[1], int(sys.argv[2])), 10) as line:
+    line.settimeout(10)
+    said = b""
+    try:
+        line.sendall(bytes(100))
+        while part := line.recv(1000):
+            said += part
+    except ConnectionError:
+        pass
+print(said[:4].decode(), len(said))
 """
 
 
@@ -195,6 +219,29 @@ def server():
                "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}").split()
 
 
+def install(**options):
+    """With the page "Setup"."""
+    def ask(**request):
+        return json.loads(python("klipper", SETUP, json.dumps(request)))
+
+    def done():
+        job = ask()["job"]
+        return not job["running"] and job
+    # After power-on the printer needs a while until it has a network
+    wait("the printer's SSH", lambda: python(
+        "klipper", "import socket; print(socket.create_connection(('printer', 22), 5).recv(3))"), 120)
+    reply = ask(action="install", host="printer", user="root", password="rockchip",
+                options=dict(options, screen=True))
+    assert "error" not in reply, reply
+    job = wait("the page \"Setup\"", done, 300)
+    assert not job["error"], job
+
+
+def stranger(network, port):
+    return run("docker", "run", "--rm", "--network", network, "--entrypoint", "python",
+               "k3m-lan-klipper/klipper", "-c", STRANGER, printer()["address"], str(port)).strip()
+
+
 def stop_button():
     red, green, blue = map(int, python("viewer", DOT, "160", "447").split())
     return red > 200 and green < 100 and blue < 100
@@ -206,9 +253,15 @@ def pause_button():
 
 
 def bridge():
-    """The tunnel app's symbol in the bar on top."""
-    return {(70, 215, 110): "green", (255, 150, 30): "orange", (0, 0, 0): None}[
-        tuple(map(int, python("viewer", DOT, "196", "13").split()))]
+    """The tunnel app's symbol in the bar on top. Its place depends on the other symbols, which
+    are white or grey. Behind a message, as at the end of a print, everything is darker."""
+    for dot in python("viewer", DOT, "172", "13", "271").splitlines():
+        red, green, blue = map(int, dot.split())
+        for name, colour in ("green", (70, 215, 110)), ("orange", (255, 150, 30)):
+            light = max(red, green, blue) / max(colour)
+            if light > 0.1 and all(abs(now - c * light) < 4 for now, c in zip((red, green, blue), colour)):
+                return name
+    return None
 
 
 def ready():
@@ -298,6 +351,30 @@ def main():
     received = hardware()["mcu"][0]["rx_bytes"]
     wait("GoKlipper", lambda: hardware()["mcu"][0]["rx_bytes"] > received + 1000, 180)
     step("after a power cycle the printer runs GoKlipper again", start)
+
+    install(start=True, autostart=True)
+    assert ready()
+    # The power goes at once: everything has to be stored already
+    control("power_cycle")
+    wait("the end of the connection", lambda: not ready(), 60)
+    wait("Klipper after a power cycle, by itself", ready, 240)
+    wait("the symbol of the bridge", lambda: bridge() == "green", 30)
+    now = hardware()
+    assert not now["bed"]["on"] and not now["nozzle"]["on"], now
+    step("with the tunnel at every start: after a power cycle Klipper is ready by itself", start)
+
+    # The ACE is not connected here, so its port is free
+    for port in 7010, 7021:
+        assert stranger(PROJECT + "_lan", port) == "0", port
+    said = stranger("container:%s-klipper-1" % PROJECT, 7010)
+    assert said == "K3M1 36", said      # the question for the key, and nothing after it
+    gcode("G28")
+    assert query("toolhead")["homed_axes"] == "xyz"
+    step("nobody else gets into the tunnel, not even with the server's address", start)
+
+    install(start=False, autostart=False)
+    received = hardware()["mcu"][0]["rx_bytes"]
+    wait("GoKlipper", lambda: hardware()["mcu"][0]["rx_bytes"] > received + 1000, 180)
 
     wait("the printer's Moonraker", lambda: python("viewer", FILE, "write") == "", 240)
     time.sleep(45)  # until Linux has written it to the storage
