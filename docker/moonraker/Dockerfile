@@ -12,8 +12,9 @@ COPY docker/moonraker/constraints.txt /src/
 RUN python -m venv /opt/venv \
  && /opt/venv/bin/pip install --no-cache-dir -c /src/constraints.txt \
         -r /opt/moonraker/scripts/moonraker-requirements.txt
-COPY docker/moonraker/k3m_setup.py docker/moonraker/k3m_lanes.py /src/
+COPY docker/moonraker/k3m_setup.py docker/moonraker/k3m_lanes.py docker/moonraker/k3m_updates.py /src/
 RUN cp /src/acepro/ace_status_integration/moonraker/ace_status.py /src/k3m_setup.py /src/k3m_lanes.py \
+        /src/k3m_updates.py \
         /opt/moonraker/moonraker/components/ \
  && echo "$MOONRAKER_COMMIT" | cut -c1-8 > /opt/moonraker/moonraker/.version \
  && rm -rf /opt/moonraker/.git \
@@ -37,4 +38,7 @@ RUN useradd --uid 1000 --home-dir /opt --no-create-home moonraker \
 USER moonraker
 HEALTHCHECK --interval=30s --timeout=10s --start-period=30s \
     CMD ["/opt/venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:7125/server/info', timeout=5)"]
+# The commit, from GitHub Actions. At the end, because it is another one each time
+ARG K3M_REVISION=
+ENV K3M_REVISION=${K3M_REVISION}
 ENTRYPOINT ["tini", "--", "entrypoint.sh"]

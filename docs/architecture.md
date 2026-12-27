@@ -6,6 +6,7 @@ Printer                                   Server (Docker)
  main MCU --ttyS3-- socat :7003 ---LAN------ tunnel.sh -- /run/k3m/mcu --------+     |
  nozzle MCU -ttyS0- socat :7005 ---LAN------ tunnel.sh -- /run/k3m/nozzle_mcu -+- Klipper
  ACE Pro --ttyACM*- ace-relay :7010 -LAN---- tunnel.sh -- /run/k3m/ace --------+     |
+ second ACE --------- ace-relay :7011 -LAN-- tunnel.sh -- /run/k3m/ace2 -------+     |
  screen --- gkapi - socat :7020 ---LAN------ screen ---- Klipper's API socket -+     |
  print files --- files.py :7021 ---LAN------ screen ---- G-code folder               |
                                           +--------------------------|-------------+

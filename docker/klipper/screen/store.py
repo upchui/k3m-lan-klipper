@@ -9,6 +9,7 @@ import json
 import os
 import pathlib
 import tempfile
+import time
 
 import gcode
 import link
@@ -18,8 +19,13 @@ FROM_PRINTER = "from-printer"
 # Where the printer's app shows the server's files, see app.sh
 ON_PRINTER = "/useremain/app/gk/gcodes/Mainsail/"
 NEWEST = 100        # so many files, because they take the printer's memory
+VERSIONS = pathlib.Path("/opt/printer_data/run/printer-app.json")   # for k3m_updates.py
+APP = pathlib.Path("/opt/setup/app/app.json")
 LONGEST = 256 << 10     # bytes of a short form
 SECONDS = 5         # between two looks into the server's folder
+
+
+NO_ANSWER = "the printer does not answer"
 
 
 class PrinterError(Exception):
@@ -42,7 +48,7 @@ class Store:
                 await writer.drain()
                 line = await reader.readline()
             if not line:
-                raise PrinterError("the printer does not answer")
+                raise PrinterError(NO_ANSWER)
             answer = json.loads(line)
             if "error" in answer:
                 raise PrinterError(answer["error"])
@@ -93,6 +99,19 @@ class Store:
                     await self.put(name, time)
                     self.there[name] = self.written[name] = time
 
+    async def compare_versions(self):
+        """Writes down which version of the app the printer has, and which one this server."""
+        async with self.lock:
+            try:
+                printer = (await self.ask({"do": "version"}))["version"]
+            except PrinterError as error:
+                if str(error) == NO_ANSWER:
+                    raise
+                printer = "0"       # before 0.7.0 it did not know this question
+        new = VERSIONS.with_name(VERSIONS.name + ".new")
+        new.write_text(json.dumps({"printer": printer, "here": json.loads(APP.read_text())["version"]}))
+        new.replace(VERSIONS)
+
     async def show(self, path):
         """Lets the screen open the page of this print, which it has not started."""
         try:
@@ -104,14 +123,17 @@ class Store:
             print("screen: %s: %s" % (path, str(error) or "no answer"), flush=True)
 
     async def stay_synced(self):
-        last = None
+        last = asked = None
         while True:
             message = None
             try:
                 await self.sync()
+                if asked is None or time.monotonic() - asked > 600:
+                    await self.compare_versions()
+                    asked = time.monotonic()
             except (OSError, PrinterError, ValueError, TimeoutError) as error:
                 message = str(error) or type(error).__name__
-                self.there = None
+                self.there = asked = None
             if message and message != last:
                 print("screen: files: %s" % message, flush=True)
             last = message

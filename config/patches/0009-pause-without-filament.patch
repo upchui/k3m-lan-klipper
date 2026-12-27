@@ -1,0 +1,71 @@
+Without an ACE, a print that runs out of filament said "Print is paused" but went on in the
+air: pause it. Notice also when there is no filament at the start. And ask the sensor that this
+printer has whether the spool is loaded, not one of another name.
+
+--- a/config/printer_K3M.cfg
++++ b/config/printer_K3M.cfg
+@@ -53,6 +53,9 @@
+ runout_gcode:
+     {% set ps = printer.print_stats.state|string %}
+     {% if ps in ["printing", "paused"] %}
++        {% if ps == "printing" %}
++        PAUSE
++        {% endif %}
+         MOVE_HEAT_POS
+         RESPOND TYPE=command MSG="action:prompt_begin Filament Runout"
+         RESPOND TYPE=command MSG="action:prompt_text Filament runout detected. Print is paused. Insert filament into the toolhead, it will be pulled in automatically."
+@@ -769,6 +772,28 @@
+ # Measures the pressure advance with the sensor in the head
+ [flow_calibration]
+ 
++# Without an ACE nobody else notices that a print starts without filament. The sensor only knows
++# for sure when its wheel should have turned: so compare before and after the nozzle is primed
++[gcode_macro _FILAMENT_AT_START]
++variable_pulses: -1
++gcode:
++  {% set sensor = printer["filament_tracker filament_runout_nozzle"]|default({}) %}
++  SET_GCODE_VARIABLE MACRO=_FILAMENT_AT_START VARIABLE=pulses VALUE={sensor.encoder_pulse|default(-1)}
++
++[gcode_macro _PAUSE_WITHOUT_FILAMENT]
++gcode:
++  {% set sensor = printer["filament_tracker filament_runout_nozzle"]|default({}) %}
++  {% set before = printer["gcode_macro _FILAMENT_AT_START"].pulses|int %}
++  {% if before >= 0 and sensor.enabled and sensor.encoder_pulse == before and not sensor.filament_detected
++        and not printer.pause_resume.is_paused %}
++    PAUSE
++    MOVE_HEAT_POS
++    RESPOND TYPE=command MSG="action:prompt_begin No filament"
++    RESPOND TYPE=command MSG="action:prompt_text There is no filament in the toolhead. The print is paused before its first layer. Insert filament, it will be pulled in automatically."
++    RESPOND TYPE=command MSG="action:prompt_button Cancel Print|RUNOUT_CANCEL_PRINT"
++    RESPOND TYPE=command MSG="action:prompt_show"
++  {% endif %}
++
+ [gcode_macro G9111]
+ description: "Startup: G9111 BEDTEMP=<°C> EXTRUDERTEMP=<°C> [WIPETEMP=<°C>] [PROBING_TEMP=<°C>] [TOOL=<initial tool index>] [SKIP_PURGE_FOR_ALREADY_LOADED_TOOL=0|1] (TOOL required only when ACE Pro is active)"
+ variable_travel_speed: 200  # mm/s
+@@ -852,6 +877,8 @@
+     {% set is_physically_loaded = False %}
+     {% if "filament_switch_sensor filament_runout_nozzle" in printer.configfile.settings %}
+             {% set is_physically_loaded = printer["filament_switch_sensor filament_runout_nozzle"].filament_detected %}
++    {% elif "filament_tracker filament_runout_nozzle" in printer.configfile.settings %}
++            {% set is_physically_loaded = printer["filament_tracker filament_runout_nozzle"].filament_detected %}
+     {% endif %}
+ 
+     {% if TOOL == ace_index and filament_pos == 'nozzle' and is_physically_loaded %}
+@@ -930,6 +957,7 @@
+   T{TOOL}
+   M400
+   
++  _FILAMENT_AT_START
+   {% if not local_skip_purge %}
+     _PRIME_NOZZLE
+   {% else %}
+@@ -958,6 +986,8 @@
+   {% if printer["gcode_macro _ACE_STATE"] is defined %}
+     SET_GCODE_VARIABLE MACRO=_ACE_STATE VARIABLE=startup_toolchange VALUE=0
+   {% endif %}
++  M400
++  _PAUSE_WITHOUT_FILAMENT
+ 
+   RESPOND TYPE=echo MSG="G9111 complete."
+ 

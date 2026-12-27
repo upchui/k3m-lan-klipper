@@ -30,7 +30,7 @@ services:
     hostname: Kobra-3-Max
     environment:
       PRINTER_IP: ${PRINTER_IP:-}
-      ACE_TUNNEL: ${ACE_TUNNEL:-0}
+      ACE_TUNNEL: ${ACE_TUNNEL:-1}
       SCREEN: ${SCREEN:-1}
     volumes:
       - config:/opt/printer_data/config
@@ -56,6 +56,7 @@ services:
         MOONRAKER_COMMIT: ${MOONRAKER_COMMIT}
         ACEPRO_REPO: ${ACEPRO_REPO}
         ACEPRO_COMMIT: ${ACEPRO_COMMIT}
+        K3M_REVISION: ${K3M_REVISION:-}
     restart: always
     environment:
       TRUSTED_CLIENTS: ${TRUSTED_CLIENTS:-10.0.0.0/8 172.16.0.0/12 192.168.0.0/16}

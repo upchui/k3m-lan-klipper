@@ -14,6 +14,7 @@ follows directly after the line that has its "size":
   {"do": "get", "path": ...}                   a print file of the printer or of its USB stick
   {"do": "show", "path": ...}                  Klipper has started to print this file
   {"do": "spools"}                             what GoKlipper knows of the filament box: {"spools": {slot: spool}}
+  {"do": "version"}                            of this app: {"version": ...}
   {"do": "set_spools", "spools": {slot: spool}}   only while GoKlipper does not run, it would overwrite them
 """
 import json
@@ -106,6 +107,9 @@ def answer(request, directory, source, target):
     if do == "show":
         show(request["path"])
         return {}
+    if do == "version":
+        with open(os.path.join(os.path.dirname(os.path.realpath(__file__)), "app.json")) as file:
+            return {"version": json.load(file)["version"]}
     if do == "spools":
         return {"spools": (read_spools() or {}).get("filaments", {})}
     if do == "set_spools":

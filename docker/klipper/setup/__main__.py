@@ -30,12 +30,13 @@ from boxes import temperature    # noqa: E402
 DATA = pathlib.Path("/opt/printer_data")
 SOCKET = DATA / "run/setup.sock"
 CONFIG = DATA / "config/printer.cfg"
+VERSIONS = DATA / "run/printer-app.json"    # as in screen/store.py
 DEFAULT_CONFIG = pathlib.Path("/opt/default-config/printer.cfg")
 # Not among the config files, which Mainsail shows. As in tunnel.sh and screen/link.py
 KEY = DATA / "run/tunnel.key"
 # As in settings.sh
 SETTINGS = DATA / "config/printer-connection.conf"
-DEFAULTS = {"PRINTER_IP": "", "ACE_TUNNEL": "0", "SCREEN": "1"}
+DEFAULTS = {"PRINTER_IP": "", "ACE_TUNNEL": "1", "SCREEN": "1"}
 APP = "90-lan-tunnel-k3m"
 APP_FILES = ssh.HERE / "app"
 MODEL = "K3M"
@@ -273,6 +274,8 @@ class Job:
                        SCREEN="01"[bool(self.options.get("screen", True))])
         if self.options.get("pid"):
             self.take_pid_values()
+        # At once, not only when the printer is asked the next time: the banner has to go
+        VERSIONS.write_text(json.dumps({"printer": app_version(), "here": app_version()}))
         renew_lines()
         await self.restart_klipper()
         if self.options.get("start"):

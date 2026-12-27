@@ -1,5 +1,7 @@
 """The filament box, an ACE Pro of the first generation, as a USB device.
 
+A second one can be plugged into the first, and their tubes meet in front of the same head.
+
 Box is what it does: four spools, feeding, drying, the answers to its commands.
 UsbDevice puts it on the printer's USB bus with QEMU's usb-redir protocol, as a
 serial port (CDC ACM) like the real one.
@@ -45,8 +47,10 @@ class Slot:
 
 
 class Box:
-    def __init__(self, world, clock):
-        self.world, self.clock = world, clock
+    def __init__(self, world, clock, boxes):
+        """boxes: all at this printer. This one adds itself."""
+        self.world, self.clock, self.boxes = world, clock, boxes
+        boxes.append(self)
         self.slots = [Slot(*s) for s in SLOTS]
         self.move = None        # [slot, direction, mm to go, mm/s]
         self.assist = None      # slot that follows the extruder
@@ -63,7 +67,7 @@ class Box:
     def push(self, slot, mm):
         """Move the filament of a slot. Returns how far it got."""
         if mm > 0:
-            blocked = any(s is not slot and s.tip > HUB for s in self.slots)
+            blocked = any(s is not slot and s.tip > HUB for s in self.all_slots())
             mm = min(mm, slot.left, max(0, HUB - slot.tip) if blocked else mm)
             if self.world.nozzle.temp < 170:  # cannot leave through a cold nozzle
                 mm = min(mm, max(0, HEAD + 60 - slot.tip))
@@ -72,6 +76,9 @@ class Box:
         slot.tip += mm
         slot.left -= mm
         return mm
+
+    def all_slots(self):
+        return [slot for box in self.boxes for slot in box.slots]
 
     def restore(self, view):
         """The spools as they were, from view()."""
@@ -86,8 +93,9 @@ class Box:
 
     def load(self, index):
         """By hand: pull everything out, then push one filament (or none) to the nozzle."""
-        for i, slot in enumerate(self.slots):
-            slot.tip = HEAD + 60 if i == index and not slot.empty else 0.0
+        chosen = None if index is None else self.slots[index]
+        for slot in self.all_slots():
+            slot.tip = HEAD + 60 if slot is chosen and not slot.empty else 0.0
 
     def tick(self):
         now, extruder = self.clock.now(), self.world.axis[4].pos
@@ -108,7 +116,7 @@ class Box:
             # What went through the nozzle is gone
             slot.tip = min(slot.tip, HEAD + 60)
             slot.empty = slot.empty or slot.left <= 0
-        loaded = next((s for s in self.slots if s.tip >= HEAD), None)
+        loaded = next((s for s in self.all_slots() if s.tip >= HEAD), None)
         self.world.filament = loaded is not None
         if loaded:
             self.world.color = int.from_bytes(bytes(loaded.color))

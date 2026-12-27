@@ -7,7 +7,7 @@ The first ACE is at this path, the second one at the same path with a 2 at the
 end. ace_count is not used then: reconnect.py writes how many there are.
 
 Applies to Kobra-S1/ACEPRO, see versions.env for the commit. Without the
-option nothing changes.
+option the driver works as before, it only also says for how long a box has been silent.
 
 --- a/extras/ace/config.py
 +++ b/extras/ace/config.py
@@ -49,6 +49,18 @@ option nothing changes.
      # Create ONE manager for ALL instances
      ace_manager = AceManager(config)
  
+--- a/extras/ace/instance.py
++++ b/extras/ace/instance.py
+@@ -2800,6 +2800,9 @@
+ 
+         # Expose communication state machine for KlipperScreen connection indicator
+         status["connection_state"] = getattr(self.serial_mgr, "connection_state", "unknown")
++        # Seconds since the box has said something. A line alone does not prove that there is one
++        answer = getattr(self.serial_mgr, "last_answer", None)
++        status["silent_for"] = answer and round(self.reactor.monotonic() - answer)
+ 
+         return status
+ 
 --- a/extras/ace/manager.py
 +++ b/extras/ace/manager.py
 @@ -47,7 +47,7 @@
@@ -70,6 +82,24 @@ option nothing changes.
          candidates = self._scan_ace_candidate_ports_with_retry()
  
          # Enforce mixed-transport ordering constraints:
+--- a/extras/ace/serial_manager.py
++++ b/extras/ace/serial_manager.py
+@@ -174,6 +174,7 @@
+ 
+         self._reconnect_timestamps = []      # List of monotonic times of reconnect attempts
+         self._last_connected_time = 0.0      # Monotonic time of last successful connect
++        self.last_answer = None              # Monotonic time of the last reply
+         # Monotonic time the current outage began (first disconnect; None while connected)
+         self._disconnected_since = None
+         self._counter_reset_time = 0.0       # Time when counter was last reset
+@@ -1675,6 +1676,7 @@
+             self.gcode.respond_info(f"ACE[{self.instance_num}]: {notice}")
+ 
+         for ret in responses:
++            self.last_answer = eventtime
+             try:
+                 self._handle_response(ret)
+             except Exception as e:
 --- /dev/null
 +++ b/extras/ace/virtual_port.py
 @@ -0,0 +1,56 @@

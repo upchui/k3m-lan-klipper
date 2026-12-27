@@ -124,9 +124,11 @@ connected, orange while it is not. Without the tunnel it is not there.
   program does that. Left like this, the print does what is set
   [in Mainsail](../../README.md#everyday-use): by default it uses the kept mesh. Switched off, it
   does not measure. Switched off and on again, it measures the bed for this one print.
-- The PID calibration and the vibration compensation are refused. The screen can only
+- "PID calibration" and the button "Flow-calibration" of a file work. The results are kept
+  without a restart.
+- The vibration compensation is refused. The screen can only
   show its own messages, so it says "failed" or "inspect the accelerometer", although
-  nothing is broken. Do them in Mainsail, where the result can be saved.
+  nothing is broken. Do it in Mainsail, where the result can be saved.
 - Firmware updates, power loss recovery and time-lapse need GoKlipper.
 
 ## It refuses to start when

@@ -38,7 +38,7 @@ const EN = {
         start: ['Start the tunnel now', 'Klipper on this server takes over right after the installation.'],
         autostart: ['Start the tunnel whenever the printer is switched on', 'Leave this off until you trust it: then a power cycle always brings back the printer\'s own software.'],
         screen: ['The printer\'s screen shows and controls this Klipper', 'Anycubic\'s program stays as it is and gets its answers from here.'],
-        ace: ['Connect the ACE Pro too', 'Leave this off for the first prints from a plain spool.'],
+        ace: ['Look for ACE Pros', 'One or two are found by themselves, also when you plug them in later. Without one, prints use the spool holder.'],
         spools: ['Use the spools that are set on the printer', 'They replace the ones stored on this server. The ACE Pro reads spools with a chip by itself. What is missing then can be set on the page "ACE Pro".'],
         pid: ['Use this printer\'s own values for its heaters (PID)', 'The ones in the config come from someone else\'s printer. A copy of the old config is kept.']
     },
@@ -115,7 +115,7 @@ const DE = {
         start: ['Tunnel gleich starten', 'Klipper auf diesem Server übernimmt direkt nach der Installation.'],
         autostart: ['Tunnel bei jedem Einschalten des Druckers starten', 'Lass das aus, bis du der Sache vertraust: Dann bringt Aus- und Einschalten immer die eigene Software des Druckers zurück.'],
         screen: ['Der Bildschirm des Druckers zeigt und steuert dieses Klipper', 'Anycubics Programm bleibt, wie es ist, und bekommt seine Antworten von hier.'],
-        ace: ['Auch den ACE Pro verbinden', 'Lass das für die ersten Drucke von einer einfachen Spule aus.'],
+        ace: ['Nach ACE Pros suchen', 'Einer oder zwei werden von selbst erkannt, auch wenn du sie später einsteckst. Ohne ACE Pro druckt der Drucker von der Spulenhalterung.'],
         spools: ['Die am Drucker eingestellten Spulen übernehmen', 'Sie ersetzen die auf diesem Server gespeicherten. Spulen mit Chip liest der ACE Pro selbst. Was dann noch fehlt, stellst du auf der Seite „ACE Pro“ ein.'],
         pid: ['Die Heizwerte dieses Druckers übernehmen (PID)', 'Die in der Konfiguration stammen von einem fremden Drucker. Von der alten Konfiguration bleibt eine Kopie.']
     },
@@ -236,7 +236,7 @@ Vue.createApp({
                 this.options = {
                     address: info.wired.includes(info.reached) ? info.reached : info.wired[0] || '',
                     start: true, autostart: info.enabled === '1',
-                    screen: this.settings.SCREEN !== '0', ace: this.settings.ACE_TUNNEL === '1',
+                    screen: this.settings.SCREEN !== '0', ace: this.settings.ACE_TUNNEL !== '0',
                     // The stored ones belong to another printer, or there are none yet
                     spools: ![this.host, ...info.wired].includes(this.settings.PRINTER_IP),
                     pid: info.pid_foreign

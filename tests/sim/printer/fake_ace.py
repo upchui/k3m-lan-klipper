@@ -1,10 +1,11 @@
-"""Fake ACE Pro (first generation) on a PTY, with the USB ids in a fake sysfs.
+"""Fake ACE Pro (first generation) on a PTY, with the USB ids in a fake sysfs: fake_ace.py [2]
 
 Like the real one it leaves the USB bus when it gets no complete request for
 3 seconds and comes back 0.6 seconds later, here under a new ttyACM number.
 Tests can also write to /tmp/ace.mode:
     gone    stay away          a number    drop off every so many seconds
-/tmp/ace.log gets a line for every arrival and departure.
+/tmp/ace.log gets a line for every arrival and departure. With the argument 2 it is a second
+one, plugged into the first, and the files are ace2.mode and ace2.log.
 """
 import json
 import os
@@ -12,10 +13,14 @@ import pty
 import select
 import shutil
 import struct
+import sys
 import time
 import tty
 
-MODE = "/tmp/ace.mode"
+SECOND = sys.argv[1:] == ["2"]
+NAME = "ace2" if SECOND else "ace"
+MODE = "/tmp/%s.mode" % NAME
+PLACE = "1-1.2" if SECOND else "1-1"   # in the USB tree
 SLOTS = [dict(index=i, status="ready", sku="", brand="", type="PLA",
               color=[0, 0, 0], rfid=0) for i in range(4)]
 DRYER_OFF = dict(status="stop", target_temp=0, duration=0, remain_time=0)
@@ -61,7 +66,7 @@ def mode():
 
 
 def log(text):
-    with open("/tmp/ace.log", "a") as f:
+    with open("/tmp/%s.log" % NAME, "a") as f:
         f.write("%.1f %s\n" % (time.monotonic(), text))
 
 
@@ -71,12 +76,13 @@ def serve(name):
     tty.setraw(slave)
     os.symlink(os.ttyname(slave), "/dev/" + name)
     # ttyACM0/device is the USB interface, its parent the USB device
-    os.makedirs("/tmp/usb-%s/1-1:1.0" % name)
+    device = "/tmp/usb-%s/%s" % (name, PLACE)
+    os.makedirs("%s/%s:1.0" % (device, PLACE))
     for file, value in ("idVendor", "28e9"), ("idProduct", "018a"):
-        with open("/tmp/usb-%s/%s" % (name, file), "w") as f:
+        with open("%s/%s" % (device, file), "w") as f:
             f.write(value + "\n")
     os.makedirs("/sys/class/tty/" + name)
-    os.symlink("/tmp/usb-%s/1-1:1.0" % name, "/sys/class/tty/%s/device" % name)
+    os.symlink("%s/%s:1.0" % (device, PLACE), "/sys/class/tty/%s/device" % name)
     log("arrive " + name)
     arrived = last = time.monotonic()
     buffer = b""
@@ -118,6 +124,6 @@ number = 0
 while True:
     while mode() == "gone":
         time.sleep(0.1)
-    serve("ttyACM%d" % number)
+    serve("ttyACM%d" % (number + 2 * SECOND))
     number ^= 1
     time.sleep(0.6)
