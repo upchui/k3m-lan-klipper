@@ -196,11 +196,12 @@ def box():
 
 
 def boxes():
-    """(whether the ACE is switched on, for how many boxes the driver is there)"""
+    """(whether the ACE is switched on, how many boxes answer the driver). Switched off, it
+    asks none, then it is the number of those that it is prepared for."""
     known = [name for name in klipper("objects/list")["objects"] if name.startswith("ace_instance_")]
-    if query("output_pin ACE_Pro")["value"]:
-        assert all((query(name)["silent_for"] or 0) < 60 for name in known)
-    return query("output_pin ACE_Pro")["value"], len(known)
+    on = query("output_pin ACE_Pro")["value"]
+    silent = [query(name)["silent_for"] for name in known]
+    return on, sum(s is not None and s < 5 for s in silent) if on else len(known)
 
 
 def wait(what, condition, timeout):
