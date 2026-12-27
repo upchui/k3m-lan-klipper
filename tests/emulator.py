@@ -368,8 +368,13 @@ def main():
         assert stranger(PROJECT + "_lan", port) == "0", port
     said = stranger("container:%s-klipper-1" % PROJECT, 7010)
     assert said == "K3M1 36", said      # the question for the key, and nothing after it
+    # Klipper is ready while the printer still starts its other programs, on one core. Homing then
+    # mostly ends with a timeout (5 of 6 times, none of 3 after this pause)
+    time.sleep(45)
     gcode("G28")
     assert query("toolhead")["homed_axes"] == "xyz"
+    # Anycubic's firmware is older than Klipper, and Mainsail would show a warning for each MCU
+    assert query("configfile")["warnings"] == [], query("configfile")["warnings"]
     step("nobody else gets into the tunnel, not even with the server's address", start)
 
     install(start=False, autostart=False)

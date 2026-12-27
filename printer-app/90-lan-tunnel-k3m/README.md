@@ -119,10 +119,10 @@ connected, orange while it is not. Without the tunnel it is not there.
   work. What is changed here shows in Mainsail and the other way round.
 - "Auto-leveling" measures the whole bed. The result is for the prints that do not measure
   it themselves.
-- The button "Leveling" on the page of a file decides whether this one print measures the
-  bed. Anycubic's program switches it on each time the page opens. What is usual for prints
-  from Mainsail, and whether they measure the vibrations, is set
-  [in Mainsail](../../README.md#everyday-use).
+- The button "Leveling" on the page of a file is always on when the page opens, Anycubic's
+  program does that. Left like this, the print does what is set
+  [in Mainsail](../../README.md#everyday-use): by default it uses the kept mesh. Switched off, it
+  does not measure. Switched off and on again, it measures the bed for this one print.
 - The PID calibration and the vibration compensation are refused. The screen can only
   show its own messages, so it says "failed" or "inspect the accelerometer", although
   nothing is broken. Do them in Mainsail, where the result can be saved.

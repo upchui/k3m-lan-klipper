@@ -13,7 +13,8 @@ app from a USB stick, and hands its motors and heaters over to Klipper on the
 ## Start
 
 Needs Docker with Compose 2.20 or newer, about 6 GB of disk space, and internet for
-the first start. Tested on x86-64 only.
+the first start. The images are for x86-64 and
+64-bit ARM, but it has only run on x86-64 so far.
 
 ```sh
 cd emulator

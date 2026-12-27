@@ -262,9 +262,12 @@ class Screen:
                 "UNWIND_CUT_FILAMENT": unload, "HOME_XY": home_xy, "HOME_Y": home_y, "SAVE_CONFIG": save}
 
     async def choose_leveling(self, params):
-        """The button "Leveling". The screen also sends this when it opens the page of a
-        file, where the button is always on at first."""
-        self.calibration["BED_MESH"] = int(bool(params.get("S")))
+        """The button "Leveling". The screen also sends "on" when it opens the page of a file,
+        because the button is always on at first. Nobody has asked for that, so the switch in
+        Mainsail decides then. Only who switches the button off and on again wants it measured."""
+        wish = int(bool(params.get("S")))
+        if not wish or "BED_MESH" in self.calibration:
+            self.calibration["BED_MESH"] = wish
         return {}
 
     async def choose_resonance(self, params):

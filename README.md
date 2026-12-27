@@ -175,8 +175,9 @@ answer is in [docs/open-questions.md](docs/open-questions.md).
 - **A power socket for the printer that you can switch remotely**, best with a
   power reading. There is no known way to reset the MCUs by software, so some
   errors need a power cycle. Do not run this without one.
-- A server that is always on, with Docker and Compose 2.20 or newer. Tested on
-  x86-64 only.
+- A server that is always on, with Docker and Compose 2.20 or newer. The images are
+  for x86-64 and 64-bit ARM (aarch64), Docker takes the right ones by itself. On ARM they are
+  only tested with the simulated printer.
 
 > [!WARNING]
 > **Only the server gets into the tunnel**: the printer accepts its address alone, and asks for a
@@ -265,21 +266,24 @@ These are the macros of the K3M config, see ACEPRO's README for their options.
   a fault of the printer still waits for you to press "Firmware restart".
 - **After every power-on** the printer runs GoKlipper, and you start the tunnel in the
   Rinkhals menu. Once you trust it, you can enable the app there, and it starts by
-  itself. Switching it off there gives the printer back to GoKlipper.
+  itself. Switching it off there gives the printer back to GoKlipper. After the power-on, wait a
+  minute before you home or print, also if Klipper is ready: the printer is still busy with its
+  own start then, and in emulation homing often failed.
 - **Starting the tunnel ends a print that GoKlipper is running.**
 - **Calibration before a print**: Mainsail has two switches for it in the panel
   "Miscellaneous". They stay as you set them, also after a restart.
-  - "Bed Mesh Before Print", on by default: each print measures the bed where it will be.
-    Off: it uses the last mesh of the whole bed. If there is none yet, the first print
-    measures it. Measure again when you have changed the plate or the nozzle, with
-    `BED_MESH_CALIBRATE` or with "Auto-leveling" on the printer's screen. A mesh that you
-    have saved as `BED_60` goes first for a bed of 60 °C.
-  - "Resonance Test Before Print", off by default: each print measures the vibrations of X
-    and Y, which takes some minutes. Off: the last result counts, or the values of the
-    config if there is none.
+  - **On:** it is measured before each print.
+  - **Off**, as by default: each print uses the last result, also after a restart. If there is
+    none yet, the first print measures it this one time.
 
-  For a print from the printer's screen, its button "Leveling" decides about the bed. It is
-  on each time you open a file. Without these switches your config is from before they
+  The bed is always measured as a whole. Do it again when you have changed the plate or the
+  nozzle, with `BED_MESH_CALIBRATE` or with "Auto-leveling" on the printer's screen. The
+  resonance test measures the vibrations of X and Y and takes some minutes. If its first time
+  does not work, the print goes on with the values of the config.
+
+  On the printer's screen, the button "Leveling" is on each time you open a file. That alone
+  measures nothing, these switches decide. To measure for one print, switch it off and on again.
+  Without these switches your config is from before they
   existed, see "Update".
 - **The menu has no "Setup"?** Then you have a menu of your own in `.theme/navi.json`, which
   an update does not change. The page is at `/setup/index.html`.

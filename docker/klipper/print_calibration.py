@@ -2,12 +2,14 @@
 
 Two switches in Mainsail say what is usual. Klipper forgets such a switch when it starts
 again, and it does that whenever the printer comes back. So they are kept in a file, and
-with them what the last calibration has found: that is used by the prints without one.
+with them what the last calibration has found: that is used by the prints without one. If there
+is nothing yet, the first print measures it, also with the switch off. The kept
+mesh is also active as soon as Klipper is ready, so it does not look as if it was gone.
 
 The switches are [output_pin] sections with the pins print_calibration:bed_mesh and
 print_calibration:resonance. In G9111:
   PRINT_BED_MESH BEDTEMP=60         the mesh for this print, measured or kept
-  PRINT_RESONANCE_TEST AXIS=X       only if it is switched on
+  PRINT_RESONANCE_TEST AXIS=X       the same for the resonances
 For the next print only, whatever the switches say, as the printer's screen wants it:
   NEXT_PRINT_CALIBRATION [BED_MESH=0|1] [RESONANCE=0|1]
 """
@@ -97,11 +99,19 @@ class PrintCalibration:
             self.gcode.run_script("SET_INPUT_SHAPER " + " ".join(
                 "SHAPER_TYPE_%s=%s SHAPER_FREQ_%s=%s" % (axis, kind, axis, frequency)
                 for axis, (kind, frequency) in self.resonance["result"].items()))
+        if self.mesh:
+            try:
+                self.bed_mesh.pmgr.load_profile(KEPT)
+            except (self.gcode.error, ArithmeticError, LookupError, TypeError, ValueError):
+                logging.exception("print_calibration: the kept mesh does not fit")
 
     def save(self):
         kept = {"switches": self.usual, "mesh": self.mesh, "resonance": self.resonance}
         with open(self.path + ".new", "w") as f:
             json.dump(kept, f, indent=1)
+            # Else a server that loses its power now may have an empty file afterwards
+            f.flush()
+            os.fsync(f.fileno())
         os.replace(self.path + ".new", self.path)
 
     def offer_mesh(self):
@@ -127,24 +137,39 @@ class PrintCalibration:
         self.next = {name: bool(wish) for name, wish in wishes.items() if wish is not None}
 
     def cmd_PRINT_BED_MESH(self, gcmd):
-        # As ACEPRO's G9111 does it, a mesh that was saved for this temperature goes first
         saved = "BED_%d" % gcmd.get_float("BEDTEMP")
         if self.wanted("bed_mesh"):
-            gcmd.respond_info("Measuring the bed where this print will be")
-            self.gcode.run_script_from_command("BED_MESH_CALIBRATE PROFILE=adaptive ADAPTIVE=1")
-        elif saved in self.bed_mesh.pmgr.profiles or self.mesh:
-            name = saved if saved in self.bed_mesh.pmgr.profiles else KEPT
+            gcmd.respond_info("Measuring the bed")
+        elif self.mesh or saved in self.bed_mesh.pmgr.profiles:
+            # One with the name of this temperature is from ACEPRO's G9111, or saved by hand
+            name = KEPT if self.mesh else saved
             gcmd.respond_info("The bed is not measured, using the mesh '%s'" % name)
             self.bed_mesh.pmgr.load_profile(name)
+            return
         else:
-            gcmd.respond_info("There is no mesh of the whole bed yet. Measuring it this one time")
-            self.gcode.run_script_from_command("BED_MESH_CALIBRATE")
+            gcmd.respond_info("There is no mesh of the bed yet. Measuring it this one time")
+        # Always the whole bed, so that the next print can use it wherever it is
+        self.gcode.run_script_from_command("BED_MESH_CALIBRATE")
 
     def cmd_PRINT_RESONANCE_TEST(self, gcmd):
+        axis = gcmd.get("AXIS").lower()
+        measure = "SHAPER_CALIBRATE AXIS=%s" % axis.upper()
         if self.wanted("resonance"):
-            axis = gcmd.get("AXIS")
             gcmd.respond_info("Measuring the resonances, axis %s" % axis)
-            self.gcode.run_script_from_command("SHAPER_CALIBRATE AXIS=%s" % axis)
+            self.gcode.run_script_from_command(measure)
+        elif axis not in self.measured_axes():
+            gcmd.respond_info("There is no resonance test of axis %s yet. Doing it this one time" % axis)
+            try:
+                self.gcode.run_script_from_command(measure)
+            except self.gcode.error as error:
+                # Nobody has asked for it, so the print goes on with the values of the config
+                if self.printer.is_shutdown():
+                    raise
+                gcmd.respond_info("The resonance test of axis %s did not work, using the"
+                                  " values of the config: %s" % (axis, error))
+
+    def measured_axes(self):
+        return self.resonance.get("axes", "xy") if self.resonance else ""
 
     # What is found is kept
 
@@ -160,7 +185,9 @@ class PrintCalibration:
 
     def cmd_SHAPER_CALIBRATE(self, gcmd):
         self.originals["SHAPER_CALIBRATE"](gcmd)
-        self.resonance = {"config": self.config_shapers, "result": self.shapers()}
+        axes = set(self.measured_axes()) | set(gcmd.get("AXIS", "xy").lower()) & set("xy")
+        self.resonance = {"config": self.config_shapers, "result": self.shapers(),
+                          "axes": "".join(sorted(axes))}
         self.save()
 
 

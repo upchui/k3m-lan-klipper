@@ -184,14 +184,15 @@ task. To be looked at with the printer:
 
 ### 14. Does the measurement of the vibrations work through the tunnel?
 
-It is off by default, see [README](../README.md#everyday-use). During it, the sensors (X on the
+The first print does it once, see [README](../README.md#everyday-use). During it, the sensors (X on the
 nozzle MCU, Y on the main MCU) send values without a pause.
 
 - **In emulation:** yes, for both axes, also as a part of the start of a print. The vibrations
   there are made up, so the values say nothing about a real printer.
 - **How to find out:** after step 6 `SHAPER_CALIBRATE AXIS=X`, then `AXIS=Y`, and compare with
   the values in `[input_shaper]`, which belong to someone else's printer.
-- **Until then:** leave "Resonance Test Before Print" off.
+- **Until then:** stay next to the printer at the first print, which shakes the axes for some
+  minutes. If the test gives no result, the print goes on with the values of the config.
 
 ### 15. Does the page "Setup" work with a real printer?
 

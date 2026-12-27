@@ -64,11 +64,10 @@ and Moonraker start as root, hand them over to their user 1000 and go on as that
 emulator and the tests use Docker's volumes instead.
 
 **One command** starts and updates everything. GitHub builds the images at every push to `main`,
-runs the tests with them, and publishes exactly these at `ghcr.io/upchui/k3m-lan-klipper`, as
+for x86-64 and for ARM64, runs the tests with them on a machine of each kind, and publishes exactly these at `ghcr.io/upchui/k3m-lan-klipper`, as
 `latest` and under the number of the commit. `docker compose up -d` gets the newest ones, and
 leaves the containers alone if nothing has changed. Without internet it takes the images that
-are there. It only builds by itself if it can get none, for example on another processor than
-x86-64. `docker compose up -d --build` builds from the files of the repo instead.
+are there. It only builds by itself if it can get none, for example on another processor. `docker compose up -d --build` builds from the files of the repo instead.
 
 ## Setup page
 
@@ -119,7 +118,8 @@ beside Moonraker: prints do not depend on it, and Klipper cannot tell who has pr
   also locks the buttons of the page, until "heating". So this comes before "printing".
 
 - **Leveling:** the screen sends the state of this button when the page of a file opens, and
-  when it is pressed. The server keeps that for the next print from the screen only.
+  when it is pressed. At first it is always on, and that is nobody's wish: then the switch in
+  Mainsail decides. Off, or off and on again, counts for the next print from the screen only.
 
 - **Bridge symbol:** the app paints it, `icon.py`, straight into the memory of the screen
   `/dev/fb0`, because `K3SysUi` has no place for something new. It only paints where the bar

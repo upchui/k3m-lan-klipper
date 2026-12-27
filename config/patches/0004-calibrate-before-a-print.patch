@@ -1,5 +1,6 @@
 Two switches in Mainsail say whether a print starts with measuring the bed and the
-resonances, see docker/klipper/print_calibration.py. Before, the bed was measured unless
+resonances, see docker/klipper/print_calibration.py. Both are off: the first print measures
+both, and that is kept for the next ones. Before, the bed was measured unless
 a mesh with the name BED_<temperature> had been saved.
 
 --- a/config/printer_K3M.cfg
@@ -15,7 +16,7 @@ a mesh with the name BED_<temperature> had been saved.
 +
 +[output_pin Bed_Mesh_Before_Print]
 +pin: print_calibration:bed_mesh
-+value: 1
++value: 0
 +
 +[output_pin Resonance_Test_Before_Print]
 +pin: print_calibration:resonance

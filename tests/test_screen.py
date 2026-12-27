@@ -425,7 +425,21 @@ class Screen(unittest.TestCase):
             text = self.stack.klippy_log()[before:]
             return [measure in text for measure in measures]
 
-        self.assertEqual([1, 0], [self.stack.query(name)["value"] for name in switches])
+        self.assertEqual([0, 0], [self.stack.query(name)["value"] for name in switches])
+        # Nothing is there yet: the first print measures it, also with the switches off
+        self.write("klipper", kept, "{}")
+        self.stack.gcode("RESTART")
+        time.sleep(1)
+        self.stack.wait_state("ready")
+        before = len(self.stack.klippy_log())
+        # Not homed, so it does not work, and a print would go on
+        self.stack.gcode("PRINT_RESONANCE_TEST AXIS=X")
+        text = self.stack.klippy_log()[before:]
+        self.assertIn("no resonance test of axis x yet", text)
+        self.assertIn("using the values of the config", text)
+        with self.assertRaisesRegex(RuntimeError, "Must home"):
+            self.stack.gcode("PRINT_BED_MESH BEDTEMP=60")
+        self.assertIn("no mesh of the bed yet", self.stack.klippy_log()[before:])
         # Klipper itself forgets the switches when it starts again
         self.stack.gcode("SET_PIN PIN=Bed_Mesh_Before_Print VALUE=0\n"
                          "SET_PIN PIN=Resonance_Test_Before_Print VALUE=1")
@@ -434,7 +448,7 @@ class Screen(unittest.TestCase):
         shaper = self.stack.query("configfile")["settings"]["input_shaper"]
         values["resonance"] = {
             "config": {a: [shaper["shaper_type_" + a], "%.3f" % shaper["shaper_freq_" + a]] for a in "xy"},
-            "result": {"x": ["ei", "44.200"], "y": ["zv", "33.300"]}}
+            "result": {"x": ["ei", "44.200"], "y": ["zv", "33.300"]}, "axes": "xy"}
         values["mesh"] = {"points": [[.1, .2, .3]] * 3, "mesh_params": dict(
             min_x=10., max_x=300., min_y=10., max_y=300., x_count=3, y_count=3, mesh_x_pps=2,
             mesh_y_pps=2, algo="lagrange", tension=.2)}
@@ -445,6 +459,8 @@ class Screen(unittest.TestCase):
         self.stack.wait_state("ready")
         self.assertEqual([0, 1], [self.stack.query(name)["value"] for name in switches])
         self.assertEqual(["whole-bed"], list(self.stack.query("bed_mesh")["profiles"]))
+        self.assertEqual("whole-bed", self.stack.query("bed_mesh")["profile_name"], "not active")
+        self.stack.gcode("BED_MESH_CLEAR")
         before = len(self.stack.klippy_log())
         self.stack.gcode("SET_INPUT_SHAPER")
         for text in "shaper_type_x:ei shaper_freq_x:44.200", "shaper_type_y:zv shaper_freq_y:33.300":
@@ -461,15 +477,26 @@ class Screen(unittest.TestCase):
             time.sleep(.2)
         screen = self.screen = Gkapi(self.stack)
         screen.subscribe()
-        for leveling, resonance, expected in (0, 0, [False, False, True]), (1, 0, [True, False, False]):
-            screen.ask("level/auto_level", S=leveling)
+        # The page always sends "on" when it opens. Only a press after that is a wish
+        for leveling, resonance, expected in (
+                ([1], 0, [False, False, True]), ([1, 0], 0, [False, False, True]),
+                ([1, 0, 1], 0, [True, False, False]), ([1], 0, [False, False, True])):
+            for state in leveling:
+                screen.ask("level/auto_level", S=state)
             screen.ask("reson/resonance_detect", S=resonance)
             self.assertEqual(expected, says(lambda: screen.script(
                 'SDCARD_PRINT_FILE FILENAME="%sMainsail/calibration.gcode"' % GCODES)))
         self.assertEqual([False, True, True], says(
             lambda: self.stack.gcode("SDCARD_PRINT_FILE FILENAME=calibration.gcode")))
+        # What is usual in Mainsail also counts for a print from the screen
         self.stack.gcode("SET_PIN PIN=Bed_Mesh_Before_Print VALUE=1\n"
                          "SET_PIN PIN=Resonance_Test_Before_Print VALUE=0")
+        for leveling, expected in ([1], [True, False, False]), ([1, 0], [False, False, True]):
+            for state in leveling:
+                screen.ask("level/auto_level", S=state)
+            self.assertEqual(expected, says(lambda: screen.script(
+                'SDCARD_PRINT_FILE FILENAME="%sMainsail/calibration.gcode"' % GCODES)))
+        self.stack.gcode("SET_PIN PIN=Bed_Mesh_Before_Print VALUE=0")
 
 
 if __name__ == "__main__":

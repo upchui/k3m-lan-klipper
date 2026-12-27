@@ -58,7 +58,7 @@ class Config(unittest.TestCase):
             "color_purge": ["+ file: ~/printer_data/config/color_purge.json", "+ multiplier: 1.0"],
             "print_first_tool": [],
             "print_calibration": ["+ file: ~/printer_data/config/print_calibration.json"],
-            "output_pin Bed_Mesh_Before_Print": ["+ pin: print_calibration:bed_mesh", "+ value: 1"],
+            "output_pin Bed_Mesh_Before_Print": ["+ pin: print_calibration:bed_mesh", "+ value: 0"],
             "output_pin Resonance_Test_Before_Print": ["+ pin: print_calibration:resonance", "+ value: 0"],
         }, {name: lines for name, lines in changes.items() if not name.startswith("gcode_macro ")})
 
