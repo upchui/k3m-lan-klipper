@@ -84,7 +84,15 @@ option the driver works as before, it only also says for how long a box has been
          # Enforce mixed-transport ordering constraints:
 --- a/extras/ace/serial_manager.py
 +++ b/extras/ace/serial_manager.py
-@@ -174,6 +174,7 @@
+@@ -22,6 +22,7 @@
+ from serial import SerialException
+ import serial.tools.list_ports
+ 
++from . import virtual_port
+ from .protocol import crc16_mcrf4xx, transport_description_matches, parse_usb_location
+ from .protocol_ace1 import AceJsonProtocolAdapter
+ 
+@@ -174,6 +175,7 @@
  
          self._reconnect_timestamps = []      # List of monotonic times of reconnect attempts
          self._last_connected_time = 0.0      # Monotonic time of last successful connect
@@ -92,7 +100,27 @@ option the driver works as before, it only also says for how long a box has been
          # Monotonic time the current outage began (first disconnect; None while connected)
          self._disconnected_since = None
          self._counter_reset_time = 0.0       # Time when counter was last reset
-@@ -1675,6 +1676,7 @@
+@@ -512,6 +514,9 @@
+                 )
+                 return self.reactor.NEVER
+ 
++            if not virtual_port.is_there(self.instance_num):
++                return eventtime + virtual_port.LOOK_AGAIN
++
+             if self.auto_connect(self.instance_num, self._baud):
+                 logging.info(f'ACE[{self.instance_num}]: Connected')
+                 # Reset backoff on successful connect
+@@ -589,6 +594,9 @@
+                 )
+                 return self.reactor.NEVER
+ 
++            if not virtual_port.is_there(self.instance_num):
++                return eventtime + virtual_port.LOOK_AGAIN
++
+             if self.auto_connect(self.instance_num, self._baud):
+                 self.gcode.respond_info(f'ACE[{self.instance_num}]: Connected')
+                 # Reset backoff on successful connect
+@@ -1675,6 +1683,7 @@
              self.gcode.respond_info(f"ACE[{self.instance_num}]: {notice}")
  
          for ret in responses:
@@ -102,7 +130,7 @@ option the driver works as before, it only also says for how long a box has been
              except Exception as e:
 --- /dev/null
 +++ b/extras/ace/virtual_port.py
-@@ -0,0 +1,56 @@
+@@ -0,0 +1,67 @@
 +"""The ACEs behind the serial lines of a tunnel, which are not USB devices.
 +
 +The driver finds its units in serial.tools.list_ports.comports(), which only
@@ -118,6 +146,8 @@ option the driver works as before, it only also says for how long a box has been
 +from serial.tools import list_ports, list_ports_common
 +
 +MOST = 2
++LOOK_AGAIN = .25     # seconds
++installed = None      # the PATH that is in use
 +
 +
 +def paths(path):
@@ -129,6 +159,8 @@ option the driver works as before, it only also says for how long a box has been
 +    Klipper keeps modules loaded over a RESTART with a changed config."""
 +    listed = getattr(list_ports.comports, "without_virtual_port",
 +                     list_ports.comports)
++    global installed
++    installed = path
 +    if path is None:
 +        list_ports.comports = listed
 +        return
@@ -144,6 +176,13 @@ option the driver works as before, it only also says for how long a box has been
 +
 +    comports.without_virtual_port = listed
 +    list_ports.comports = comports
++
++
++def is_there(number):
++    """Whether a box may be behind its line now. One that nobody asks anything leaves the USB
++    bus after 3 seconds, and its line ends with it. Looking for it at longer and longer
++    intervals, as the driver does for USB devices, can miss it many times in a row."""
++    return installed is None or os.path.exists(paths(installed)[number])
 +
 +
 +def count(path):
