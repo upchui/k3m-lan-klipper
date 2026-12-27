@@ -70,6 +70,10 @@ for x86-64 and for ARM64, runs the tests with them on a machine of each kind, an
 leaves the containers alone if nothing has changed. Without internet it takes the images that
 are there. It only builds by itself if it can get none, for example on another processor. `docker compose up -d --build` builds from the files of the repo instead.
 
+**Newer versions:** [k3m_updates.py](../docker/moonraker/k3m_updates.py) compares the commit of its own image with the
+one that `latest` has at GitHub's registry, and the app's version on the printer with the one in
+the container of Klipper. A small script in Mainsail's page shows the result as a banner.
+
 ## Setup page
 
 ```
@@ -206,9 +210,18 @@ Volume" on the printer's screen. A test compares the result with upstream line b
 `restart_method: command` is upstream's setting and the only one possible: there is
 no reset line, and the tunnel does not carry one.
 
+**Calibration before a print** is in [print_calibration.py](../docker/klipper/print_calibration.py): four switches, and a file with
+what was measured last. GoKlipper's own flow calibration lets the MCU's firmware judge the
+measurements, and how it does that is not known. [flow_calibration.py](../docker/klipper/flow_calibration.py) reads the strain
+gauge in the head and compares the pressure right after each change of speed with the settled one.
+
 ## ACE
 
 See [ace/README.md](../ace/README.md) for the two ways and why this one.
+
+**How many boxes** there are finds [ace_watch.py](../docker/klipper/ace_watch.py). A line exists for a moment also when no box is
+behind it, so only an answer counts. On the printer, the box closer to it is the first one, and its
+place in the USB tree is kept, so that the second does not take over its line while the first is away.
 
 ## Pinned versions
 

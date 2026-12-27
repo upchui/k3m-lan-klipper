@@ -309,6 +309,7 @@ class UsbDevice:
                 continue
             await asyncio.sleep(AWAY)
             while not self.plugged:
+                self.box.tick()     # its filament can still be in the head
                 await asyncio.sleep(0.1)
             self.arrive()
 
