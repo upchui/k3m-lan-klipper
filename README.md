@@ -122,7 +122,7 @@ stick, and a 3D view of the printer, its touchscreen and the ACE Pro in the brow
 
 ```sh
 cd emulator
-docker compose up -d --build     # then open http://localhost:8090
+docker compose up -d     # then open http://localhost:8090
 ```
 
 ## What is tested
@@ -196,7 +196,7 @@ cd k3m-lan-klipper
 docker compose up -d
 ```
 
-The first start takes some minutes. No settings are needed.
+This downloads the finished images, about 200 MB. No settings are needed.
 
 ### 2. Connect the printer
 
@@ -298,7 +298,9 @@ These are the macros of the K3M config, see ACEPRO's README for their options.
 - **"Unauthorized" under a name of your own**: Mainsail answers under the address of the
   server and under the usual names of a home network, like `printer.lan` or `printer`. Put any
   other name into `WEB_NAMES` in `.env`, then `docker compose up -d`.
-- **Update**: `git pull`, then `docker compose up -d`, while nothing is printing. What is
+- **Update**: `git pull`, then `docker compose up -d`, while nothing is printing. It gets the
+  finished images from GitHub, nothing is built on your server. Any later `docker compose up -d` does
+  the same, also after a change in `.env`. To stay on one version, set `IMAGE_TAG` there. What is
   new in the default config has to be copied into yours by hand. This shows the differences:
   `docker compose exec klipper diff /opt/printer_data/config/printer.cfg /opt/default-config/printer.cfg`
 
@@ -320,7 +322,8 @@ Needs Docker with Compose and Python 3.9 or newer, no printer. It checks all
 scripts with `shellcheck`, builds every image with `docker compose build` in the top folder
 as you do, and runs the complete stack against a simulated printer. `tests/network_limits.py` repeats the network
 measurement, and `tests/emulator.py` runs the [emulated printer](emulator/README.md)
-from the first start to a pulled cable. GitHub runs `tests/run.sh` at every push to `main`.
+from the first start to a pulled cable. GitHub runs `tests/run.sh` at every push to `main`, and
+publishes the images only if it passes. To run your own changes: `docker compose up -d --build`.
 
 ## More
 

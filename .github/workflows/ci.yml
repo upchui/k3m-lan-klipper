@@ -13,10 +13,16 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  IMAGES: ghcr.io/upchui/k3m-lan-klipper
+
 jobs:
   tests:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write # only for the step "Publish"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -30,3 +36,47 @@ jobs:
             sudo modprobe sch_netem
           }
       - run: ./tests/run.sh
+      # The images that were just tested, for "docker compose up -d". "latest" comes last, when
+      # all of them are there
+      - name: Publish the images
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          images="klipper moonraker mainsail"
+          for image in $images; do
+            docker tag "$IMAGES/$image" "$IMAGES/$image:$GITHUB_SHA"
+            docker push --quiet "$IMAGES/$image:$GITHUB_SHA"
+          done
+          for image in $images; do docker push --quiet "$IMAGES/$image"; done
+
+  # Compiles QEMU, which the cache in the registry spares most times
+  emulator:
+    needs: tests
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and publish the images of the emulator
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx create --use
+          docker compose -f emulator/compose.yaml config > "$RUNNER_TEMP/emulator.yaml"
+          set --
+          for target in firmware:emulator viewer:emulator-viewer; do
+            image=$IMAGES/${target#*:}
+            target=${target%%:*}
+            set -- "$@" --set "$target.tags=$image:$GITHUB_SHA" --set "$target.tags=$image:latest" \
+              --set "$target.cache-from=type=registry,ref=$image:cache" \
+              --set "$target.cache-to=type=registry,ref=$image:cache,mode=max"
+          done
+          docker buildx bake --progress plain --push -f "$RUNNER_TEMP/emulator.yaml" "$@" firmware viewer

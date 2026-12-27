@@ -1,5 +1,5 @@
 # The emulated printer together with the server's part. Start from this directory
-# with "docker compose up -d --build", see README.md.
+# with "docker compose up -d", see README.md.
 include:
   - path: [emulator.yaml, ../docker/stack.yaml, server.yaml]
     env_file: [../versions.env, server.env]

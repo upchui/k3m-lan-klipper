@@ -63,10 +63,12 @@ file does not exist yet. Docker creates these folders for root, so the container
 and Moonraker start as root, hand them over to their user 1000 and go on as that one. The
 emulator and the tests use Docker's volumes instead.
 
-**One command** starts and updates everything: `compose.yaml` builds the images from the repo
-at each `docker compose up -d`, which takes seconds when nothing has changed, and leaves the
-containers alone then. Without internet, `docker compose up -d --no-build` takes the images
-that are there.
+**One command** starts and updates everything. GitHub builds the images at every push to `main`,
+runs the tests with them, and publishes exactly these at `ghcr.io/upchui/k3m-lan-klipper`, as
+`latest` and under the number of the commit. `docker compose up -d` gets the newest ones, and
+leaves the containers alone if nothing has changed. Without internet it takes the images that
+are there. It only builds by itself if it can get none, for example on another processor than
+x86-64. `docker compose up -d --build` builds from the files of the repo instead.
 
 ## Setup page
 

@@ -157,7 +157,7 @@ print(json.dumps([restart_for("shutdown", m + "\\nOnce the underlying issue is c
 
     def test_9_untrusted_clients_are_refused(self):
         self.stack.configure(TRUSTED_CLIENTS="203.0.113.0/24")
-        self.stack.compose("up", "-d", "--no-build", "moonraker")
+        self.stack.compose("up", "-d", "--no-build", "--pull", "never", "moonraker")
         # A client cannot talk its way in by claiming a trusted address
         forged = {}, {"X-Real-IP": "203.0.113.9"}, {"X-Forwarded-For": "203.0.113.9"}
         for path, headers in itertools.product(("/printer/gcode/script?script=M117", "/server/k3m/setup"), forged):

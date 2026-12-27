@@ -6,7 +6,7 @@ import unittest
 
 import harness
 
-SIM, KLIPPER = "k3m-lan-klipper/sim", "k3m-lan-klipper/klipper"
+SIM, KLIPPER = "k3m-lan-klipper/sim", "ghcr.io/upchui/k3m-lan-klipper/klipper"
 
 
 def cat(image, path):

@@ -17,7 +17,7 @@ the first start. Tested on x86-64 only.
 
 ```sh
 cd emulator
-docker compose up -d --build
+docker compose up -d
 ```
 
 | Open | Shows |
@@ -25,8 +25,9 @@ docker compose up -d --build
 | <http://localhost:8090> | the printer in 3D |
 | <http://localhost:8091> | Mainsail of Klipper on the server |
 
-The first time, this compiles an emulator, downloads Anycubic's firmware and Rinkhals
-from their public addresses, and checks both files. Then the printer starts, gets
+The first time, this downloads the finished images, and Anycubic's firmware and Rinkhals
+from their public addresses, and checks both files. After a change to this repo,
+`docker compose up -d --build` builds the images here, which also compiles QEMU. Then the printer starts, gets
 Rinkhals from an emulated USB stick, restarts by itself, and gets the tunnel app the
 same way. `docker compose logs -f printer` says how far it is: ready at "everything is
 installed". Later starts take about a minute.

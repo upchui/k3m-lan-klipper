@@ -104,7 +104,7 @@ class Stack:
 
     def up(self, *services):
         self.down()
-        self.compose("up", "-d", "--no-build",
+        self.compose("up", "-d", "--no-build", "--pull", "never",
                      *(services or ("printer", "klipper", "servernet")))
 
     def down(self):

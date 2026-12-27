@@ -1,6 +1,6 @@
-# Klipper, Moonraker and Mainsail. "docker compose up -d" in this folder builds and starts
-# all of it, and after "git pull" the same command updates it. It needs no settings, the
-# possible ones are in .env.example. Your files are in docker-data/.
+# Klipper, Moonraker and Mainsail. "docker compose up -d" in this folder gets the
+# finished images from GitHub and starts all of it, and after "git pull" the same command
+# updates it. It needs no settings, the possible ones are in .env.example. Your files are in docker-data/.
 #
 # The parts are in docker/stack.yaml, their pinned versions in versions.env.
 name: k3m-lan-klipper

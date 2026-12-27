@@ -239,7 +239,7 @@ def install(**options):
 
 def stranger(network, port):
     return run("docker", "run", "--rm", "--network", network, "--entrypoint", "python",
-               "k3m-lan-klipper/klipper", "-c", STRANGER, printer()["address"], str(port)).strip()
+               "ghcr.io/upchui/k3m-lan-klipper/klipper", "-c", STRANGER, printer()["address"], str(port)).strip()
 
 
 def stop_button():
@@ -384,7 +384,7 @@ def main():
     control("usb_add", files=[dict(file=python("viewer", STICK, "write").strip(), name=name)])
     assert printer()["usb"] and printer()["files"] == [name], printer()
     compose("down")
-    compose("up", "-d")
+    compose("up", "-d", "--pull", "never")
     wait("the printer after the containers were removed", lambda: printer()["booted"], 180)
     after = hardware()
     assert box()["slots"] == spools and after["printed"] == before["printed"], (box(), after)
