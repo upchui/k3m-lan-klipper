@@ -16,7 +16,7 @@ RUN python -m venv /opt/venv \
  && /opt/venv/bin/pip install --no-cache-dir -c /src/constraints.txt \
         -r /src/klipper/scripts/klippy-requirements.txt numpy
 COPY ace/ /src/ace/
-COPY docker/klipper/print_first_tool.py docker/klipper/print_calibration.py docker/klipper/color_purge.py \
+COPY docker/klipper/print_first_tool.py docker/klipper/print_calibration.py docker/klipper/flow_calibration.py docker/klipper/color_purge.py \
      docker/klipper/wait-for-printer.patch \
      docker/klipper/cancel-while-preparing.patch docker/klipper/restart-after-stop.patch \
      docker/klipper/no-flash-advice.patch /src/
@@ -24,7 +24,7 @@ RUN mkdir -p /opt/klipper \
  && cp -r /src/klipper/klippy /src/klipper/COPYING /opt/klipper/ \
  && echo "$KLIPPER_VERSION" > /opt/klipper/klippy/.version \
  && cp -r /src/acepro/extras/. /opt/klipper/klippy/extras/ \
- && cp /src/print_first_tool.py /src/print_calibration.py /src/color_purge.py /opt/klipper/klippy/extras/ \
+ && cp /src/print_first_tool.py /src/print_calibration.py /src/flow_calibration.py /src/color_purge.py /opt/klipper/klippy/extras/ \
  && patch -d /opt/klipper/klippy/extras -p2 < /src/ace/virtual-port.patch \
  && patch -d /opt/klipper -p1 < /src/wait-for-printer.patch \
  && patch -d /opt/klipper -p1 < /src/cancel-while-preparing.patch \

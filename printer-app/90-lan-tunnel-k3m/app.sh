@@ -3,7 +3,7 @@
 # the serial lines of the MCUs and of the ACE Pro on TCP ports, for a Klipper
 # that runs on another computer. "stop" gives them back to GoKlipper.
 #
-#   7003 main MCU    7005 nozzle MCU    7010 ACE Pro
+#   7003 main MCU    7005 nozzle MCU    7010 ACE Pro    7011 a second ACE Pro
 #   7020 the printer's screen: what it says to GoKlipper goes to the server
 #   7021 print files for the screen and the spools of the box, see files.py
 #
@@ -194,7 +194,7 @@ check_ports() {
     done
     users=$(serial_users)
     [ -z "$users" ] || fail "an MCU port is in use by $users"
-    for port in 7003 7005 7010 7020 7021; do
+    for port in 7003 7005 7010 7011 7020 7021; do
         ! tcp_port_in_use $port || fail "TCP port $port is in use, is another tunnel running?"
     done
 }
@@ -359,7 +359,8 @@ serve() {
     serial=rawer,b576000,clocal,crtscts=0
     listen 7003 "FILE:$MAIN_DEVICE,$serial"
     listen 7005 "FILE:$NOZZLE_DEVICE,$serial"
-    listen 7010 "EXEC:$APP_ROOT/ace-relay.sh,nofork"
+    listen 7010 "EXEC:$APP_ROOT/ace-relay.sh 1,nofork"
+    listen 7011 "EXEC:$APP_ROOT/ace-relay.sh 2,nofork"
     # gkapi tries again every 1.5 seconds. If it does not come, let the server go,
     # which else would not notice an end of this connection
     listen 7020 "UNIX-LISTEN:$GKLIB_SOCKET,unlink-early,accept-timeout=10" 0

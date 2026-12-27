@@ -71,6 +71,8 @@ class EndToEnd(unittest.TestCase):
                 self.assertIn(content, reply.read().decode())
         self.assertEqual([], self.http("/server/info")["failed_components"])
         self.assertEqual([], self.http("/server/info")["warnings"])
+        # The name at the top of Mainsail, not the number of a container
+        self.assertEqual("Kobra-3-Max", self.http("/printer/info")["hostname"])
 
     def test_4_only_the_web_port_is_published(self):
         for service in "klipper", "moonraker", "printer":

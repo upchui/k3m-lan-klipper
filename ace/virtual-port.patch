@@ -1,11 +1,34 @@
-Let the ACE driver use a serial port that is not a USB device.
+Let the ACE driver use serial ports that are not USB devices.
 
 [ace]
 virtual_port: /run/k3m/ace
 
+The first ACE is at this path, the second one at the same path with a 2 at the
+end. ace_count is not used then: reconnect.py writes how many there are.
+
 Applies to Kobra-S1/ACEPRO, see versions.env for the commit. Without the
 option nothing changes.
 
+--- a/extras/ace/config.py
++++ b/extras/ace/config.py
+@@ -8,6 +8,7 @@
+ import re
+ from enum import Enum
+ 
++from . import virtual_port
+ from .protocol import get_default_baud_for_protocol
+ 
+ 
+@@ -155,6 +156,9 @@
+ 
+     # Non-overridable settings (apply to all instances)
+     ace_config["ace_count"] = config.getint("ace_count", 1)
++    ace_config["virtual_port"] = config.get("virtual_port", None)
++    if ace_config["virtual_port"]:
++        ace_config["ace_count"] = virtual_port.count(ace_config["virtual_port"])
+     # Keep baud protocol-aware by default. When omitted, resolve per-instance
+     # from the active protocol (ACE1=115200, ACE2=230400).
+     raw_baud = config.get("baud", "auto")
 --- a/extras/ace/__init__.py
 +++ b/extras/ace/__init__.py
 @@ -37,6 +37,7 @@
@@ -20,29 +43,59 @@ option nothing changes.
  
      """
  
-+    # An ACE that is not a USB device of this computer, see virtual_port.py
++    # ACEs that are not USB devices of this computer, see virtual_port.py
 +    virtual_port.install(config.get("virtual_port", None))
 +
      # Create ONE manager for ALL instances
      ace_manager = AceManager(config)
  
+--- a/extras/ace/manager.py
++++ b/extras/ace/manager.py
+@@ -47,7 +47,7 @@
+ from .runout_monitor import RunoutMonitor
+ from .idle_assist import IdleFeedAssist
+ from .moonraker_lane_sync import MoonrakerLaneSyncAdapter
+-from . import commands, connection_pause
++from . import commands, connection_pause, virtual_port
+ from .config import read_ace_config
+ from .protocol import (
+     create_protocol_adapter,
+@@ -3897,6 +3897,9 @@
+         another unit's RFID data). Poll briefly for the expected number of
+         candidate ports to show up before locking in the mapping.
+         """
++        if self.ace_config.get("virtual_port"):
++            return virtual_port.topology(self.ace_config["virtual_port"], self.ace_count)
++
+         candidates = self._scan_ace_candidate_ports_with_retry()
+ 
+         # Enforce mixed-transport ordering constraints:
 --- /dev/null
 +++ b/extras/ace/virtual_port.py
-@@ -0,0 +1,31 @@
-+"""Offer an ACE behind a serial port that is not a USB device.
+@@ -0,0 +1,56 @@
++"""The ACEs behind the serial lines of a tunnel, which are not USB devices.
 +
 +The driver finds its units in serial.tools.list_ports.comports(), which only
-+lists real hardware. The ACE of a printer that is reached over the network
-+sits behind a PTY, so that one path is added to the list, described the way
-+the USB port of an ACE describes itself.
++lists real hardware. The ACEs of a printer that is reached over the network
++sit behind PTYs, PATH for the first one and PATH2 for the second. So those are
++added to the list, described the way the USB port of an ACE describes itself.
++
++How many there are is not a setting: PATH-count has the number, written by
++reconnect.py, which also restarts Klipper when it changes.
 +"""
 +import os
 +
 +from serial.tools import list_ports, list_ports_common
 +
++MOST = 2
++
++
++def paths(path):
++    return [path, path + "2"]
++
 +
 +def install(path):
-+    """Add path to comports() while it exists. None removes it again:
++    """Add the lines to comports() while they exist. None removes them again:
 +    Klipper keeps modules loaded over a RESTART with a changed config."""
 +    listed = getattr(list_ports.comports, "without_virtual_port",
 +                     list_ports.comports)
@@ -52,11 +105,27 @@ option nothing changes.
 +
 +    def comports(*args, **kwargs):
 +        ports = list(listed(*args, **kwargs))
-+        if os.path.exists(path):
-+            port = list_ports_common.ListPortInfo(path)
-+            port.description = "ACE"
-+            ports.append(port)
++        for line in paths(path):
++            if os.path.exists(line):
++                port = list_ports_common.ListPortInfo(line)
++                port.description = "ACE"
++                ports.append(port)
 +        return ports
 +
 +    comports.without_virtual_port = listed
 +    list_ports.comports = comports
++
++
++def count(path):
++    """For how many boxes the driver has to be there: at least for one."""
++    try:
++        with open(path + "-count") as file:
++            return min(MOST, max(1, int(file.read())))
++    except (OSError, ValueError):
++        return 1
++
++
++def topology(path, ace_count):
++    """Which box is behind which line is known, also while one of them is away."""
++    return {number: {"protocol_name": "ace1_json", "target_location": line, "shared_bus": False}
++            for number, line in enumerate(paths(path)[:ace_count])}

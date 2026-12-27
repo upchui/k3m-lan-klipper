@@ -1,0 +1,54 @@
+Two more switches in Mainsail, for the PID calibration of both heaters and for the flow
+calibration, which measures the pressure advance of the first filament. They work like the ones
+for the mesh and the resonances, see docker/klipper/print_calibration.py.
+
+--- a/config/printer_K3M.cfg
++++ b/config/printer_K3M.cfg
+@@ -745,7 +745,7 @@
+ # =======================
+ [print_first_tool]
+ 
+-# Two switches in Mainsail: does a print start with these calibrations?
++# Switches in Mainsail: does a print start with these calibrations?
+ # "value" only counts until the switch is used for the first time.
+ [print_calibration]
+ file: ~/printer_data/config/print_calibration.json
+@@ -757,6 +757,17 @@
+ [output_pin Resonance_Test_Before_Print]
+ pin: print_calibration:resonance
+ value: 0
++
++[output_pin PID_Calibration_Before_Print]
++pin: print_calibration:pid
++value: 0
++
++[output_pin Flow_Calibration_Before_Print]
++pin: print_calibration:flow
++value: 0
++
++# Measures the pressure advance with the sensor in the head
++[flow_calibration]
+ 
+ [gcode_macro G9111]
+ description: "Startup: G9111 BEDTEMP=<°C> EXTRUDERTEMP=<°C> [WIPETEMP=<°C>] [PROBING_TEMP=<°C>] [TOOL=<initial tool index>] [SKIP_PURGE_FOR_ALREADY_LOADED_TOOL=0|1] (TOOL required only when ACE Pro is active)"
+@@ -873,6 +884,9 @@
+   RESPOND TYPE=echo MSG="Home"
+   G28
+ 
++  MOVE_HEAT_POS
++  PRINT_PID_CALIBRATION BEDTEMP={BEDTEMP|int} EXTRUDERTEMP={EXTRUDERTEMP|int}
++
+   RESPOND TYPE=echo MSG="Nowait pre-heat for nozzle wipe"
+   M104 S{WIPETEMP}
+ 
+@@ -921,6 +935,10 @@
+   {% else %}
+     RESPOND TYPE=echo MSG="ACE: Purge skipped"
+   {% endif %}
++
++  MOVE_FLUSH_POS
++  PRINT_FLOW_CALIBRATION
++  FLUSH_POOP
+ 
+   RESPOND TYPE=echo MSG="Wipe nozzle after purge"
+   NOZZLE_WIPE_SEQUENCE

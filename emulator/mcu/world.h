@@ -9,7 +9,7 @@
 
 #include <stdint.h>
 
-#define WORLD_MAGIC 0x4d334b04 // change it with the layout, viewer/world.py checks it
+#define WORLD_MAGIC 0x4d334b05 // change it with the layout, viewer/world.py checks it
 #define PATH_POINTS (1 << 19)
 
 enum { AX_X, AX_Y, AX_Y1, AX_Z, AX_E, NUM_AXES };
@@ -46,6 +46,9 @@ struct world {
     double part_fan, nozzle_fan, board_fan; // 0..1
     double strain;       // mm that the nozzle is pressed into the bed
     double max_strain;   // the worst since power on
+    double pressure;     // in the nozzle, as mm of filament that are pushed together there
+    double softness;     // s, how much of it a flow of 1 mm/s needs: the right pressure advance
+    double flow_force;   // counts of the strain gauge for this flow
     int32_t probe_wire;  // nozzle MCU PA7 -> main MCU PB15
     int32_t filament;    // written by the ACE and the viewer: is some in the head
     double fed;          // mm that the ACE has pushed, for its model

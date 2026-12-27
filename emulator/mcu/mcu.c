@@ -838,6 +838,8 @@ main(int argc, char **argv)
     world->axis[AX_E] = (struct axis){ 0, -1e12, 1e12 };
     world->bed.temp = world->nozzle.temp = 25;
     world->filament = 1;
+    world->softness = 0.035;
+    world->flow_force = 10000;
     world->size = sizeof(*world);
     keep_from(argv[2]);
 

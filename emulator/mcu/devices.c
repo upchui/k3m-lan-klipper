@@ -97,7 +97,7 @@ struct board {
     struct tmc_uart uart;
     struct strain_gauge gauge;
     struct accel accel;
-    uint64_t last_heat, fan_since[NUM_PINS];
+    uint64_t last_heat, last_flow, fan_since[NUM_PINS];
     double duty_sum[NUM_PINS];
     uint64_t duty_from;
     // printed path
@@ -278,6 +278,17 @@ update_strain(void)
         world->max_strain = world->strain;
 }
 
+// What the extruder pushes in does not leave the nozzle at once: it is pressed together
+// first, and flows the faster the higher the pressure is. That is what pressure advance
+// makes up for, and with the right value the flow follows the extruder without delay.
+static void
+update_pressure(struct board *b, uint64_t now)
+{
+    double dt = (now - b->last_flow) / b->freq;
+    b->last_flow = now;
+    world->pressure *= exp(-dt / world->softness);
+}
+
 static void
 driver_step(struct board *b, uint64_t now, struct driver *d)
 {
@@ -300,6 +311,10 @@ driver_step(struct board *b, uint64_t now, struct driver *d)
     a->pos = pos;
     if (d->axis == AX_Z)
         update_strain();
+    if (d->axis == AX_E && world->filament && world->nozzle.temp > 150) {
+        update_pressure(b, now);
+        world->pressure = fmax(0, world->pressure + dist);
+    }
 }
 
 /****************************************************************
@@ -325,8 +340,11 @@ gauge_clock(struct board *b, uint64_t now, int level)
         // Pressing makes the value fall, by an amount that the firmware's
         // thresholds are made for. A few counts of noise on top. The value at
         // rest has to stay below about 100000: the firmware starts its filters
-        // from 0 and takes a larger step for a touch.
-        double v = 20000 - 600000 * world->strain + (rand() % 121 - 60);
+        // from 0 and takes a larger step for a touch. A flow pushes the nozzle down,
+        // the bed pushes it up.
+        update_pressure(b, now);
+        double v = 20000 - 600000 * world->strain + (rand() % 121 - 60)
+                   + world->flow_force * world->pressure / world->softness;
         g->value = v < -8300000 ? -8300000 : v;
     }
     g->clocks++;

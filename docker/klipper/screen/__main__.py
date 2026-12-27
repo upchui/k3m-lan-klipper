@@ -46,7 +46,7 @@ ERRORS = (("LEVIQ_", "automatic leveling failed"), ("HEATER=extruder", "pid_cali
           ("AXIS=x", "cali_x:Invalid lis2dw12 id"), ("AXIS=y", "cali_y:Invalid lis2dw12 id"),
           ("Extrude below minimum temp", "Extruder must heat up first"))
 # These would need more of GoKlipper than the command
-REFUSED = "PID_CALIBRATE", "SHAPER_CALIBRATE", "TEST_RESONANCES"
+REFUSED = "SHAPER_CALIBRATE", "TEST_RESONANCES"
 AWAY = {"webhooks": {"state": "startup", "state_message": "Klipper is not running"}}
 
 
@@ -262,14 +262,17 @@ class Screen:
     commands = {"SDCARD_PRINT_FILE": print_file, "FEED_FILAMENT": load, "UNWIND_FILAMENT": unload,
                 "UNWIND_CUT_FILAMENT": unload, "HOME_XY": home_xy, "HOME_Y": home_y, "SAVE_CONFIG": save}
 
-    async def choose_leveling(self, params):
+    async def choose_leveling(self, params, name="BED_MESH"):
         """The button "Leveling". The screen also sends "on" when it opens the page of a file,
         because the button is always on at first. Nobody has asked for that, so the switch in
         Mainsail decides then. Only who switches the button off and on again wants it measured."""
         wish = int(bool(params.get("S")))
-        if not wish or "BED_MESH" in self.calibration:
-            self.calibration["BED_MESH"] = wish
+        if not wish or name in self.calibration:
+            self.calibration[name] = wish
         return {}
+
+    async def choose_flow(self, params):
+        return await self.choose_leveling(params, "FLOW")
 
     async def choose_resonance(self, params):
         self.calibration["RESONANCE"] = int(bool(params.get("S")))
@@ -324,7 +327,7 @@ class Screen:
         "pause_resume/pause": pause, "pause_resume/resume": resume, "pause_resume/cancel": cancel,
         "print/query_resume_print": resume_after_power_loss, "move/set_velocity": set_velocity,
         "temp/extruder_temp": extruder_temperature, "temp/heaterbed_temp": bed_temperature,
-        "fan/set_fan": set_fan, "level/auto_level": choose_leveling,
+        "fan/set_fan": set_fan, "level/auto_level": choose_leveling, "flow/flow_cali": choose_flow,
         "reson/resonance_detect": choose_resonance, "config/save_config": nothing,
         "exclude_object/get_objects": objects_of_the_print, "exclude_object/set_objects": exclude,
         "emergency_stop": emergency_stop,

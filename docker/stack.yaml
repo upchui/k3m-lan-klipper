@@ -26,6 +26,8 @@ services:
         MAINSAIL_CONFIG_REPO: ${MAINSAIL_CONFIG_REPO}
         MAINSAIL_CONFIG_COMMIT: ${MAINSAIL_CONFIG_COMMIT}
     restart: always
+    # Mainsail shows it at the top until its setting "Printer Name" says something else
+    hostname: Kobra-3-Max
     environment:
       PRINTER_IP: ${PRINTER_IP:-}
       ACE_TUNNEL: ${ACE_TUNNEL:-0}

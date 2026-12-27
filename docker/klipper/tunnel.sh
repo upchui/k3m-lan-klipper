@@ -15,11 +15,13 @@ key_file=/opt/printer_data/run/tunnel.key # from the page "Setup"
 # waits to be sent, keepalive is silent: TCP_USER_TIMEOUT (option 18 of level
 # 6), in milliseconds, covers that.
 last=none
+short=0 # connections in a row that ended at once
 while :; do
     read_settings
+    started=$(date +%s)
     if [ -z "$PRINTER_IP" ]; then
         message="no printer is set up"
-    elif [ "$name" = ace ] && [ "$ACE_TUNNEL" != 1 ]; then
+    elif [ "${name%2}" = ace ] && [ "$ACE_TUNNEL" != 1 ]; then
         message="switched off"
     elif [ -e "$key_file" ]; then
         # Proves that this is the server, and then runs the same socat
@@ -35,5 +37,9 @@ while :; do
     # Once per change, not every second while the printer is off
     [ "$message" = "$last" ] || echo "tunnel $name: $message"
     last=$message
+    # Without an ACE the printer closes the connection at once. Each one starts a Python there,
+    # which it needs its time for: do not ask it every second whether there is one now
+    if [ $(($(date +%s) - started)) -ge 5 ]; then short=0; else short=$((short + 1)); fi
+    case $name in ace*) [ $short -lt 5 ] || sleep 9 ;; esac
     sleep 1
 done

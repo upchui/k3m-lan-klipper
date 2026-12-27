@@ -422,6 +422,8 @@ class Printer:
                     await self.change_usb(remove=arguments["name"])
         elif name == "ace":
             self.ace.plugged = bool(arguments["plugged"])
+        elif name == "softness":
+            self.world.softness = float(arguments["seconds"])
         elif name == "load":
             self.ace.box.load(arguments["index"])
         elif name == "new_spool":
