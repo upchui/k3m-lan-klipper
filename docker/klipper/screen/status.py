@@ -5,6 +5,7 @@ import words
 EMPTY = ("chamber_temp", "cs1237", "fan_generic air_filter_fan", "fan_generic box_fan",
          "foreign_object_detect", "led_pin", "pause_resume/cancel", "verify_heater extrude")
 VERSION = '"v1.4.41"'       # of the MCUs, as GoKlipper reports it with this firmware
+SENSOR = "filament_tracker filament_runout_nozzle"
 FINISHED = "complete", "cancelled", "error"
 
 
@@ -40,7 +41,8 @@ def filament(status, instances):
             "temp": round(box.get("temp") or 0), "slots": [slot(s) for s in box["slots"]],
             "humidity": 0, "filament_model": box.get("model") or "Anycubic Color Engine Pro"})
     loaded = ace.get("current_index", -1) if boxes else -1
-    present = bool(ace.get("toolhead_sensor"))
+    # The ACE driver only knows it while the ACE is switched on
+    present = bool((status.get(SENSOR) or {}).get("filament_detected", ace.get("toolhead_sensor")))
     return {"auto_refill": int(bool(ace.get("endless_spool_enabled"))),
             "current_filament": "%d-%d" % divmod(loaded, 4) if loaded >= 0 else "",
             "cutter_state": 0, "ext_spool": 0 if boxes else 1,

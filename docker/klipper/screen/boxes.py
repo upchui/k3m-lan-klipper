@@ -1,9 +1,10 @@
 """What the screen asks about the filament boxes, answered from the ACE driver."""
 import re
 
+from status import SENSOR
+
 # Degrees of the nozzle if the spool says nothing, as the screen offers them
 TEMPERATURES = {"PLA": 210, "PETG": 240, "TPU": 220, "ABS": 250, "ASA": 250, "PA": 260, "PC": 260}
-SENSOR = "filament_tracker filament_runout_nozzle"
 
 
 def temperature(material):

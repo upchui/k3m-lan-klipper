@@ -254,11 +254,11 @@ class Commands(unittest.TestCase):
         script = "UNWIND_CUT_FILAMENT\nG91\nG1 E15 F180\nG91\nG1 E-100 F180\nM400\nG90"
         moves = script.split("\n")[1:]
         self.assertEqual(moves, self.script(script))    # there is nothing to cut
-        self.klipper.objects["ace"] = {"toolhead_sensor": True}
+        self.klipper.objects[status.SENSOR] = {"filament_detected": True}
         self.assertEqual(["CUT_TIP"] + moves, self.script(script))
         self.klipper.objects["toolhead"]["homed_axes"] = "xy"
         self.assertEqual(["G28", "CUT_TIP"] + moves, self.script(script))
-        self.klipper.objects["ace"].update(ace_pro_enabled=True, current_index=1)
+        self.klipper.objects["ace"] = {"ace_pro_enabled": True, "current_index": 1}
         self.klipper.objects["ace_instance_0"] = {"connection_state": "connected", "slots": []}
         self.klipper.instances = [0]
         self.assertEqual(["ACE_CHANGE_TOOL TOOL=-1"], self.script(script))
@@ -308,7 +308,7 @@ class Commands(unittest.TestCase):
                          self.ask("exclude_object/set_objects", exclude_objects=["A B", "C"]))
 
     def test_the_filament_sensor(self):
-        sensor = self.klipper.objects["filament_tracker filament_runout_nozzle"] = {"enabled": True}
+        sensor = self.klipper.objects[status.SENSOR] = {"enabled": True}
         self.assertEqual(["SET_FILAMENT_SENSOR SENSOR=filament_runout_nozzle ENABLE=0"],
                          self.ask("filament_hub/set_config", runout_detect=0))
         sensor["enabled"] = False

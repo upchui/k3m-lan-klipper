@@ -30,6 +30,7 @@ OBJECTS = ("webhooks", "print_stats", "virtual_sdcard", "gcode_move", "toolhead"
 # Klipper would otherwise only report the fields that are there at the time of the question,
 # and the driver has most of these when a box has answered for the first time
 BOX = ["connection_state", "dryer_status", "firmware", "model", "slots", "status", "temp"]
+FIELDS = {status.SENSOR: ["filament_detected"]}     # it also counts pulses
 EVERY = .25         # seconds between two reports, as GoKlipper does it
 # The three steps of "Auto-leveling", with the macros and temperatures of G9111 in the
 # K3M config. The mesh is of the whole bed, so print_calibration.py keeps it
@@ -94,10 +95,10 @@ class Klipper:
         there = (await self.call("objects/list"))["objects"]
         self.instances = sorted(int(name[13:]) for name in there if re.fullmatch(r"ace_instance_\d+", name))
         wanted = [name for name in there
-                  if name in OBJECTS or name == "ace" or name.startswith("ace_instance_")]
+                  if name in OBJECTS or name == "ace" or name in FIELDS or name.startswith("ace_instance_")]
         self.commands = {}
         answer = await self.call("objects/subscribe", {
-            "objects": {name: BOX if name.startswith("ace_instance_") else None for name in wanted},
+            "objects": {name: BOX if name.startswith("ace_instance_") else FIELDS.get(name) for name in wanted},
             "response_template": {"method": "status"}})
         self.status = answer["status"]
         await self.call("gcode/subscribe_output", {"response_template": {"method": "console"}})
