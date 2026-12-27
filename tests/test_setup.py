@@ -210,7 +210,8 @@ class Setup(unittest.TestCase):
         self.assertNotIn("socat", running)
         self.assertEqual(self.before, self.files())
         self.stack.wait_state("startup", stays=2)
-        self.assertEqual("", self.server("ls /run/k3m"))
+        # No lines to the printer. The number of boxes is kept for the driver
+        self.assertEqual("ace-count", self.server("ls /run/k3m").strip())
 
 
 if __name__ == "__main__":

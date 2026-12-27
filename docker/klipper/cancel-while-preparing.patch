@@ -3,7 +3,7 @@ Cancel a print while it prepares, not only after that.
 The macro G9111 heats, homes, wipes, measures the bed and loads filament. That
 takes minutes, and Klipper runs CANCEL_PRINT only when a macro has ended. Now
 G9111 ends after the step that it is at, and a step that only waits for a
-temperature ends at once. No movement and no change of the filament is cut short.
+temperature ends at once, also in a PID calibration. No movement and no change of the filament is cut short.
 
 Applies to Klipper3d/klipper, see versions.env for the commit.
 
@@ -49,7 +49,7 @@ Applies to Klipper3d/klipper, see versions.env for the commit.
          self.printer.register_event_handler("klippy:connect",
                                              self.handle_connect)
          self.gcode.register_command("PAUSE", self.cmd_PAUSE,
-@@ -32,8 +33,31 @@
+@@ -32,8 +33,32 @@
                                     self._handle_resume_request)
      def handle_connect(self):
          self.v_sd = self.printer.lookup_object('virtual_sdcard', None)
@@ -65,7 +65,8 @@ Applies to Klipper3d/klipper, see versions.env for the commit.
 +            if self.cancel_requested and command != ['SET_GCODE_VARIABLE']:
 +                continue
 +            self.start_waits = command in (['M109'], ['M190'],
-+                                           ['TEMPERATURE_WAIT'])
++                                           ['TEMPERATURE_WAIT'],
++                                           ['PRINT_PID_CALIBRATION'])
 +            try:
 +                self.gcode.run_script_from_command(line)
 +            finally:

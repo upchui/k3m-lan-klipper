@@ -23,8 +23,9 @@ import time
 import reconnect
 
 LINES = "/run/k3m/ace", "/run/k3m/ace2"
-COUNT = pathlib.Path("/opt/printer_data/run/ace-count")   # for the driver, see entrypoint.sh
-STATE = pathlib.Path("/opt/printer_data/run/ace-watch.json")
+RUN = pathlib.Path("/opt/printer_data/run")
+COUNT = RUN / "ace-count"   # for the driver, see entrypoint.sh
+STATE = RUN / "ace-watch.json"
 GONE = 60       # seconds without an answer
 IDLE = 5        # seconds without anything to do
 ANSWER = 1.5    # seconds for the answer of a box
@@ -132,6 +133,7 @@ class Watch:
                 there = answers(path)
             if there:
                 self.seen[i] = now
+                (RUN / (os.path.basename(path) + "-seen")).touch()     # for tunnel.sh
 
         present = max((i + 1 for i, seen in enumerate(self.seen) if seen and now - seen < GONE), default=0)
         busy = (status["print_stats"]["state"] in ("printing", "paused")

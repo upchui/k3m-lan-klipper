@@ -40,8 +40,14 @@ while :; do
     [ "$message" = "$last" ] || echo "tunnel $name: $message"
     last=$message
     # Without an ACE the printer closes the connection after some seconds. Each one starts a Python
-    # there, which it needs its time for: do not ask it all the time whether there is one now
-    if [ $(($(date +%s) - started)) -ge 10 ]; then short=0; else short=$((short + 1)); fi
+    # there, which it needs its time for: do not ask it all the time whether there is one now. But
+    # a box that has answered lately (ace_watch.py) is only away for a moment, and wants to be served
+    if [ $(($(date +%s) - started)) -ge 10 ] ||
+        [ -n "$(find "/opt/printer_data/run/$name-seen" -mmin -1 2> /dev/null)" ]; then
+        short=0
+    else
+        short=$((short + 1))
+    fi
     case $name in ace*) [ $short -lt 5 ] || sleep 5 ;; esac
     sleep 1
 done

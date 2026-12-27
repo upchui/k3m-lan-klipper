@@ -463,7 +463,7 @@ class Screen(unittest.TestCase):
             self.screen.ask("ota/query_version")
         # It only shows errors with words it knows
         with self.assertRaisesRegex(RuntimeError, "^pid_calibrate extruder interrupted: .*not possible"):
-            self.screen.script("PID_CALIBRATE HEATER=extruder TARGET=230 WRITE_FILE=0")
+            self.screen.script("NO_SUCH_CALIBRATION HEATER=extruder TARGET=230 WRITE_FILE=0")
         with self.assertRaisesRegex(RuntimeError, "not possible"):
             self.screen.script("G28\nNO_SUCH_COMMAND")
         # GoKlipper's own names for homing. Without an answer the screen waits forever
@@ -610,14 +610,37 @@ class Screen(unittest.TestCase):
         is waited for."""
         self.stack.gcode("SET_PIN PIN=ACE_Pro VALUE=0")
         self.write("klipper", SERVER + "start.gcode", "G9111 BEDTEMP=60 EXTRUDERTEMP=220\nG1 X1\n")
-        self.stack.gcode("SDCARD_PRINT_FILE FILENAME=start.gcode")
-        self.screen.wait("the nozzle to heat", lambda s: s["extruder"]["target"] == 170, 90)
-        start = time.monotonic()
-        self.screen.ask("pause_resume/cancel")
-        self.assertLess(time.monotonic() - start, 40)
-        self.screen.wait("the end", lambda s: s["print_stats"]["state"] == "cancelled")
-        self.assertEqual([0, 0], [self.stack.query(name)["target"] for name in ("extruder", "heater_bed")])
-        self.assertEqual(0, self.stack.query("gcode_macro _ACE_STATE")["startup_toolchange"])
+        def stop_at(what, reached):
+            self.stack.gcode("SDCARD_PRINT_FILE FILENAME=start.gcode")
+            self.screen.wait(what, reached, 150)
+            start = time.monotonic()
+            self.screen.ask("pause_resume/cancel")
+            self.assertLess(time.monotonic() - start, 40)
+            self.screen.wait("the end", lambda s: s["print_stats"]["state"] == "cancelled")
+            self.assertEqual([0, 0], [self.stack.query(name)["target"] for name in ("extruder", "heater_bed")])
+            self.assertEqual(0, self.stack.query("gcode_macro _ACE_STATE")["startup_toolchange"])
+
+        # The first print of all calibrates the heaters, which never ends in the simulation
+        before = len(self.stack.klippy_log())
+        stop_at("the calibration of the bed", lambda s: (
+            "no PID calibration of the bed yet" in self.stack.klippy_log()[before:]))
+        self.assertIn("and with it the PID calibration", self.stack.klippy_log()[before:])
+        # With a result there is no calibration
+        kept = "/opt/printer_data/config/print_calibration.json"
+        values = json.loads(self.stack.exec("klipper", "sh", "-c", "cat %s 2>/dev/null || echo {}" % kept))
+        settings = self.stack.query("configfile")["settings"]
+        values["pid"] = {}
+        for name in "heater_bed", "extruder":
+            now = ["%.3f" % settings[name]["pid_k" + part] for part in "pid"]
+            values["pid"][name] = {"config": now, "result": now}
+        self.write("klipper", kept, json.dumps(values))
+        self.screen.close()
+        self.stack.gcode("RESTART")
+        time.sleep(1)
+        self.stack.wait_state("ready")
+        self.screen = Gkapi(self.stack)
+        self.screen.subscribe()
+        stop_at("the nozzle to heat", lambda s: s["extruder"]["target"] == 170)
 
     def test_9_calibration_before_a_print(self):
         """The switches, what is kept, and the choice on the screen. The axes are not homed,
@@ -659,7 +682,7 @@ class Screen(unittest.TestCase):
         self.stack.gcode("SET_PIN PIN=Bed_Mesh_Before_Print VALUE=0\n"
                          "SET_PIN PIN=Resonance_Test_Before_Print VALUE=1")
         values = json.loads(self.stack.exec("klipper", "cat", kept))
-        self.assertEqual({"bed_mesh": False, "resonance": True}, values["switches"])
+        self.assertEqual({"bed_mesh": False, "resonance": True, "pid": False, "flow": False}, values["switches"])
         shaper = self.stack.query("configfile")["settings"]["input_shaper"]
         values["resonance"] = {
             "config": {a: [shaper["shaper_type_" + a], "%.3f" % shaper["shaper_freq_" + a]] for a in "xy"},

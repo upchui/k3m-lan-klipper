@@ -232,7 +232,14 @@ class PrintCalibration:
             else:
                 continue
             before = self.heater(name).target_temp
-            self.gcode.run_script_from_command("PID_CALIBRATE HEATER=%s TARGET=%.1f" % (name, target))
+            try:
+                self.gcode.run_script_from_command("PID_CALIBRATE HEATER=%s TARGET=%.1f" % (name, target))
+            except self.gcode.error:
+                # See cancel-while-preparing.patch
+                if not self.printer.lookup_object("pause_resume").cancel_requested:
+                    raise
+                gcmd.respond_info("The print is cancelled, and with it the PID calibration")
+                return
             self.printer.lookup_object("heaters").set_temperature(self.heater(name), before)
 
     def material(self):
