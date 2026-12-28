@@ -17,7 +17,7 @@ class Model(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.stack = harness.Stack("model", 229)
+        cls.stack = harness.Stack("model", 228)
         cls.addClassCleanup(cls.stack.down)
         cls.stack.up("printer", "klipper")
         cls.stack.wait_state("ready", timeout=90)
