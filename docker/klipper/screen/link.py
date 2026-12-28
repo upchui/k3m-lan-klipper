@@ -15,6 +15,12 @@ KEY = "/opt/printer_data/run/tunnel.key"       # as in tunnel.sh
 REFUSED = pathlib.Path("/run/k3m/message")
 
 
+def refuse_greeting(data):
+    """The printer asks for a key first, see door.py. What it sends then is not JSON"""
+    if data.startswith(door.MAGIC):
+        raise ConnectionError("the printer asks for a key, and this server has none")
+
+
 class Link:
     """Sends requests and messages, and gives everything else to receive()."""
 
@@ -25,7 +31,9 @@ class Link:
     async def read(self):
         data = b""
         while chunk := await self.reader.read(1 << 16):
-            *messages, data = (data + chunk).split(END)
+            data += chunk
+            refuse_greeting(data)
+            *messages, data = data.split(END)
             for message in map(json.loads, messages):
                 future = self.waiting.pop(message.get("id"), None) if "method" not in message else None
                 if not future:

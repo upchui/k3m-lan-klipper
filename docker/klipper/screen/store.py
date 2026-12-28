@@ -50,6 +50,7 @@ class Store:
                 line = await reader.readline()
             if not line:
                 raise PrinterError(NO_ANSWER)
+            link.refuse_greeting(line)
             answer = json.loads(line)
             if "error" in answer:
                 raise PrinterError(answer["error"])
