@@ -38,6 +38,10 @@ cable, `1a86:55d3`, is a common one that other devices have too. So only an answ
 the serial number counts as an ACE 2 Pro. A box forgets its address when it is not asked anything for
 3.5 seconds, and is then found again, while the other one goes on.
 
+As long as it feeds along with the extruder, an ACE 2 Pro is "busy", other than an ACE Pro. When Klipper dies in a
+print, the driver forgets that it asked for this, and would wait in vain for the box at each tool change. So
+the patch ends it when a box is found busy right after the connection.
+
 Sources: ACEPRO, Anycubic's own software 2.5.3.4 running in the emulator,
 [ace2-pro-firmware-research](https://github.com/Simon-CR/ace2-pro-firmware-research), and
 [multiACE](https://github.com/decay71/multiACE), where the addresses were measured with several boxes.

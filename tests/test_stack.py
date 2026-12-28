@@ -582,6 +582,25 @@ class Ace2(Boxes):
         self.assertEqual("1 ace2", self.count())
         self.assertEqual(["ready"] * 4, [slot["status"] for slot in box["slots"]])
 
+    def test_b_then_klipper_dies_while_it_assists(self):
+        """Such a box is busy until the assist ends, and nobody knows of it any more."""
+        def state():
+            box = self.stack.query("ace_instance_0")
+            return box["status"], box["feed_assist_slot"], self.tips()[0]["assist"]
+        self.stack.gcode("ACE_ENABLE_FEED_ASSIST INSTANCE=0 INDEX=1")
+        time.sleep(3)
+        self.assertEqual(("busy", 1, 1), state())
+        self.stack.exec("klipper", "sh", "-c", "kill -9 $(grep -lz klippy[.]py /proc/[0-9]*/cmdline | cut -d/ -f3)")
+        time.sleep(3)
+        self.wait_boxes(True, ["connected"], 60)
+        time.sleep(8)
+        self.assertEqual(("ready", -1, None), state())
+        # One that the driver knows goes on
+        self.stack.gcode("ACE_ENABLE_FEED_ASSIST INSTANCE=0 INDEX=2")
+        time.sleep(8)
+        self.assertEqual(("busy", 2, 2), state())
+        self.stack.gcode("ACE_DISABLE_FEED_ASSIST INSTANCE=0 INDEX=2")
+
     def test_c_both_generations(self):
         """Anycubic's own software does not allow it either."""
         before = self.stack.info()

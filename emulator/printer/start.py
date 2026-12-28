@@ -444,6 +444,9 @@ class Printer:
         elif name == "generation":
             if arguments["value"] not in (1, 2):
                 raise ValueError("there are two generations")
+            if arguments["value"] != one.generation:    # another box, it does not go on with anything
+                one.stop_move()
+                one.set_assist(None)
             one.generation = arguments["value"]
         elif name == "adapter":     # the USB adapter of the second generation without a box
             self.usb_devices[2].alone = bool(arguments["plugged"])

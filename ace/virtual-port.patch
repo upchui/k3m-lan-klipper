@@ -116,18 +116,21 @@ option the driver works as before, it only also says for how long a box has been
  
          request = self.protocol.build_get_status_request()
          self.serial_mgr.send_poll_request(
-@@ -2342,6 +2346,10 @@ class AceInstance:
+@@ -2342,7 +2346,13 @@ class AceInstance:
  
          if response.get("code") == 0 and "result" in response:
              self._reset_status_failure_tracking()
-+            self.last_status_answer = self.reactor.monotonic()
++            before, self.last_status_answer = self.last_status_answer, self.reactor.monotonic()
 +            device = self.bus_session and self.bus_session.get_device_for_instance(self.instance_num)
 +            if device:
 +                self.bus_session.seen[device.identity.uid_tuple] = time.monotonic()
              self._status_update_callback(response)
++            if virtual_port.installed and self.bus_session is not None:
++                virtual_port.end_forgotten_assist(self, before)
  
              # Detect device-side feed assist loss (ACE2) and queue a restore
-@@ -2368,6 +2376,8 @@ class AceInstance:
+             self._reconcile_feed_assist_state()
+@@ -2368,6 +2378,8 @@ class AceInstance:
              return
          if self._status_recovery_in_progress:
              return
@@ -136,7 +139,7 @@ option the driver works as before, it only also says for how long a box has been
  
          self._status_recovery_in_progress = True
          self.gcode.respond_info(
-@@ -2741,7 +2751,9 @@ class AceInstance:
+@@ -2741,7 +2753,9 @@ class AceInstance:
          # Protocol-aware fallback label when the device does not report model metadata.
          if not status.get("model") and self.protocol_name == "ace2_proto":
              port_description = getattr(self.serial_mgr, "_port_description", None)
@@ -147,7 +150,7 @@ option the driver works as before, it only also says for how long a box has been
                  status["model"] = f"ACE2 ({port_description})"
              else:
                  status["model"] = "ACE2 (Shared Bus)"
-@@ -2800,6 +2812,17 @@ class AceInstance:
+@@ -2800,6 +2814,17 @@ class AceInstance:
  
          # Expose communication state machine for KlipperScreen connection indicator
          status["connection_state"] = getattr(self.serial_mgr, "connection_state", "unknown")
@@ -313,7 +316,7 @@ option the driver works as before, it only also says for how long a box has been
              except Exception as e:
 --- /dev/null
 +++ b/extras/ace/virtual_port.py
-@@ -0,0 +1,199 @@
+@@ -0,0 +1,221 @@
 +"""The ACEs behind the serial lines of a tunnel, which are not USB devices.
 +
 +The driver finds its units in serial.tools.list_ports.comports(), which only
@@ -432,6 +435,28 @@ option the driver works as before, it only also says for how long a box has been
 +    if instance.bus_session is None or not status["connected"] or last is None or answers(instance):
 +        return status
 +    return dict(status, connected=False, disconnected_for=instance.reactor.monotonic() - last)
++
++
++def end_forgotten_assist(instance, before):
++    """An ACE 2 Pro is "busy" for as long as it assists. When Klipper has died in a print, the driver
++    does not know that any more: it would never end it, and wait for a box that is never ready.
++    before: the last answer before this one. Only looks right after the connection."""
++    if before is None or instance.last_status_answer - before > SILENT:
++        instance.busy_answers = 0
++    if instance.busy_answers is None:
++        return
++    if (instance.is_ready() or instance._feed_assist_index >= 0 or instance._pending_feed_assist_restore >= 0
++            or instance._manager_toolchange_in_progress()):
++        instance.busy_answers = None
++        return
++    if any(slot.get("status") not in ("ready", "empty") for slot in instance._info.get("slots", [])):
++        return      # it pulls in a new spool, or reads what is on it
++    instance.busy_answers += 1
++    if instance.busy_answers >= 3:
++        instance.busy_answers = None
++        instance.gcode.respond_info("ACE[%d]: ends the feed assist from before the restart" % instance.instance_num)
++        for slot in range(instance.SLOT_COUNT):
++            instance.send_request(instance.protocol.build_stop_feed_assist_request(slot), lambda response: None)
 +
 +
 +def address(number):
