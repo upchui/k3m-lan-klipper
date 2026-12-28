@@ -132,6 +132,9 @@ class Combination:
 
     def detection(self):
         wait("the boxes", lambda: emu.boxes() == self.boxes() and ready(), 240)
+        # Without one that was there before, Klipper starts again when it has had nothing to do for a while.
+        # That would be in the middle of a later step
+        wait("the number of boxes", lambda: emu.prepared() == max(self.count, 1) and ready(), 120)
         for i in range(self.count):
             box = query("ace_instance_%d" % i)
             assert box["protocol"] == {1: "ace1_json", 2: "ace2_proto"}[self.generation], box["protocol"]

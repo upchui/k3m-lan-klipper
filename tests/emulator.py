@@ -224,6 +224,11 @@ def boxes():
     return on, sum(s is not None and s < 5 for s in silent) if on else len(known)
 
 
+def prepared():
+    """For how many boxes the driver is prepared, whether they answer or not."""
+    return sum(name.startswith("ace_instance_") for name in klipper("objects/list")["objects"])
+
+
 def wait(what, condition, timeout):
     start = time.monotonic()
     while True:
