@@ -18,7 +18,8 @@ import flow_calibration
 import print_first_tool
 import reconnect
 
-SIM, KLIPPER = "k3m-lan-klipper/sim", "ghcr.io/upchui/k3m-lan-klipper/klipper"
+SIM = "k3m-lan-klipper/sim"
+KLIPPER = "ghcr.io/upchui/k3m-lan-klipper/klipper:" + os.environ.get("IMAGE_TAG", "latest")
 
 
 # Runs in Klipper's image: Klipper's file with variables, and what the ACE driver does with them. While

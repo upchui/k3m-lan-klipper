@@ -64,6 +64,9 @@ class Combination:
             control("generation", box=box, value=self.generation)
             for index in range(4):
                 control("slot", box=box, index=index, empty=False, left=330000, tail=0)
+        # The filament backup wants the same material and colour. Two boxes have the same four spools,
+        # in a single one the second spool becomes the same as the first
+        control("slot", index=1, color=[30, 30, 34] if self.count == 1 else [236, 236, 230])
         control("load", index=None)
         control("clear_bed")
         for box in range(self.count):
@@ -135,14 +138,14 @@ class Combination:
         wait("the dryer's end", lambda: drying() == "stop", 20)
 
     def empty_spool(self):
-        """The filament backup goes on with the spool that is the same: here in the last box."""
+        """The filament backup goes on with the spool that is the same: with two boxes, in the other one."""
         gcode("ACE_ENABLE_ENDLESS_SPOOL")
         gcode("T0", 400)
         printing("runout", ["G1 X100 Y150 Z0.3 F6000", *lines(100, 4), "M400"])
         time.sleep(3)
         # The end is right behind the box, so it does not take the whole tube to notice it
         control("slot", index=0, left=0, tail=emu.box()["head"] - 60)
-        twin = 4 * (self.count - 1) + 1
+        twin = 4 if self.count == 2 else 1
         wait("the other spool", lambda: tips()[twin] >= emu.box()["head"], 600)
         state("complete", 600)
         control("new_spool", index=0)
