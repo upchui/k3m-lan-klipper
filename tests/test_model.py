@@ -10,6 +10,41 @@ PRINTER = "/userdata/app/gk/printer.cfg"
 APP = "/useremain/home/rinkhals/apps/90-lan-tunnel-k3m/"
 CONFIG = "/opt/printer_data/config/"
 V1, V2 = "20026", "20032"
+# ace_watch.py with a Klipper and a clock of its own. Prints for each printer whether the ACE is on in the end
+SWAP = """
+import pathlib, sys, tempfile, types
+sys.path.insert(0, "/usr/local/bin")
+import ace_watch, model
+folder = pathlib.Path(tempfile.mkdtemp())
+ace_watch.RUN, ace_watch.COUNT, model.ACTIVE = folder, folder / "ace-count", folder / "model"
+clock = [1000]
+ace_watch.time = types.SimpleNamespace(monotonic=lambda: clock[0])
+ace_watch.reconnect = types.SimpleNamespace(respond=lambda *_: None)
+ace_watch.units = lambda path: set()
+switch = {"K3M": 1, "K3MV2": 1}     # Klipper stores one for each
+
+class Klipper:
+    def call(self, method, objects=(), script=""):
+        if script:
+            switch[printer] = int(script[-1])
+        if "configfile" in objects:
+            return {"status": {"configfile": {"settings": {"ace": {"virtual_port": ace_watch.LINES[0]}}}}}
+        return {"status": {
+            "output_pin ACE_Pro": {"value": switch[printer]}, "print_stats": {"state": "standby"},
+            "idle_timeout": {"state": "Idle"}, "heaters": {"available_heaters": []},
+            "save_variables": {"variables": {"ace_global_enabled": bool(switch[printer])}},
+            "ace_instance_0": {"connection_state": "connected", "silent_for": 1 if box else None}}}
+
+watch = ace_watch.Watch()
+for printer, box in ("K3MV2", False), ("K3M", True), ("K3MV2", True):
+    model.ACTIVE.write_text(printer)
+    watch.restarted()
+    ace_watch.answers = lambda path: box and path == ace_watch.LINES[0]
+    for _ in range(3):
+        clock[0] += ace_watch.GONE + 1
+        watch.look(Klipper())
+    print(printer, switch[printer])
+"""
 
 
 class Model(unittest.TestCase):
@@ -154,6 +189,9 @@ class Model(unittest.TestCase):
         self.stack.wait_state("ready", timeout=90)
         self.assertEqual("K3M said", self.server("cat /opt/printer_data/run/printer-model").strip())
 
+    def test_6b_the_filament_box_after_a_swap(self):
+        """It was switched off for a V2 without a box. After a V1 with one, the V2 has got one too."""
+        self.assertEqual("K3MV2 0\nK3M 1\nK3MV2 1\n", self.stack.exec("klipper", "/opt/venv/bin/python", "-c", SWAP))
 
     def test_7_another_key(self):
         """A printer in place of the one that was set up on the page "Setup" """
