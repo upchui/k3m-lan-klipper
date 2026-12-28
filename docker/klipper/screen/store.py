@@ -92,9 +92,23 @@ class Store:
             return
         await self.ask({"do": "put", "name": name, "size": len(content), "time": time}, content)
 
+    async def refuse_another(self):
+        """After a swap of the printer, it takes some seconds until Klipper has the config for the new one.
+        Until then, the files here are the ones of the printer before."""
+        try:
+            said = str((await self.ask({"do": "version"})).get("model"))
+        except PrinterError as error:
+            if str(error) == NO_ANSWER:
+                raise
+            return      # before 0.7.0 it did not know this question
+        if model.IDS.get(said, model.active()) != model.active():
+            raise PrinterError("it is another printer")
+
     async def sync(self):
         """Makes the printer's folder look like the server's."""
         async with self.lock:
+            if self.there is None:
+                await self.refuse_another()
             here = await asyncio.to_thread(self.here)
             if self.there is None:
                 files = (await self.ask({"do": "list"}))["files"]

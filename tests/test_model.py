@@ -54,6 +54,35 @@ for printer, box in ("K3MV2", False), ("K3M", True), ("K3MV2", True):
     print(printer, switch[printer])
 """
 
+# The files for the printer's screen, with a V2 that is there while Klipper still has the config of the V1
+FILES = """
+import asyncio, pathlib, sys, tempfile
+sys.path.insert(0, "/opt/screen")
+import store
+from store import model
+folder = pathlib.Path(tempfile.mkdtemp())
+model.ACTIVE, model.DATA = folder / "model", folder
+for name in "gcodes/old.gcode", "K3MV2/gcodes/new.gcode":
+    (folder / name).parent.mkdir(parents=True)
+    (folder / name).write_text("G28\\n")
+
+class Printer(store.Store):
+    async def ask(self, request, content=b"", target=None):
+        if request["do"] == "put":
+            print(request["name"])
+        return {"version": "0.9.0", "model": "20032", "files": {}}
+
+async def main():
+    printer = Printer("", 0)
+    for active in "K3M", "K3MV2":
+        model.ACTIVE.write_text(active)
+        try:
+            await printer.sync()
+        except store.PrinterError as error:
+            print(error)
+asyncio.run(main())
+"""
+
 
 class Swaps:
     """Another printer at the same address. Each test goes on with the server of the one before."""
@@ -204,6 +233,10 @@ class Model(Swaps, unittest.TestCase):
     def test_6b_the_filament_box_after_a_swap(self):
         """It was switched off for a V2 without a box. After a V1 with one, the V2 has got one too."""
         self.assertEqual("K3MV2 0\nK3M 1\nK3MV2 1\n", self.stack.exec("klipper", "/opt/venv/bin/python", "-c", SWAP))
+
+    def test_6c_the_files_on_the_screen_after_a_swap(self):
+        self.assertEqual("it is another printer\nnew.gcode\n",
+                         self.stack.exec("klipper", "/opt/venv/bin/python", "-c", FILES))
 
     def test_7_another_key(self):
         """A printer in place of the one that was set up on the page "Setup" """
