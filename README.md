@@ -365,7 +365,7 @@ Needs Docker with Compose and Python 3.9 or newer, no printer. It checks all
 scripts with `shellcheck`, builds every image with `docker compose build` in the top folder
 as you do, and runs the complete stack against a simulated printer. `tests/network_limits.py` repeats the network
 measurement, and `tests/emulator.py` runs the [emulated printer](emulator/README.md)
-from the first start to a pulled cable, `tests/matrix.py` with every combination of filament boxes. GitHub runs `tests/run.sh` at every push to `main`, and
+from the first start to a pulled cable, `tests/matrix.py` with every combination of filament boxes, and with `--model K3MV2` for the V2. GitHub runs `tests/run.sh` at every push to `main`, and
 publishes the images only if it passes. To run your own changes: `docker compose up -d --build`.
 
 ## More
