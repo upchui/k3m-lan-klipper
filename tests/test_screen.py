@@ -78,7 +78,7 @@ G4 P4000
 """
 
 
-sys.path[:0] = [str(harness.ROOT / part) for part in ("docker/klipper/screen", "printer-app/90-lan-tunnel-k3m")]
+sys.path[:0] = [str(harness.ROOT / part) for part in ("docker/klipper/screen", "docker/klipper", "printer-app/90-lan-tunnel-k3m")]
 import gcode    # noqa: E402
 import spools   # noqa: E402
 import status   # noqa: E402

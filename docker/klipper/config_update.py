@@ -10,7 +10,7 @@ If the owner has changed the same lines as the update, all files stay as they ar
 alone may need something from another. The banner in Mainsail then says which lines it is about.
 The old files are kept in config-before-update-<time>.
 
-Called by entrypoint.sh before Klipper starts.
+Called by model.py before Klipper starts, for the config of the printer's model.
 """
 import difflib
 import json
@@ -112,23 +112,24 @@ def update(config=CONFIG, default=DEFAULT, earlier=EARLIER):
     return texts, conflicts
 
 
-def main():
-    texts, conflicts = update()
+def main(config=CONFIG, default=DEFAULT, earlier=EARLIER):
+    texts, conflicts = update(config, default, earlier)
+    place = "" if config == CONFIG else config.name + "/"     # as Mainsail shows it
     if conflicts:
         print("config: the new default does not fit to your changes, nothing changed:", conflicts, file=sys.stderr)
-        PROBLEM.write_text(json.dumps(conflicts))
+        PROBLEM.write_text(json.dumps({place + name: lines for name, lines in conflicts.items()}))
         return
     if texts:
-        kept = CONFIG / time.strftime("config-before-update-%Y%m%d_%H%M%S")
+        kept = config / time.strftime("config-before-update-%Y%m%d_%H%M%S")
         kept.mkdir()
         for name in texts:
-            shutil.copy2(CONFIG / name, kept / name)
+            shutil.copy2(config / name, kept / name)
         for name, text in texts.items():
-            replace(CONFIG / name, text)
+            replace(config / name, text)
         print("config: updated %s, the old files are in %s" % (", ".join(texts), kept.name))
-    origin = CONFIG / ".default-config"
+    origin = config / ".default-config"
     origin.mkdir(exist_ok=True)
-    for path in DEFAULT.glob("*.cfg"):
+    for path in default.glob("*.cfg"):
         if not (origin / path.name).exists() or read(origin / path.name) != read(path):
             shutil.copyfile(path, origin / (path.name + ".new"))
             os.replace(origin / (path.name + ".new"), origin / path.name)

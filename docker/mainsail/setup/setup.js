@@ -3,7 +3,7 @@
 
 const EN = {
     title: 'Set up the printer',
-    untested: 'Tested on one real Kobra 3 Max so far. For the first time, go through docs/first-start.md and stay next to the printer, with a hand on its power switch.',
+    untested: 'Tested on one real Kobra 3 Max with an ACE Pro so far, the Kobra 3 Max V2 and the ACE 2 Pro only in emulation. For the first time, go through docs/first-start.md and stay next to the printer, with a hand on its power switch.',
     connect: 'Connect',
     connectText: 'The printer needs Rinkhals, an open SSH access and a network cable. "Check" only looks and changes nothing.',
     host: 'Address of the printer',
@@ -59,7 +59,7 @@ const EN = {
     },
     notes: { spools: 'The spools could not be set: {}', goklipper: 'GoKlipper does not answer. Switch the printer off and on at its power switch, do not reboot it by software.' },
     problems: {
-        model: 'This is only for the Kobra 3 Max, but this printer is: {}', missing: 'A program is missing on the printer: {}',
+        model: 'This is only for the Kobra 3 Max and the Kobra 3 Max V2. Anycubic\'s settings on this printer say: {}', missing: 'A program is missing on the printer: {}',
         no_device: 'The printer has no serial port {}.', port_user: 'Another program uses the printer\'s controllers: {}. Switch off other Klipper apps in Rinkhals.',
         no_wired: 'The printer has no network cable, or no address on it. The tunnel does not work over Wi-Fi.',
         same_network: '{} is in the same network as the cable. Switch Wi-Fi off on the printer, and connect with the address of the cable.',
@@ -80,7 +80,7 @@ const EN = {
 
 const DE = {
     title: 'Drucker einrichten',
-    untested: 'Bisher an einem echten Kobra 3 Max getestet. Geh beim ersten Mal docs/first-start.md durch und bleib neben dem Drucker, mit der Hand am Netzschalter.',
+    untested: 'Bisher an einem echten Kobra 3 Max mit ACE Pro getestet, der Kobra 3 Max V2 und der ACE 2 Pro nur in der Emulation. Geh beim ersten Mal docs/first-start.md durch und bleib neben dem Drucker, mit der Hand am Netzschalter.',
     connect: 'Verbinden',
     connectText: 'Der Drucker braucht Rinkhals mit SSH und ein Netzwerkkabel. „Prüfen“ sieht nur nach und ändert nichts.',
     host: 'Adresse des Druckers',
@@ -136,7 +136,7 @@ const DE = {
     },
     notes: { spools: 'Die Spulen ließen sich nicht eintragen: {}', goklipper: 'GoKlipper antwortet nicht. Schalte den Drucker am Netzschalter aus und wieder ein, starte ihn nicht per Software neu.' },
     problems: {
-        model: 'Das hier ist nur für den Kobra 3 Max, dieser Drucker ist aber: {}', missing: 'Auf dem Drucker fehlt ein Programm: {}',
+        model: 'Das hier ist nur für den Kobra 3 Max und den Kobra 3 Max V2. In Anycubics Einstellungen auf diesem Drucker steht: {}', missing: 'Auf dem Drucker fehlt ein Programm: {}',
         no_device: 'Der Drucker hat keinen seriellen Anschluss {}.', port_user: 'Ein anderes Programm benutzt die Steuerungen des Druckers: {}. Schalte andere Klipper-Apps in Rinkhals aus.',
         no_wired: 'Der Drucker hat kein Netzwerkkabel oder darüber keine Adresse. Über WLAN funktioniert der Tunnel nicht.',
         same_network: '{} ist im selben Netz wie das Kabel. Schalte am Drucker das WLAN aus und verbinde dich mit der Adresse des Kabels.',
@@ -159,7 +159,7 @@ Vue.createApp({
     data: () => ({
         t: navigator.language.startsWith('de') ? DE : EN,
         host: '', user: 'root', password: '', port: 22,
-        settings: {}, version: '', klipper: {}, job: null, info: null, failure: '', sending: false,
+        settings: {}, version: '', model: '', problem: '', klipper: {}, job: null, info: null, failure: '', sending: false,
         options: { address: '', start: true, autostart: false, screen: true, ace: false, spools: false, pid: false }
     }),
 
@@ -170,7 +170,7 @@ Vue.createApp({
             const printer = this.settings.PRINTER_IP;
             const text = !printer ? this.t.noPrinter : this.klipper.printing ? this.t.printing
                 : this.ready ? this.t.ready : this.klipper.state === 'startup' ? this.t.waiting : this.t.notReady;
-            return text.replace('{}', printer);
+            return text.replace('{}', printer) + (printer && this.model ? ` (${this.model})` : '');
         },
         facts() {
             const { info, t } = this;

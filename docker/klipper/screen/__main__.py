@@ -12,6 +12,7 @@ import contextlib
 import json
 import os
 import re
+import sys
 import time
 
 import boxes
@@ -22,6 +23,9 @@ import spools
 import status
 import store
 import words
+
+sys.path.append("/usr/local/bin")
+import model    # noqa: E402
 
 SOCKET = "/opt/printer_data/run/klippy.sock"
 SCREEN_PORT, FILES_PORT = 7020, 7021
@@ -186,7 +190,7 @@ class Screen:
 
     async def info(self, params):
         state = self.klipper.status["webhooks"]
-        return {"config_file": "printer.cfg", "cpu_info": "", "device_type": "Anycubic Kobra 3 Max",
+        return {"config_file": "printer.cfg", "cpu_info": "", "device_type": "Anycubic " + model.NAMES[model.last()[0]],
                 "group_id": 0, "hostname": "Rockchip", "klipper_path": "/userdata/app/gk",
                 "log_file": "/tmp/gklib.log", "print_size": "420*420*500mm", "process_id": os.getpid(),
                 "python_path": "", "software_version": "", "state": state["state"],

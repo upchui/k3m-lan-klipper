@@ -2,6 +2,7 @@
 import asyncio
 import hmac
 import json
+import pathlib
 import socket
 import sys
 
@@ -10,6 +11,8 @@ import door    # noqa: E402
 
 END = b"\x03"
 KEY = "/opt/printer_data/run/tunnel.key"       # as in tunnel.sh
+# The printer that is there is not one for this server, see model.py. Then nothing is sent to it
+REFUSED = pathlib.Path("/run/k3m/message")
 
 
 class Link:
@@ -52,6 +55,8 @@ class Link:
 
 async def connect(address, port):
     """To the printer. As in tunnel.sh: one that is gone is noticed after 8 seconds."""
+    if REFUSED.exists():
+        raise ConnectionError("this printer is not used, see the message in Mainsail")
     async with asyncio.timeout(5):
         reader, writer = await asyncio.open_connection(address, port, limit=1 << 20)
     line = writer.get_extra_info("socket")

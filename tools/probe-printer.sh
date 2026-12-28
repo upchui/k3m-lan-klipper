@@ -1,5 +1,5 @@
 #!/bin/sh
-# Prints facts about a Kobra 3 Max that docs/open-questions.md asks for.
+# Prints facts about a Kobra 3 Max or a Kobra 3 Max V2 that docs/open-questions.md asks for.
 #
 # READ ONLY: it changes nothing on the printer, writes no file, starts and stops
 # nothing and sends nothing over the network. Run it from your computer, with
@@ -65,8 +65,16 @@ report() {
     model=$(sed -n 's/.*"modelId"[^"]*"\([0-9]*\)".*/\1/p' /userdata/app/gk/config/api.cfg)
     case $model in
         20026) echo "model id: $model (K3M, Kobra 3 Max)" ;;
-        *) echo "model id: ${model:-unknown} (NOT a Kobra 3 Max, 20026)" ;;
+        20032) echo "model id: $model (K3MV2, Kobra 3 Max V2)" ;;
+        *) echo "model id: ${model:-unknown} (NOT a Kobra 3 Max, 20026, or Kobra 3 Max V2, 20032)" ;;
     esac
+    # Both have to name the same model, or the server does not use the printer
+    echo "device type: $(sed -n 's/^device_type *[:=] *//p' /userdata/app/gk/printer.cfg)"
+    # From Rinkhals. An older one, or one that was made for the other model, may be wrong here
+    # shellcheck source=/dev/null
+    echo "model code in Rinkhals: $(. /useremain/rinkhals/.current/tools.sh > /dev/null; echo "${KOBRA_MODEL_CODE:-none}")"
+    # What is known to be different between the two, see docs/k3m-v2.md
+    grep -E '^(cutter_position|max_e_accel|expansion_factor|sensitivity) *:' /userdata/app/gk/printer.cfg
     echo "firmware: $(cat /useremain/dev/version)"
     echo "rinkhals: $(cat /useremain/rinkhals/.current/.version)"
     echo "kernel: $(uname -r) $(uname -m)"

@@ -494,10 +494,12 @@ def main():
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
+    parser.add_argument("--model", choices=("K3M", "K3MV2"), default="K3M", help="which printer")
     parser.add_argument("--keep", action="store_true", help="do not remove the containers")
     args = parser.parse_args()
+    os.environ["PRINTER_MODEL"] = args.model
     clean = ["%s_%s" % (PROJECT, name) for name in
-             ("state", "hardware", "config", "gcodes", "logs", "run", "database")]
+             ("state", "state-k3mv2", "hardware", "config", "gcodes", "logs", "run", "database")]
     compose("down")
     run("docker", "volume", "rm", "-f", *clean)  # the download stays
     try:

@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Downloads Anycubic's firmware and Rinkhals, checks them, and builds the eMMC
-of a printer as it leaves the factory: firmware.py DIRECTORY
+of a printer as it leaves the factory.
 
-Writes emmc.img, mcu.bin, rinkhals.swu and rinkhals.login to DIRECTORY and does
-nothing if they are there. The addresses and checksums come from versions.env.
+Writes emmc.img, mcu.bin, rinkhals.swu and rinkhals.login to the folder of the
+printer's model, and does nothing if they are there. The addresses and checksums come from
+versions.env. A package that is already on this computer is taken from there, if it
+has the right checksum.
 """
 import hashlib
 import os
@@ -14,6 +16,19 @@ import subprocess
 import sys
 import tempfile
 import urllib.request
+
+MODELS = {"K3M": "Kobra 3 Max", "K3MV2": "Kobra 3 Max V2"}
+MODEL = os.environ.get("PRINTER_MODEL") or "K3M"
+if MODEL not in MODELS:
+    raise SystemExit("PRINTER_MODEL is %s, but has to be one of: %s" % (MODEL, ", ".join(MODELS)))
+# Everything of one model is apart from that of the other
+FOLDER = pathlib.Path("/firmware" if MODEL == "K3M" else "/firmware-" + MODEL.lower())
+LOCAL = pathlib.Path("/local")
+# What Rinkhals' pull request changes for the V2: {in the package: in the repository}
+RINKHALS_V2 = {"update.sh": "files/update.sh", **{"rinkhals/" + name: "files/3-rinkhals/" + name for name in (
+    "manifest.json", "start.sh", "tools.sh", "opt/rinkhals/ui/common.py", "opt/rinkhals/ui/rinkhals-ui.py",
+    "opt/rinkhals/ui/rinkhals-ui.sh", "opt/rinkhals/patches/K3SysUi.K3MV2_1.0.5.2.sh",
+    "opt/rinkhals/patches/gkapi.K3MV2_1.0.5.2.sh")}}
 
 # The partitions in the order of the printer, /etc/init.d/S20linkmount. Their
 # sizes are not known and only have to be large enough. In KiB.
@@ -41,16 +56,33 @@ def checksum(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
+def direct(url):
+    """Google Drive first shows a page about files that it cannot scan. This is where its button leads."""
+    found = re.fullmatch(r"https://drive\.google\.com/uc\?id=([\w-]+)", url)
+    return url if not found else \
+        "https://drive.usercontent.google.com/download?id=%s&export=download&confirm=t" % found[1]
+
+
 def download(url, sha256, path):
     if path.exists() and checksum(path) == sha256:
         return
-    print("Downloading", url, flush=True)
     part = path.with_suffix(".part")
-    with urllib.request.urlopen(url, timeout=60) as reply, open(part, "wb") as f:
-        shutil.copyfileobj(reply, f, 1 << 20)
-    if checksum(part) != sha256:
-        part.unlink()
-        sys.exit("%s is not the expected file" % url)
+    local = next((file for file in sorted(LOCAL.glob("*.swu")) if checksum(file) == sha256), None)
+    if local:
+        print("Using", local.name, flush=True)
+        shutil.copyfile(local, part)
+    else:
+        help = "\nYou can also put the package into the folder emulator/firmware, see emulator/README.md." \
+               "\nIts SHA256 has to be %s" % sha256
+        print("Downloading", url, flush=True)
+        try:
+            with urllib.request.urlopen(direct(url), timeout=60) as reply, open(part, "wb") as f:
+                shutil.copyfileobj(reply, f, 1 << 20)
+        except OSError as error:
+            sys.exit("%s: %s%s" % (url, error, help))
+        if checksum(part) != sha256:
+            part.unlink()
+            sys.exit("%s is not the expected file%s" % (url, help))
     part.rename(path)
 
 
@@ -71,6 +103,31 @@ def login():
     """Which Rinkhals' web page asks for on a new printer."""
     return from_rinkhals("files/4-apps/home/rinkhals/apps/65-rinkhals-web/web_server.go",
                          r'defaultAuth := "([^"]+)"')[0]
+
+
+def rinkhals_for_v2(release, target):
+    """The release with the files of the pull request in it, packed again as Rinkhals does it."""
+    source = "%s/raw/%s/" % (os.environ["EMULATOR_K3MV2_RINKHALS_REPO"].removesuffix(".git"),
+                             os.environ["EMULATOR_K3MV2_RINKHALS_COMMIT"])
+    print("Adding the Kobra 3 Max V2 to Rinkhals", flush=True)
+    with tempfile.TemporaryDirectory(dir=target.parent) as temp:
+        temp = pathlib.Path(temp)
+        package, files = temp / "update_swu/setup.tar.gz", temp / "files"
+        files.mkdir()
+        secret = password()
+        if subprocess.run(["unzip", "-q", "-P", secret, release, "-d", temp]).returncode:
+            sys.exit("cannot unpack Rinkhals")
+        subprocess.run(["tar", "xzf", package, "-C", files], check=True)
+        for name, path in RINKHALS_V2.items():
+            with urllib.request.urlopen(source + path, timeout=60) as reply:
+                (files / name).write_bytes(reply.read())
+            (files / name).chmod(0o755)
+        subprocess.run(["tar", "czf", package, "--owner=0", "--group=0", "-C", files, "."], check=True)
+        with open(package, "rb") as f:
+            (temp / "update_swu/setup.tar.gz.md5").write_text(hashlib.file_digest(f, "md5").hexdigest() + "\n")
+        if subprocess.run(["zip", "-q", "-0", "-P", secret, "-r", "new.swu", "update_swu"], cwd=temp).returncode:
+            sys.exit("cannot pack Rinkhals")
+        (temp / "new.swu").rename(target)
 
 
 def write(image, name, source):
@@ -154,16 +211,23 @@ def build(swu, target):
 
 
 def main():
-    target = pathlib.Path(sys.argv[1])
+    target = FOLDER
     target.mkdir(parents=True, exist_ok=True)
-    download(os.environ["EMULATOR_RINKHALS_URL"], os.environ["EMULATOR_RINKHALS_SHA256"],
-             target / "rinkhals.swu")
+    rinkhals = os.environ["EMULATOR_RINKHALS_URL"], os.environ["EMULATOR_RINKHALS_SHA256"]
+    if MODEL == "K3M":
+        download(*rinkhals, target / "rinkhals.swu")
+    elif not (target / "rinkhals.swu").exists():
+        release = target / "release.swu"
+        download(*rinkhals, release)
+        rinkhals_for_v2(release, target / "rinkhals.swu")
+        release.unlink()
     if not (target / "rinkhals.login").exists():
         (target / "rinkhals.login").write_text(login())
     if (target / "emmc.img").exists():
         return
     swu = target / "firmware.swu"
-    download(os.environ["EMULATOR_FIRMWARE_URL"], os.environ["EMULATOR_FIRMWARE_SHA256"], swu)
+    name = "EMULATOR_FIRMWARE_" if MODEL == "K3M" else "EMULATOR_%s_FIRMWARE_" % MODEL
+    download(os.environ[name + "URL"], os.environ[name + "SHA256"], swu)
     print("Building the printer's storage", flush=True)
     build(swu, target)
     swu.unlink()

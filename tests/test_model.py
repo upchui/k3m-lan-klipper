@@ -1,0 +1,159 @@
+"""Which printer is it? The server finds out by itself, and Klipper only gets the MCUs of a printer
+that its config is for."""
+import time
+import unittest
+
+import harness
+
+API = "/userdata/app/gk/config/api.cfg"
+PRINTER = "/userdata/app/gk/printer.cfg"
+APP = "/useremain/home/rinkhals/apps/90-lan-tunnel-k3m/"
+CONFIG = "/opt/printer_data/config/"
+V1, V2 = "20026", "20032"
+
+
+class Model(unittest.TestCase):
+    """Each test goes on with the server of the one before."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.stack = harness.Stack("model", 229)
+        cls.addClassCleanup(cls.stack.down)
+        cls.stack.up("printer", "klipper")
+        cls.stack.wait_state("ready", timeout=90)
+
+    def become(self, model_id, device_type=None):
+        """Another printer at the same address: its settings, and new connections."""
+        self.away()
+        self.stack.printer("""
+            echo '{"cloud": {"modelId" : "%s"}}' > %s
+            rm -f %s; %s""" % (model_id, API, PRINTER, "printf 'max_e_accel:1\\ndevice_type: %s\\n' > %s" % (
+                device_type, PRINTER) if device_type else ""))
+        self.back()
+
+    def away(self):
+        self.stack.printer(APP + "app.sh stop")
+        self.stack.wait_state("startup", timeout=40)
+
+    def back(self):
+        # As a printer that lost its power: its MCUs know no config, and its app is on
+        self.stack.printer("until [ ! -e /tmp/90-lan-tunnel-k3m/restore ]; do sleep 1; done; %sapp.sh start" % APP)
+
+    def server(self, script, **kwargs):
+        return self.stack.exec("klipper", "sh", "-c", script, **kwargs)
+
+    def config(self):
+        """The one that Klipper runs with, and what is different in it for the two models."""
+        settings = self.stack.query("configfile")["settings"]
+        return self.stack.api("info")["config_file"][len(CONFIG):], settings["cs1237"]["sensitivity"]
+
+    def assertWaits(self, reason, seconds=20):
+        """Klipper says why it does not use this printer, and its MCUs hear nothing."""
+        end = time.monotonic() + seconds
+        while reason not in self.stack.info()["state_message"]:
+            self.assertLess(time.monotonic(), end, self.stack.info())
+            time.sleep(0.3)
+        time.sleep(5)
+        info = self.stack.info()
+        self.assertEqual("startup", info["state"])
+        self.assertIn(reason, info["state_message"])
+        self.assertIn("nothing heats or moves", info["state_message"])
+        self.assertNotIn("mcu", self.server("ls /run/k3m").split())
+        listeners = self.stack.printer("ls -l /proc/[0-9]*/fd/* 2> /dev/null | grep -c ttyS3 || true").strip()
+        self.assertEqual("0", listeners, "somebody has opened the main MCU's port")
+
+    def test_1_a_kobra_3_max(self):
+        self.assertEqual(("printer.cfg", -2000), self.config())
+        self.assertEqual("K3M said", self.server("cat /opt/printer_data/run/printer-model").strip())
+        self.assertEqual("", self.server("ls -d %sK3MV2 2> /dev/null || true" % CONFIG))
+
+    def test_2_a_v2_at_the_same_address_and_back(self):
+        """Each has its own config, with its own calibrations."""
+        def calibrate(value):
+            self.stack.gcode("SET_GCODE_OFFSET Z=0\nSAVE_VARIABLE VARIABLE=of_this_printer VALUE=%d" % value)
+            path = self.stack.api("info")["config_file"]
+            self.server("sed -i 's/^#\\*# pid_kp = .*/#*# pid_kp = %d.5/' %s" % (value, path))
+
+        def calibrated():
+            path = self.stack.api("info")["config_file"]
+            return (self.stack.query("save_variables")["variables"].get("of_this_printer"),
+                    self.server("grep -c '^#\\*# pid_kp = %s' %s || true" % ("[0-9]*\\.5$", path)).strip() != "0")
+        calibrate(11)
+        first = self.server("cd %s; cat *.cfg | md5sum" % CONFIG)
+        self.become(V2, "Anycubic Kobra 3 Max V2")
+        self.stack.wait_state("ready", timeout=90)
+        self.assertEqual(("K3MV2/printer.cfg", -1200), self.config())
+        self.assertIn("G1 X471.2 F600", self.stack.query("configfile")["config"]["gcode_macro CUT_TIP"]["gcode"])
+        self.assertEqual((None, False), calibrated())
+        calibrate(22)
+        second = self.server("cd %sK3MV2; cat *.cfg | md5sum" % CONFIG)
+        self.assertEqual(first, self.server("cd %s; cat *.cfg | md5sum" % CONFIG))
+
+        self.become(V1, "Anycubic Kobra 3 Max")
+        self.stack.wait_state("ready", timeout=90)
+        self.assertEqual(("printer.cfg", -2000), self.config())
+        self.assertEqual((11, True), calibrated())
+        self.assertEqual(second, self.server("cd %sK3MV2; cat *.cfg | md5sum" % CONFIG))
+
+        self.become(V2)
+        self.stack.wait_state("ready", timeout=90)
+        self.assertEqual((22, True), calibrated())
+
+    def test_3_the_right_config_also_after_a_restart_of_the_server(self):
+        self.stack.compose("restart", "-t", "1", "klipper")
+        self.stack.wait_state("ready", timeout=90)
+        self.assertEqual(("K3MV2/printer.cfg", -1200), self.config())
+
+    def test_4_rinkhals_takes_the_v2_for_a_kobra_3_max(self):
+        """As one that was made for the K3M, with the V2's number added to it"""
+        tools = "/useremain/rinkhals/.current/tools.sh"
+        self.stack.printer("cp {0} {0}.old; printf '\\nexport KOBRA_MODEL_CODE=K3M KOBRA_MODEL=\"Anycubic Kobra 3 Max\"\\n'"
+                           " >> {0}".format(tools))
+        self.addCleanup(self.stack.printer, "mv {0}.old {0}".format(tools))
+        self.become(V2, "Anycubic Kobra 3 Max V2")
+        self.stack.wait_state("ready", timeout=90)
+        self.assertEqual(("K3MV2/printer.cfg", -1200), self.config())
+
+    def test_5_not_clear_which_one(self):
+        """While the tunnel is open, for example after an update of the printer's software"""
+        for reason, change in (
+                ("does not say which model", "mv {0} {0}.away".format(API)),
+                ("model id 20029", "echo '\"modelId\": \"20029\"' > " + API),
+                ("not clear which model", "echo '\"modelId\": \"%s\"' > %s;"
+                                          " echo 'device_type: Anycubic Kobra 3 Max V2' > %s" % (V1, API, PRINTER))):
+            with self.subTest(reason):
+                self.become(V1)
+                self.stack.wait_state("ready", timeout=90)
+                self.stack.printer(change)
+                time.sleep(11)      # one answer is for the lines to both MCUs, see model.py
+                self.assertEqual("ready", self.stack.info()["state"])
+                self.server("kill $(grep -lz '^socat' /proc/[0-9]*/cmdline | cut -d/ -f3)")
+                self.assertWaits(reason)
+        self.become(V1)
+        self.stack.wait_state("ready", timeout=90)
+
+    def test_6_an_app_that_does_not_say_the_model(self):
+        """It goes on with a server that used it before, and with no other one."""
+        def old_app():
+            self.stack.printer("sed -i 's/, \"model\": said_in(API, MODEL_ID),/}/; /\"device_type\": said_in/d' %sfiles.py" % APP)
+        self.stack.printer("cp %sfiles.py /tmp/files.py" % APP)
+        self.away()
+        old_app()
+        self.back()
+        self.assertWaits("too old to say which model")
+        # What entrypoint.sh finds after the update of a server that was in use
+        self.server("rm /opt/printer_data/run/printer-model")
+        self.stack.compose("restart", "-t", "1", "klipper")
+        self.stack.wait_state("ready", timeout=90)
+        self.assertEqual("K3M before", self.server("cat /opt/printer_data/run/printer-model").strip())
+        self.assertEqual(("printer.cfg", -2000), self.config())
+        # With the new app, the server knows it, and does not go back
+        self.away()
+        self.stack.printer("cp /tmp/files.py %sfiles.py" % APP)
+        self.back()
+        self.stack.wait_state("ready", timeout=90)
+        self.assertEqual("K3M said", self.server("cat /opt/printer_data/run/printer-model").strip())
+
+
+if __name__ == "__main__":
+    unittest.main()

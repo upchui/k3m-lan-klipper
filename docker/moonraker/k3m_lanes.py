@@ -7,6 +7,7 @@ for the nozzle has it, OrcaSlicer takes a "Generic" one for the material."""
 from __future__ import annotations
 
 import asyncio
+import pathlib
 import re
 
 NAMESPACE = "lane_data"
@@ -16,6 +17,9 @@ PRESETS = {
     "PLA Silk": "OFFwJWea", "PLA Luminous": "OFIgbDHq", "PETG": "OFo6n2pB", "ABS": "OF223rZv",
     "ASA": "OF0yFLkY",      # not for the 0.4 nozzle
     "TPU": "OFMsDGbs", "PEBA": "OFUaHEO9"}
+# The Kobra 3 Max V2 has the same ones, but for this. See docs/k3m-v2.md
+PRESETS_V2 = dict(PRESETS, **{"PLA Luminous": "OF5PtjTp"})
+MODEL = pathlib.Path("/opt/printer_data/run/printer-model")     # from docker/klipper/model.py
 # What a name says beside "PLA"
 KINDS = (("PLA High Speed", ("HIGH SPEED", "HIGHSPEED", "HS", "RAPID")), ("PLA Matte", ("MATTE", "MATT")),
          ("PLA Silk", ("SILK",)), ("PLA Luminous", ("LUMINOUS", "GLOW")), ("PLA+", ("PLUS", "PRO")))
@@ -23,7 +27,7 @@ KINDS = (("PLA High Speed", ("HIGH SPEED", "HIGHSPEED", "HS", "RAPID")), ("PLA M
 OTHERS = {"CF", "GF", "AERO", "LW", "WOOD", "METAL"}
 
 
-def preset(material):
+def preset(material, presets=PRESETS):
     """The filament_id for a name as "PLA", "pla-hs" or "PLA Silk", or None."""
     name = re.sub(r"[^A-Z0-9+]+", " ", material.upper()).strip()
     words = name.replace("+", " + ").split()
@@ -31,17 +35,24 @@ def preset(material):
         return None
     if "PLA" not in words:
         family = re.match(r"[A-Z]*", name)[0]
-        return PRESETS.get(family)
+        return presets.get(family)
     if "+" in words:
-        return PRESETS["PLA+"]
+        return presets["PLA+"]
     for kind, signs in KINDS:
         if any(" %s " % sign in " %s " % " ".join(words) for sign in signs):
-            return PRESETS[kind]
-    return PRESETS["PLA"]
+            return presets[kind]
+    return presets["PLA"]
+
+
+def presets():
+    try:
+        return PRESETS_V2 if MODEL.read_text().startswith("K3MV2") else PRESETS
+    except OSError:
+        return PRESETS
 
 
 def with_preset(lane):
-    found = preset(lane.get("material") or "")
+    found = preset(lane.get("material") or "", presets())
     return dict(lane, filament_id=found) if found else lane
 
 

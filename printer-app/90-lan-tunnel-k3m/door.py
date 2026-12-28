@@ -93,11 +93,11 @@ def printer():
     os.execvp(command[0], command)
 
 
-def server(host, port, path, target):
-    port = int(port)
+def connect(host, port, path):
+    """From the server to a port of the printer. Without a key at PATH, nothing is asked or proved."""
+    key = read_key(path)
+    line = socket.create_connection((host, port), SECONDS)
     try:
-        key = read_key(path)
-        line = socket.create_connection((host, port), SECONDS)
         # As in tunnel.sh
         for level, option, value in (
                 (socket.IPPROTO_TCP, socket.TCP_NODELAY, 1), (socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1),
@@ -105,13 +105,23 @@ def server(host, port, path, target):
                 (socket.IPPROTO_TCP, socket.TCP_KEEPCNT, 3), (socket.IPPROTO_TCP, socket.TCP_USER_TIMEOUT, 8000)):
             line.setsockopt(level, option, value)
         line.settimeout(PATIENCE)
-        answer, expected = reply(key, port, read(line, HELLO))
-        line.sendall(answer)
-        if not hmac.compare_digest(read(line, PROOF), expected):
-            raise ConnectionError("this is not the printer that was set up")
+        if key:
+            answer, expected = reply(key, port, read(line, HELLO))
+            line.sendall(answer)
+            if not hmac.compare_digest(read(line, PROOF), expected):
+                raise ConnectionError("this is not the printer that was set up")
+    except BaseException:
+        line.close()
+        raise
+    line.settimeout(None)
+    return line
+
+
+def server(host, port, path, target):
+    try:
+        line = connect(host, int(port), path)
     except (OSError, ValueError) as error:
         sys.exit(str(error))
-    line.settimeout(None)
     os.set_inheritable(line.fileno(), True)
     os.execvp("socat", ["socat", "FD:%d" % line.fileno(), target])
 

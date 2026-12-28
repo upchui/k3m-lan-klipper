@@ -12,17 +12,11 @@ fi
 . settings.sh
 data=/opt/printer_data
 
-# First start: put the default config into the volume. Never overwrite a file,
-# Klipper's SAVE_CONFIG and the owner's changes live there. What an update has changed in the
-# default is put into them.
-[ -e "$data/config/ace_K3M.cfg" ] || new=1
-for f in /opt/default-config/*.cfg; do
-    [ -e "$data/config/${f##*/}" ] || cp "$f" "$data/config/"
-done
-# The default has the ACE switched off, the emulator starts with it switched on
-[ "${new:-}${ACE_PRO_ON:-0}" != 11 ] ||
-    sed -i '/^\[output_pin ACE_Pro\]/,/^$/s/^value: 0/value: 1/' "$data/config/ace_K3M.cfg"
-/opt/venv/bin/python /usr/local/bin/config_update.py || true
+# First start: puts the default config into the volume, for the model of the last printer
+model() {
+    /opt/venv/bin/python /usr/local/bin/model.py prepare
+}
+config=$(model)
 
 tunnel.sh mcu 7003 &
 tunnel.sh nozzle_mcu 7005 &
@@ -57,6 +51,11 @@ done &
     sleep 5
 done &
 
-exec /opt/venv/bin/python /opt/klipper/klippy/klippy.py \
-    "$data/config/printer.cfg" \
-    -l "$data/logs/klippy.log" -a "$data/run/klippy.sock" -I "$data/run/klippy.tty"
+# For a printer of the other model, model.py ends Klipper, and it starts again with the other config
+while :; do
+    model=$(cat /run/k3m/model)
+    /opt/venv/bin/python /opt/klipper/klippy/klippy.py "$config" \
+        -l "$data/logs/klippy.log" -a "$data/run/klippy.sock" -I "$data/run/klippy.tty" && status=0 || status=$?
+    config=$(model)
+    [ "$(cat /run/k3m/model)" != "$model" ] || exit "$status"
+done

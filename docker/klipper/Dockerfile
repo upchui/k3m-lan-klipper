@@ -49,7 +49,7 @@ COPY --from=build /opt/default-config /opt/default-config
 # For config_update.py: where the config of a server from before 2026-12-29 comes from
 COPY config/earlier/ /opt/earlier-config/
 COPY docker/klipper/tunnel.sh docker/klipper/entrypoint.sh docker/klipper/settings.sh \
-     docker/klipper/healthcheck.py docker/klipper/reconnect.py docker/klipper/ace_watch.py docker/klipper/kobra_live.py docker/klipper/config_update.py /usr/local/bin/
+     docker/klipper/healthcheck.py docker/klipper/model.py docker/klipper/reconnect.py docker/klipper/ace_watch.py docker/klipper/kobra_live.py docker/klipper/config_update.py /usr/local/bin/
 COPY docker/klipper/screen/ /opt/screen/
 COPY docker/klipper/setup/ /opt/setup/
 COPY printer-app/90-lan-tunnel-k3m/ /opt/setup/app/

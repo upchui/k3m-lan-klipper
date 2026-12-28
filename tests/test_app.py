@@ -96,6 +96,17 @@ class App(unittest.TestCase):
         self.set(bind_address=self.address)
         self.assertRefuses("only for the Kobra 3 Max")
 
+    def test_a_v2_that_rinkhals_does_not_know(self):
+        """KOBRA_MODEL_CODE is empty then. The server hears which printer it is."""
+        self.box.sh("echo '\"modelId\" : \"20032\"' > /userdata/app/gk/config/api.cfg;"
+                    " printf 'max_accel:1\\ndevice_type: Anycubic Kobra 3 Max V2\\n[mcu]\\n' > /userdata/app/gk/printer.cfg")
+        self.assertEqual("", self.box.sh(RINKHALS + "echo $KOBRA_MODEL_CODE").strip())
+        self.start()
+        said = json.loads(self.box.sh("echo '{\"do\": \"version\"}' | %s/files.py /tmp" % APP))
+        self.assertEqual(("20032", "Anycubic Kobra 3 Max V2"), (said["model"], said["device_type"]))
+        self.app("stop")
+        self.wait(lambda: not self.listeners())
+
     def test_no_settings(self):
         self.assertRefuses("allowed_client is not set")
 

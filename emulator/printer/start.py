@@ -30,8 +30,9 @@ import firmware
 import stick
 import world
 
-FILES = pathlib.Path("/firmware")        # made by firmware.py
-STATE = pathlib.Path("/state")           # what this printer has stored
+FILES = firmware.FOLDER                 # made by firmware.py
+# What this printer has stored. The other model is another printer
+STATE = pathlib.Path("/state" if firmware.MODEL == "K3M" else "/state-" + firmware.MODEL.lower())
 USB = STATE / "usb.img"                 # a stick, see stick.py
 RUN = pathlib.Path("/run/k3m")
 HERE = pathlib.Path(__file__).parent
@@ -106,7 +107,7 @@ class Qmp:
 
 class Printer:
     def __init__(self):
-        self.status = dict(power=False, booted=False, address=None, cable=True, stick=None,
+        self.status = dict(model=firmware.MODELS[firmware.MODEL], power=False, booted=False, address=None, cable=True, stick=None,
                            usb=None, files=[],
                            backlight=0, buzzer=0, installed=[], started=None, speed=1)
         self.signals = asyncio.Queue()   # "beep" (a long one), "reboot", "power"

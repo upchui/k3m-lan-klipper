@@ -5,7 +5,6 @@
 set -- $SSH_CONNECTION
 say server "${1#::ffff:}"
 say reached "${3#::ffff:}"
-say model "$KOBRA_MODEL_CODE"
 say model_name "$KOBRA_MODEL"
 say firmware "$KOBRA_VERSION"
 say rinkhals "$RINKHALS_VERSION"
@@ -53,6 +52,17 @@ fi
 
 python3 - "$tunnel" << 'EOF'
 import json, re, socket, sys
+
+# As in files.py: which printer it is, from Anycubic's own settings
+def said_in(path, pattern):
+    try:
+        with open(path, errors="replace") as file:
+            found = set(re.findall(pattern, file.read(), re.M))
+    except OSError:
+        return ""
+    return found.pop() if len(found) == 1 else ""
+print("model_id=%s" % said_in("/userdata/app/gk/config/api.cfg", r'"modelId"\s*:\s*"?(\w+)'))
+print("device_type=%s" % said_in("/userdata/app/gk/printer.cfg", r"^device_type\s*[:=][ \t]*(.*?)[ \t\r]*(?:#.*)?$"))
 
 def printing():
     """GoKlipper has the API of Klipper."""
