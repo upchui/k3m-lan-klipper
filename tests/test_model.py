@@ -167,6 +167,15 @@ class Model(unittest.TestCase):
             time.sleep(0.3)
         self.stack.printer("printf %064d 1 > /useremain/home/rinkhals/apps/90-lan-tunnel-k3m.key")
         self.stack.wait_state("ready", timeout=90)
+        # A server that has none at all
+        self.server("rm /opt/printer_data/run/tunnel.key")
+        time.sleep(11)      # as in test 5
+        self.server("kill $(grep -lz '^socat' /proc/[0-9]*/cmdline | cut -d/ -f3)")
+        end = time.monotonic() + 40
+        while "another key" not in self.stack.info()["state_message"]:
+            self.assertLess(time.monotonic(), end, self.stack.info())
+            time.sleep(0.3)
+        self.assertNotIn("codec", harness.run("docker", "logs", "k3mtest-model-klipper-1"))
 
 
 if __name__ == "__main__":

@@ -110,6 +110,8 @@ def ask(address):
         answer = file.readline()
     if not answer:
         raise ConnectionError("the printer does not answer")
+    if answer.startswith(door.MAGIC):   # and then random bytes, not a text
+        raise PermissionError("the printer asks for a key, and this server has none")
     return json.loads(answer)
 
 
@@ -159,8 +161,9 @@ def check(address):
                 replace(MESSAGE, "%s\nKlipper does not use this printer: nothing heats or moves.\n" % error)
                 raise SystemExit(str(error)) from None
             except PermissionError as error:
-                replace(MESSAGE, "The printer at this address has another key than the one that was set up here.\n"
-                                 "Is it another printer? Then install the app again on the page \"Setup\".\n")
+                replace(MESSAGE, "The printer at this address has another key than this server.\n"
+                                 "Is it another printer, or was this server set up anew? Then install the app again"
+                                 " on the page \"Setup\".\n")
                 raise SystemExit(str(error)) from None
             except (OSError, ValueError) as error:
                 raise SystemExit(str(error)) from None
