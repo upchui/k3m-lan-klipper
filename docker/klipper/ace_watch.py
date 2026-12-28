@@ -15,6 +15,7 @@ asked here.
 All of that waits until the printer has nothing to do. Who switches the ACE off by hand
 with a box connected keeps it off.
 """
+import concurrent.futures
 import json
 import os
 import pathlib
@@ -133,6 +134,8 @@ class Watch:
         self.seen = [None] * len(LINES)     # when each box has last answered
         self.units = {}                     # the same for the ACE 2 Pros
         self.both = False                   # the owner knows that two generations are connected
+        self.known = set()                  # the lines that were there at the last look
+        self.asking = concurrent.futures.ThreadPoolExecutor(len(LINES) + 1)
         self.since = self.idle_since = self.lines = None
         try:
             self.auto_off = bool(json.loads(STATE.read_text())["auto_off"])
@@ -148,14 +151,16 @@ class Watch:
 
     def wait(self):
         """A box that nobody talks to is only there for seconds. So look at once when a line
-        appears that has not answered lately."""
+        appears that has not answered lately, also when it did so during the last look."""
         def new():
             bus = max(self.units.values(), default=None)
             return {path for path, seen in zip((*LINES, BUS), (*self.seen, bus))
                     if os.path.exists(path) and not (seen and time.monotonic() - seen < GONE / 2)}
-        before, end = new(), time.monotonic() + PAUSE
-        while time.monotonic() < end and not new() - before:
+        end = time.monotonic() + PAUSE
+        while (now := new()) <= self.known and time.monotonic() < end:
+            self.known = now    # one that has gone is new when it is back
             time.sleep(0.2)
+        self.known = now
 
     def look(self, klipper):
         if self.lines is None:      # large, and stays the same until Klipper restarts
@@ -177,21 +182,25 @@ class Watch:
                  for box in (status.get("ace_instance_%d" % i) for i in range(len(LINES)))]
         count = sum(box is not None for box in boxes)
         used = 2 if any(box and box.get("bus_units") is not None for box in boxes) else 1
+        # All lines at once: a box would be gone again before its turn comes
+        asked = {path: self.asking.submit(answers, path) for i, path in enumerate(LINES)
+                 if not (on and boxes[i] and used == 1)}
+        bus = None if on and used == 2 else self.asking.submit(units, BUS)
         for i, path in enumerate(LINES):
-            if on and boxes[i] and used == 1:
+            if path not in asked:
                 # Not "connected": that is what the driver says as soon as there is a line
                 silent = boxes[i].get("silent_for")
                 there = silent is not None and silent < 5
             else:
-                there = answers(path)
+                there = asked[path].result()
             if there:
                 self.seen[i] = now
                 (RUN / (os.path.basename(path) + "-seen")).touch()     # for tunnel.sh
-        if on and used == 2:
+        if bus is None:
             for box in filter(None, boxes):
                 self.units.update({unit: now - age for unit, age in (box["bus_units"] or {}).items()})
         else:
-            self.units.update(dict.fromkeys(units(BUS), now))
+            self.units.update(dict.fromkeys(bus.result(), now))
         self.units = {unit: seen for unit, seen in self.units.items() if now - seen < GONE}
         last = {1: [seen for seen in self.seen if seen], 2: list(self.units.values())}
         if any(now - seen < PAUSE * 2 for seen in last[2]):
