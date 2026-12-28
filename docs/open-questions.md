@@ -241,8 +241,8 @@ boards, pins, motors and sensors as the Kobra 3 Max, and four other values.
   - whether the heaters behave as in the Kobra 3 Max. The PID values in the config are from one of those
   - whether the hotend can do more than 300 °C, as some shops say. The firmware does not allow it, and neither does this config
   - which revisions of the V2 there are, and whether all have the model id 20032
-- **How to find out:** [first-start.md](first-start.md) from the start. At step 5, home Z with a finger on the power
-  switch, and with a sheet of paper as thick as you like on the bed.
+- **How to find out:** [first-start.md](first-start.md) from the start. At step 5, keep one hand on the power
+  switch when Z homes for the first time.
 - **Until then:** take the PID values from the printer on the page "Setup".
 
 ### 18. Which Rinkhals for the Kobra 3 Max V2?
