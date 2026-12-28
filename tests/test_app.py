@@ -431,7 +431,7 @@ echo 'sleep 4; touch /tmp/moonraker' > /tmp/moonraker.sh""" % (app, app))
             return self.box.sh("printf '{\"do\": \"list\"}\\n' > /tmp/ask; %s/door.py %s 7021 /tmp/key"
                                " 'OPEN:/tmp/ask!!OPEN:/tmp/said,creat,trunc' 2>&1; cat /tmp/said 2> /dev/null; true"
                                % (APP, self.address))
-        self.assertIn("closed the connection", connect("a5" * 32))
+        self.assertIn("not the printer that was set up", connect("a5" * 32))
         self.assertEqual({"files": {}}, json.loads(connect(key)))
 
     def test_print_files(self):
