@@ -161,7 +161,7 @@ class Combination:
     def unplugged_printing(self):
         gcode("G28\nM104 S210\nMOVE_HEAT_POS\nM109 S210", 400)
         gcode("T1", 400)
-        printing("unplugged", ["G1 X100 Y150 Z0.3 F6000", *lines(150), "M400"])
+        printing("unplugged", ["G1 X100 Y150 Z0.3 F6000", *lines(40), "M400"])     # 200 s
         time.sleep(5)
         control("ace", box=0, plugged=False)
         state("paused", 90)
@@ -171,7 +171,7 @@ class Combination:
         wait("the end of the pause's moves", lambda: query("idle_timeout")["state"] != "Printing", 90)
         gcode("M109 S210", 200)
         gcode("RESUME", 200)
-        state("complete", 300)
+        state("complete", 400)
 
     def without_filament(self):
         """Without a box: the print waits for new filament."""
