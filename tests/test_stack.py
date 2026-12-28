@@ -188,6 +188,8 @@ for helper._is_identified in False, True:
             "Unable to obtain 'tmcuart_response' response": "restart",
             "mcu 'nozzle_mcu': Serial connection closed": "restart",
             "MCU 'mcu' shutdown: Timer too close": "firmware_restart",
+            "MCU 'mcu' shutdown: Missed scheduling of next digital out event": "firmware_restart",
+            "MCU 'mcu' shutdown: Scheduled digital out event will exceed max_duration": "firmware_restart",
             "MCU 'mcu' shutdown: ADC out of range": None,
             "MCU 'mcu' shutdown: Command request": None,
             "Heater heater_bed not heating at expected rate": None,

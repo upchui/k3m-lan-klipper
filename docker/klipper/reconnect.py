@@ -20,7 +20,8 @@ SOCKET = "/opt/printer_data/run/klippy.sock"
 GONE = ("Lost communication with MCU", "Timeout on wait for ", "Unable to obtain ",
         "Serial connection closed")
 # The same from the MCU's side: moves or the permission to heat came too late
-LATE = "Timer too close", "Missed scheduling of next "
+# The last one: a Klipper that starts within 3 seconds after the one before finds the heater still on
+LATE = "Timer too close", "Missed scheduling of next ", " will exceed max_duration"
 # Klipper could not connect. The first is the end of every message from mcu.py: after
 # a lost connection the MCUs are often in shutdown and need one more reset
 CONNECT = "Error configuring printer", "Internal error during connect"
