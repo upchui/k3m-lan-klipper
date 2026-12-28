@@ -1,7 +1,8 @@
 #!/bin/sh
 # Build the installable package dist/lan-tunnel-k3m.swu, on your computer.
 # Needs Docker. Uses the packaging scripts of Rinkhals.Apps, pinned in
-# versions.env. This only creates the file, it does not touch a printer.
+# versions.env. The model code only chooses the password of the package, which is the same for the
+# Kobra 3 Max and the V2: one package for both. This only creates the file, it does not touch a printer.
 set -eu
 cd "$(dirname "$0")/.."
 # shellcheck source=versions.env

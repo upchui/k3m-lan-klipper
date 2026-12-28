@@ -16,7 +16,8 @@
 
 # k3m-lan-klipper
 
-Run Klipper for the **Anycubic Kobra 3 Max** in Docker on your own server. A small
+Run Klipper for the **Anycubic Kobra 3 Max** in Docker on your own server, and for the **Kobra 3 Max V2**,
+which was [only tried in emulation](#what-is-tested) so far. A small
 [Rinkhals](https://github.com/rinkhals-community/Rinkhals) app on the printer passes the serial
 lines of its two MCUs, and of the ACE Pro or ACE 2 Pro, over wired LAN.
 
@@ -117,7 +118,7 @@ address counts. Install it again on the page "Setup" to get one.
 
 ## Try it without a printer
 
-[emulator/](emulator/README.md) is a whole Kobra 3 Max in Docker: Anycubic's own firmware
+[emulator/](emulator/README.md) is a whole Kobra 3 Max, or Kobra 3 Max V2, in Docker: Anycubic's own firmware
 on emulated hardware, with Rinkhals and the tunnel app installed from an emulated USB
 stick, and a 3D view of the printer, its touchscreen and the ACE Pro in the browser.
 
@@ -141,9 +142,13 @@ docker compose up -d     # then open http://localhost:8090
 also delay, loss and interruptions of the network. The emulator runs Anycubic's own firmware,
 also that of both MCUs.
 
-**Only in simulation and emulation, never on a real printer:** the ACE 2 Pro, one or two of them, and
-two ACE Pros. The emulated boxes are written after what is known about the real ones. Anycubic's own
-software finds and shows them, but that does not prove that a real box behaves the same.
+**Only in simulation and emulation, never on real hardware:**
+
+- **The Kobra 3 Max V2.** The emulated one runs Anycubic's firmware 1.0.5.2 for it. By that firmware it is nearly
+  the same printer, and the config has its values where they are different: [docs/k3m-v2.md](docs/k3m-v2.md).
+- **The ACE 2 Pro**, one or two of them, and two ACE Pros. The emulated boxes are written after what is
+  known about the real ones. Anycubic's own software finds and shows them, but that does not prove that a real box
+  behaves the same.
 
 **Do this one yourself, on your printer:** pull the network cable while it heats. In emulation, the
 heaters go off after 3 seconds. No test of it on a real printer is written down yet, see
@@ -170,7 +175,9 @@ answer is in [docs/open-questions.md](docs/open-questions.md).
 ## Requirements
 
 - Kobra 3 Max with Rinkhals. The app was tested against the scripts of
-  Rinkhals 20261214_01_test.
+  Rinkhals 20261214_01_test. No release of Rinkhals knows the **Kobra 3 Max V2** yet, see
+  [pull request #290](https://github.com/rinkhals-community/Rinkhals/pull/290) there. Until there is one, a V2 cannot
+  use this project.
 - **Wired LAN from printer to server**, both in the same network. No Wi-Fi, no
   VPN. The printer needs a USB network adapter, see
   [open questions](docs/open-questions.md#2-which-usb-network-adapters-work).
@@ -193,7 +200,7 @@ answer is in [docs/open-questions.md](docs/open-questions.md).
 
 ## Setup
 
-You need a Kobra 3 Max with [Rinkhals](https://github.com/rinkhals-community/Rinkhals) and a network
+You need a Kobra 3 Max or Kobra 3 Max V2 with [Rinkhals](https://github.com/rinkhals-community/Rinkhals) and a network
 cable, see [Requirements](#requirements). The printer has to be idle.
 
 ### 1. Start the server
@@ -216,7 +223,9 @@ Open `http://ADDRESS_OF_SERVER` in the browser and click **"Setup"** in the menu
 | User | `root` |
 | Password | `rockchip`, the default with Rinkhals |
 
-Then press **"Check the printer"**. This only looks and changes nothing.
+Then press **"Check the printer"**. This only looks and changes nothing. The page shows which model it is. You
+do not choose one anywhere: the server [finds it out](docs/architecture.md#which-printer-is-it) at every connection and takes the
+config for it.
 
 ![Address, user and password on the page "Setup"](docs/images/setup-1-connect.png)
 

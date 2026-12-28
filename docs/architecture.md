@@ -39,6 +39,29 @@ Rinkhals.Apps, which is for the Kobra S1 only.
 - The **ACE** changes its device name when it reconnects. So `ace-relay.sh` looks it
   up by USB id for every connection.
 
+## Which printer is it?
+
+There is a config for each model, the Kobra 3 Max (`K3M`) and the Kobra 3 Max V2 (`K3MV2`), and a wrong one
+could break the printer. Nobody chooses: `docker/klipper/model.py` asks the printer before **each** connection to one
+of its MCUs, over port 7021.
+
+| The printer says | Then |
+|---|---|
+| the model that Klipper has the config for | the line is opened |
+| the other one | Klipper ends, starts again with the config for that model, and gets the line then |
+| an unknown model, none, or two that contradict each other | Klipper gets no line. It stays at "startup", and Mainsail shows why |
+| nothing, because its app is older than 0.9.0 | a server that was in use before that goes on with the Kobra 3 Max. Those apps ran on nothing else. After the printer has said a model once, or on a new server, Klipper gets no line |
+
+What counts is `modelId` in Anycubic's own `api.cfg`, and `device_type` in its `printer.cfg` must not contradict.
+Rinkhals' `KOBRA_MODEL_CODE` does not count: one that was made for the K3M would call a V2 so too. For the same reason, the
+last row has a gap: an old app on a V2 with such a Rinkhals looks like a Kobra 3 Max. An update of the app closes it.
+
+The answer is good for 10 seconds, because both MCUs connect at the same time.
+
+**The files.** The config of the Kobra 3 Max stays where it has always been. The one of the V2 is in the folder `K3MV2`
+next to it, with its own `SAVE_CONFIG` part, `saved_variables.cfg` and calibrations. The folder comes with the first
+V2. Nothing is moved or copied between them, so each printer finds its own again.
+
 ## Server side
 
 **Why the tunnel client is in the Klipper container.** `socat` turns the TCP
