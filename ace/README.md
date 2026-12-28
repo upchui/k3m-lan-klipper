@@ -20,7 +20,8 @@ tried in simulation and emulation, never with a real ACE 2 Pro.** Please report 
   0.8.0 of the tunnel app: install it again on the page "Setup" after an update.
 - Connect it with Anycubic's cable, which has a USB plug and an RS-485 adapter in it. The second box goes
   into the first one. Both share this one cable.
-- **An ACE Pro and an ACE 2 Pro do not work together.** Anycubic's software refuses that as well. If
+- **An ACE Pro and an ACE 2 Pro do not work together.** Anycubic's software refuses that as well: it stops
+  with "Mixed ACE1 and ACE2 connection detected". If
   both are connected, the one that was in use stays in use, and a message asks to unplug one.
 - To change from one to the other, plug in the new one in place of the old one. After about a minute,
   Klipper restarts once and has it.

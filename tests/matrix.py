@@ -29,6 +29,12 @@ with urllib.request.urlopen("http://printer:7125/printer/objects/query?filament_
     print(json.dumps(json.load(reply)["result"]["status"]["filament_hub"]))
 """
 
+MESSAGE = """
+import json, urllib.request
+with urllib.request.urlopen("http://printer:7125/printer/info", timeout=20) as reply:
+    print(json.load(reply)["result"]["state_message"])
+"""
+
 
 def tips():
     first = emu.box()
@@ -314,12 +320,14 @@ class Both(Combination):
         assert ready() and emu.boxes() == (1, 1), emu.boxes()
 
     def own_software_with_both(self):
-        """Anycubic's software keeps to one generation too. It has to go on running."""
+        """Anycubic's software stops with a message then. With one of them gone, it is Klipper's turn again."""
         control("ace", box=1, plugged=True)
         wait("the tunnel's end", lambda: emu.python("viewer", emu.SWITCH % False) == "", 120)
-        wait("GoKlipper", lambda: emu.python("viewer", emu.GOKLIPPER).strip() == "ready", 180)
-        time.sleep(30)
-        assert emu.python("viewer", emu.GOKLIPPER).strip() == "ready"
+        wait("GoKlipper's message", lambda: "Mixed ACE1 and ACE2" in emu.python("viewer", MESSAGE), 180)
+        control("ace", box=1, plugged=False)
+        wait("the tunnel", lambda: emu.python("viewer", emu.SWITCH % True) == "", 120)
+        wait("Klipper", ready, 120)
+        return "Mixed ACE1 and ACE2 connection detected"
 
 
 MORE = {"switch": Switch, "both": Both}

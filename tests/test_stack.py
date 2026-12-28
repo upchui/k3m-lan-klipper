@@ -592,6 +592,7 @@ class Ace2(Boxes):
         self.assertEqual(("busy", 1, 1), state())
         self.stack.exec("klipper", "sh", "-c", "kill -9 $(grep -lz klippy[.]py /proc/[0-9]*/cmdline | cut -d/ -f3)")
         time.sleep(3)
+        self.stack.compose("restart", "-t", "1", "servernet")   # its network was the one of the container that ended
         self.wait_boxes(True, ["connected"], 60)
         time.sleep(8)
         self.assertEqual(("ready", -1, None), state())
