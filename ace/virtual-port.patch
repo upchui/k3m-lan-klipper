@@ -136,7 +136,18 @@ option the driver works as before, it only also says for how long a box has been
  
          self._status_recovery_in_progress = True
          self.gcode.respond_info(
-@@ -2800,6 +2810,17 @@ class AceInstance:
+@@ -2741,7 +2751,9 @@ class AceInstance:
+         # Protocol-aware fallback label when the device does not report model metadata.
+         if not status.get("model") and self.protocol_name == "ace2_proto":
+             port_description = getattr(self.serial_mgr, "_port_description", None)
+-            if port_description:
++            if virtual_port.installed:
++                status["model"] = virtual_port.MODEL
++            elif port_description:
+                 status["model"] = f"ACE2 ({port_description})"
+             else:
+                 status["model"] = "ACE2 (Shared Bus)"
+@@ -2800,6 +2812,17 @@ class AceInstance:
  
          # Expose communication state machine for KlipperScreen connection indicator
          status["connection_state"] = getattr(self.serial_mgr, "connection_state", "unknown")
@@ -271,7 +282,28 @@ option the driver works as before, it only also says for how long a box has been
              if self.auto_connect(self.instance_num, self._baud):
                  self.gcode.respond_info(f'ACE[{self.instance_num}]: Connected')
                  # Reset backoff on successful connect
-@@ -1675,6 +1683,7 @@ class AceSerialManager:
+@@ -1582,12 +1590,14 @@ class AceSerialManager:
+             with self._lock:
+                 for rid, t0 in list(self.inflight.items()):
+                     elapsed = now - t0
+-                    if elapsed > self.timeout_s:
+-                        self.gcode.respond_info(
+-                            f"ACE[{self.instance_num}]: Request ID={rid} TIMEOUT after {elapsed:.1f}s"
+-                        )
+-                        # Track timeout for communication health supervision
+-                        self._track_comm_timeout()
++                    nobody = virtual_port.may_be_silent(self._inflight_names.get(rid))
++                    if elapsed > (virtual_port.SEARCH if nobody else self.timeout_s):
++                        if not nobody:
++                            self.gcode.respond_info(
++                                f"ACE[{self.instance_num}]: Request ID={rid} TIMEOUT after {elapsed:.1f}s"
++                            )
++                            # Track timeout for communication health supervision
++                            self._track_comm_timeout()
+                         cb = self._callback_map.pop(rid, None)
+                         if cb:
+                             try:
+@@ -1675,6 +1685,7 @@ class AceSerialManager:
              self.gcode.respond_info(f"ACE[{self.instance_num}]: {notice}")
  
          for ret in responses:
@@ -281,7 +313,7 @@ option the driver works as before, it only also says for how long a box has been
              except Exception as e:
 --- /dev/null
 +++ b/extras/ace/virtual_port.py
-@@ -0,0 +1,184 @@
+@@ -0,0 +1,199 @@
 +"""The ACEs behind the serial lines of a tunnel, which are not USB devices.
 +
 +The driver finds its units in serial.tools.list_ports.comports(), which only
@@ -303,6 +335,8 @@ option the driver works as before, it only also says for how long a box has been
 +MOST = 2
 +LOOK_AGAIN = .25     # seconds
 +SILENT = 6           # seconds without an answer: a box on the bus is asked every second
++SEARCH = 1.5         # seconds for the answers of new boxes
++MODEL = "Anycubic Color Engine Pro 2.0"     # as Anycubic's software calls the ACE 2 Pro
 +BINDINGS = "ace2_bus_bindings_0_1"  # the variable with the numbers of the ACE 2 Pros
 +REPLACED = ("Another ACE 2 Pro now has the slots T%d to T%d. Check what is set for spools "
 +            "without a chip")
@@ -387,12 +421,22 @@ option the driver works as before, it only also says for how long a box has been
 +    return has_address(instance) and last is not None and instance.reactor.monotonic() - last < SILENT
 +
 +
++def may_be_silent(request):
++    """The question for new boxes, which nobody answers while there is none."""
++    return installed is not None and request == "DISCOVER_DEVICE"
++
++
 +def connection(instance, status):
 +    """The status of the line, but a box that says nothing on it is not connected."""
 +    last = instance.last_status_answer
 +    if instance.bus_session is None or not status["connected"] or last is None or answers(instance):
 +        return status
 +    return dict(status, connected=False, disconnected_for=instance.reactor.monotonic() - last)
++
++
++def address(number):
++    """On the bus. Always the same, so that kobra_live.py knows who is who."""
++    return number + 1
 +
 +
 +def settle(session, expected):
@@ -417,6 +461,9 @@ option the driver works as before, it only also says for how long a box has been
 +            session.unbind_logical_instance(number)
 +            notes.append(REPLACED % (number * 4, number * 4 + 3))
 +        session.bind_logical_instance(number, *new.identity.uid_tuple)
++    for device in present:
++        if device.logical_instance is not None and device.logical_instance < expected:
++            device.device_id = address(device.logical_instance)
 +    return notes
 +
 +
@@ -455,10 +502,10 @@ option the driver works as before, it only also says for how long a box has been
 +                    manager.gcode.respond_info("ACE: " + REPLACED % (one.instance_num * 4,
 +                                                                    one.instance_num * 4 + 3))
 +                    session.unbind_logical_instance(one.instance_num)
++                    device.device_id = None
 +                session.bind_logical_instance(one.instance_num, *uid)
 +                manager._persist_shared_bus_bindings(session, members)
-+            session.build_assignment_plan(present_only=True)
-+            number = session.record_discovered_device(*uid).device_id
++            number = session.record_discovered_device(*uid).device_id = address(one.instance_num)
 +            reply = manager._send_shared_bus_request(
 +                lead, protocol.build_assign_device_id_request(*uid, number))
 +            added = added or bool(reply and reply.get("code") == 0)

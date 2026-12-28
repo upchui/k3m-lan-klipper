@@ -87,8 +87,25 @@ def answers(path):
     return False
 
 
+def name(payload):
+    """The three numbers of the chip in the answer, written as the driver does it in "bus_units"."""
+    numbers, value, shift = [0] * 4, 0, 0
+    field = None
+    for byte in payload:
+        value |= (byte & 0x7f) << shift
+        shift += 7
+        if byte & 0x80:
+            continue
+        if field is None:
+            field = value >> 3
+        else:
+            numbers[field & 3], field = value, None
+        value = shift = 0
+    return "-".join("%08x" % number for number in numbers[1:])
+
+
 def units(path):
-    """The ACE 2 Pros behind this line: what each answers, which is the serial number of its chip."""
+    """The ACE 2 Pros behind this line, by the serial numbers of their chips."""
     data = b""
     for data in ask(path, WHO):
         pass
@@ -97,7 +114,7 @@ def units(path):
         head, size = data[at + 2:at + 7], data[at + 6] if len(data) > at + 6 else 0
         payload = data[at + 7:at + 7 + size]
         if size and head[0] == 0x80 and head[3] == 0 and data[at:at + 10 + size] == frame(head, payload):
-            found.add(payload)
+            found.add(name(payload))
         at += 2
     return found
 

@@ -420,12 +420,12 @@ class Restart(Recovery):
         self.assertRecovers()
 
 
-class Ace(unittest.TestCase):
-    """The ACE driver with its virtual port, and an ACE that comes and goes."""
+class Boxes(unittest.TestCase):
+    """A stack with filament boxes. Without a test of its own."""
 
     @classmethod
     def setUpClass(cls):
-        cls.stack = harness.Stack("ace", 222, ACE_TUNNEL=1)
+        cls.stack = harness.Stack(cls.NAME, cls.SUBNET, ACE_TUNNEL=1)
         cls.addClassCleanup(cls.stack.down)
         cls.stack.up()
         cls.stack.wait_state("ready")
@@ -473,6 +473,11 @@ class Ace(unittest.TestCase):
                 return
             self.assertLess(time.monotonic(), end, now)
             time.sleep(1)
+
+
+class Ace(Boxes):
+    """The ACE driver with its virtual port, and an ACE that comes and goes."""
+    NAME, SUBNET = "ace", 222
 
     def test_1_one_box_is_found(self):
         self.wait_boxes(True, ["connected"], 60)
@@ -538,6 +543,116 @@ class Ace(unittest.TestCase):
         self.wait_stays()
         self.stack.gcode("G28 X")
         self.assertEqual("ready", self.stack.info()["state"])
+
+
+class Ace2(Boxes):
+    """The ACE 2 Pro: one or two boxes on one line, in place of the ACE Pro and beside it."""
+    NAME, SUBNET = "ace2", 229
+
+    def bus(self, *boxes):
+        """Which boxes are switched on. Without the cable: None."""
+        self.stack.exec("printer", "sh", "-c", "echo '%s' > /tmp/ace-bus.mode" % (
+            "gone" if boxes == (None,) else " ".join(map(str, boxes))))
+
+    def tips(self):
+        return json.loads(self.stack.exec("printer", "cat", "/tmp/ace-bus.json"))
+
+    def count(self):
+        return self.stack.exec("klipper", "cat", "/opt/printer_data/run/ace-count")
+
+    def said(self, text):
+        return harness.run("docker", "logs", "k3mtest-%s-klipper-1" % self.NAME).count(text)
+
+    def bindings(self):
+        return self.stack.query("save_variables")["variables"].get("ace2_bus_bindings_0_1")
+
+    def test_a_the_cable_alone_is_no_box(self):
+        self.wait_boxes(True, ["connected"], 60)
+        self.mode("ace", "gone")
+        self.bus()
+        self.wait_boxes(False, ["disabled"], 120)
+        self.assertEqual("ace1_json", self.stack.query("ace_instance_0")["protocol"])
+
+    def test_b_one_box_is_found(self):
+        self.bus(0)
+        self.wait_boxes(True, ["connected"], 60)
+        box = self.stack.query("ace_instance_0")
+        self.assertEqual(("ace2_proto", "Anycubic Color Engine Pro 2.0", 38),
+                         (box["protocol"], box["model"], box["humidity"]))
+        self.assertEqual("1 ace2", self.count())
+        self.assertEqual(["ready"] * 4, [slot["status"] for slot in box["slots"]])
+
+    def test_c_both_generations(self):
+        """Anycubic's own software does not allow it either."""
+        before = self.stack.info()
+        self.mode("ace")
+        end = time.monotonic() + 60
+        while not self.said("An ACE Pro and an ACE 2 Pro are connected"):
+            self.assertLess(time.monotonic(), end)
+            time.sleep(1)
+        time.sleep(10)
+        self.assertEqual((True, ["connected"]), self.boxes())
+        self.assertEqual("1 ace2", self.count())
+        self.assertEqual(before["state"], self.stack.info()["state"])
+        self.assertEqual(1, self.said("An ACE Pro and an ACE 2 Pro are connected"))
+        self.mode("ace", "gone")
+
+    def test_d_a_second_box(self):
+        self.bus(0, 1)
+        self.wait_boxes(True, ["connected"] * 2, 60)
+        self.assertIn("T7", self.stack.query("gcode")["commands"])
+        self.assertEqual({1, 2}, {box["address"] for box in self.tips()})
+        self.assertEqual(2, len(set(map(tuple, self.bindings().values()))))
+
+    def test_e_one_of_two_is_switched_off_for_a_moment(self):
+        for gone, other in (0, 1), (1, 0):
+            self.bus(other)
+            end = time.monotonic() + 20
+            while self.boxes()[1][gone] == "connected":
+                self.assertLess(time.monotonic(), end)
+                time.sleep(.5)
+            self.assertEqual("connected", self.boxes()[1][other])   # goes on alone
+            self.bus(0, 1)
+            self.wait_boxes(True, ["connected"] * 2, 30)
+            self.assertEqual(gone + 1, self.tips()[gone]["address"])
+
+    def test_f_commands_reach_the_right_box(self):
+        self.stack.gcode("ACE_START_DRYING INSTANCE=1 TEMP=45 DURATION=60")
+        time.sleep(3)
+        self.assertEqual(["stop", "drying"], [box["dryer_status"]["status"] for box in self.tips()])
+        self.assertEqual("drying", self.stack.query("ace_instance_1")["dryer_status"]["status"])
+        self.stack.gcode("ACE_STOP_DRYING INSTANCE=1")
+        self.stack.gcode("ACE_FEED INSTANCE=1 INDEX=2 LENGTH=50 SPEED=25")
+        time.sleep(4)
+        self.assertEqual([0, 0, 50, 0], [slot["tip"] for slot in self.tips()[1]["slots"]])
+        self.assertEqual([0] * 4, [slot["tip"] for slot in self.tips()[0]["slots"]])
+
+    def test_g_a_slow_network(self):
+        """The one that the README allows."""
+        self.stack.netem("delay 2.5ms 1ms loss 0.1%")
+        self.addCleanup(self.stack.netem, None)
+        for _ in range(20):
+            self.assertEqual((True, ["connected"] * 2), self.boxes())
+            time.sleep(1)
+
+    def test_h_the_first_one_is_gone_for_good(self):
+        known = self.bindings()
+        self.bus(1)
+        self.wait_boxes(True, ["connected"], 120)
+        self.assertEqual("1 ace2", self.count())
+        # Its number is only lent, both have the old ones again when the first one is back
+        self.assertEqual(known, self.bindings())
+        self.bus(0, 1)
+        self.wait_boxes(True, ["connected"] * 2, 60)
+        self.assertEqual(known, self.bindings())
+        self.assertEqual([1, 2], [box["address"] for box in self.tips()])
+
+    def test_i_back_to_the_ace_pro(self):
+        self.bus(None)
+        self.mode("ace")
+        self.wait_boxes(True, ["connected"], 120)
+        self.assertEqual("ace1_json", self.stack.query("ace_instance_0")["protocol"])
+        self.assertEqual("1", self.count())
 
 
 class Network(unittest.TestCase):

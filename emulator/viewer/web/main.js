@@ -17,6 +17,7 @@ const TEXTS = {
     unplug: "Pull the network cable", plug: "Plug in the network cable",
     power_cycle: "Power cycle", usb_out: "Unplug the box", usb_in: "Plug in the box",
     usb2_out: "Unplug the second box", usb2_in: "Plug in a second box",
+    to_generation: name => `Change to ${name}`,
     confirm: "Switch the printer off and on again? A running print is lost.",
     waiting: "Waiting for the printer …", off: "Off", starting: "The printer is starting …",
     installing: n => `Installs ${n} from a USB stick …`, running: "Running",
@@ -47,6 +48,7 @@ const TEXTS = {
     unplug: "Netzwerkkabel ziehen", plug: "Netzwerkkabel einstecken",
     power_cycle: "Aus- und einschalten", usb_out: "Box abziehen", usb_in: "Box einstecken",
     usb2_out: "Zweite Box abziehen", usb2_in: "Zweite Box einstecken",
+    to_generation: name => `Gegen ${name} tauschen`,
     confirm: "Drucker aus- und wieder einschalten? Ein laufender Druck geht verloren.",
     waiting: "Warte auf den Drucker …", off: "Aus", starting: "Der Drucker startet …",
     installing: n => `Installiert ${n} vom USB-Stick …`, running: "Läuft",
@@ -213,7 +215,7 @@ function status({ printer }) {
   return printer.cable ? T.running : T.unplugged;
 }
 
-const shownBoxes = {};
+const shownBoxes = {}, GENERATIONS = { 1: "ACE Pro", 2: "ACE 2 Pro" };
 function showBox(id, box, ace) {
   $(id).hidden = box > 0 && !ace.plugged;
   // New lines only when something is different: a click needs the button to stay
@@ -234,8 +236,8 @@ function showBox(id, box, ace) {
     line.append(dot, name, value, hand);
     return line;
   });
-  const note = !ace.plugged || !ace.on_bus ? T.box_off
-    : ace.dryer_status.status === "drying" ? T.drying(ace.temp) : "";
+  const note = !ace.plugged || !ace.on_bus ? `${GENERATIONS[ace.generation]}, ${T.box_off}`
+    : ace.dryer_status.status === "drying" ? `${GENERATIONS[ace.generation]}, ${T.drying(ace.temp)}` : GENERATIONS[ace.generation];
   $(id).replaceChildren(...lines, note);
 }
 
@@ -284,6 +286,7 @@ function showState() {
   $("cable").textContent = printer?.cable === false ? T.plug : T.unplug;
   $("power").disabled = $("reset").disabled = resetting || !printer;
   $("usb").textContent = ace?.plugged === false ? T.usb_in : T.usb_out;
+  $("generation").textContent = T.to_generation(GENERATIONS[ace?.generation === 2 ? 1 : 2]);
   $("usb2").textContent = ace?.second.plugged ? T.usb2_out : T.usb2_in;
   const { tunnel } = state;
   $("control").textContent = switching ? T.switching
@@ -295,6 +298,11 @@ function showState() {
 }
 $("cable").onclick = () => order("cable", { on: state.printer?.cable === false });
 $("usb").onclick = () => order("ace", { plugged: state.ace?.plugged === false });
+// Both boxes: the two generations do not work together
+$("generation").onclick = () => {
+  const value = state.ace?.generation === 2 ? 1 : 2;
+  for (const box of [0, 1]) order("generation", { box, value });
+};
 $("usb2").onclick = () => order("ace", { box: 1, plugged: !state.ace?.second.plugged });
 $("tunnel").onclick = () => { order("tunnel", { on: !state.tunnel }); switching = true; showState(); };
 $("power").onclick = () => { if (confirm(T.confirm)) order("power_cycle"); };

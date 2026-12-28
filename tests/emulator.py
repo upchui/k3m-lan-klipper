@@ -164,7 +164,7 @@ def compose(*args):
     # Port 0: any free one
     return run("docker", "compose", "--progress", "quiet", "-p", PROJECT,
                "-f", str(ROOT / "emulator/compose.yaml"), *args,
-               env=dict(os.environ, EMULATOR_PORT="0", WEB_PORT="0"))
+               env={"EMULATOR_PORT": "0", "WEB_PORT": "0", **os.environ})
 
 
 def python(service, code, *args):
@@ -261,7 +261,7 @@ def install(**options):
 
 def stranger(network, port):
     return run("docker", "run", "--rm", "--network", network, "--entrypoint", "python",
-               "ghcr.io/upchui/k3m-lan-klipper/klipper", "-c", STRANGER, printer()["address"], str(port)).strip()
+               "ghcr.io/upchui/k3m-lan-klipper/klipper:" + os.environ.get("IMAGE_TAG", "latest"), "-c", STRANGER, printer()["address"], str(port)).strip()
 
 
 def stop_button():

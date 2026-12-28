@@ -18,7 +18,7 @@
 
 Run Klipper for the **Anycubic Kobra 3 Max** in Docker on your own server. A small
 [Rinkhals](https://github.com/rinkhals-community/Rinkhals) app on the printer passes the serial
-lines of its two MCUs, and of the ACE Pro, over wired LAN.
+lines of its two MCUs, and of the ACE Pro or ACE 2 Pro, over wired LAN.
 
 ![Mainsail during a print, with the entries "ACE Pro" and "Setup" in the menu](docs/images/mainsail.png)
 *The pictures were taken with a simulated and with the emulated printer.*
@@ -35,6 +35,8 @@ lines of its two MCUs, and of the ACE Pro, over wired LAN.
   data. [How that works](#who-can-control-the-printer), and what else to close.
 - **ACE Pro in Mainsail:** slots, dryer with presets, filament backup, and purging that is
   calculated for each pair of colors.
+- **One or two ACE 2 Pro** instead, without a setting. So far this has only run in emulation,
+  see [ace/README.md](ace/README.md#ace-2-pro).
 - **Files from Anycubic's slicer print as they are.**
 - **Connects again by itself** after the connection was lost. Nothing heats or moves on its own then.
 - **A whole emulated printer** to [try it without one](#try-it-without-a-printer).
@@ -55,6 +57,7 @@ Printer (Rinkhals)                      Docker host, same wired LAN
  main MCU    /dev/ttyS3 -- socat --TCP 7003-- socat -- PTY --+
  nozzle MCU  /dev/ttyS0 -- socat --TCP 7005-- socat -- PTY --+-- Klipper -- Moonraker -- Mainsail
  ACE Pro     ttyACM*    -- relay --TCP 7010-- socat -- PTY --+
+ ACE 2 Pro   ttyACM*    -- relay --TCP 7012-- socat -- PTY --+
  Touchscreen gkapi      -- socat --TCP 7020------------------+
 ```
 
@@ -137,6 +140,10 @@ docker compose up -d     # then open http://localhost:8090
 **In simulation and emulation**, again and again by the [tests](#tests): the same programs, and
 also delay, loss and interruptions of the network. The emulator runs Anycubic's own firmware,
 also that of both MCUs.
+
+**Only in simulation and emulation, never on a real printer:** the ACE 2 Pro, one or two of them, and
+two ACE Pros. The emulated boxes are written after what is known about the real ones. Anycubic's own
+software finds and shows them, but that does not prove that a real box behaves the same.
 
 **Do this one yourself, on your printer:** pull the network cable while it heats. In emulation, the
 heaters go off after 3 seconds. No test of it on a real printer is written down yet, see
@@ -313,7 +320,7 @@ These are the macros of the K3M config, see ACEPRO's README for their options.
 - **ACE Pro**: the entry "ACE Pro" in Mainsail's menu shows what is in the slots. There
   you set material and color, load and unload, dry with presets of your own, choose how much is purged
   when the color changes, and switch the filament backup on or off: with it, a print goes on with another spool of the same material
-  and color when one runs out. One or two ACE Pros are found by themselves,
+  and color when one runs out. One or two ACE Pro, or one or two ACE 2 Pro, are found by themselves,
   and without one, prints use the spool holder. More, and the alternative with a cable:
   [ace/README.md](ace/README.md).
 - **Out of filament**: the print is paused, and a dialog says what to do. New filament is pulled in
@@ -349,7 +356,7 @@ Needs Docker with Compose and Python 3.9 or newer, no printer. It checks all
 scripts with `shellcheck`, builds every image with `docker compose build` in the top folder
 as you do, and runs the complete stack against a simulated printer. `tests/network_limits.py` repeats the network
 measurement, and `tests/emulator.py` runs the [emulated printer](emulator/README.md)
-from the first start to a pulled cable. GitHub runs `tests/run.sh` at every push to `main`, and
+from the first start to a pulled cable, `tests/matrix.py` with every combination of filament boxes. GitHub runs `tests/run.sh` at every push to `main`, and
 publishes the images only if it passes. To run your own changes: `docker compose up -d --build`.
 
 ## More

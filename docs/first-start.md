@@ -158,7 +158,7 @@ listen.
 
 From here on nobody has to stand next to it, but the socket has to be in reach.
 
-## 7. ACE Pro
+## 7. ACE Pro or ACE 2 Pro
 
 - [ ] Switch it on as described in [ace/README.md](../ace/README.md).
 - [ ] The page "ACE Pro" in Mainsail's menu shows the slots and the right state.
@@ -166,6 +166,14 @@ From here on nobody has to stand next to it, but the socket has to be in reach.
 - [ ] Unplug the ACE while idle and plug it in again: it comes back by itself, and
       Klipper keeps running.
 - [ ] Print something small in two colours.
+
+With an ACE 2 Pro, which has never been tried on a real printer so far, also:
+
+- [ ] Before you switch the tunnel on: Anycubic's own software shows it.
+- [ ] `docker compose logs klipper` says "An ACE 2 Pro is connected", and nothing about the ACE every few seconds.
+- [ ] Put in a new spool: the box pulls it in, and the page shows it.
+- [ ] Switch the box off and on: it is back within half a minute, with the same spools.
+- [ ] With two: switch off one, then the other. The one that is left goes on.
 
 ## 8. The large print
 

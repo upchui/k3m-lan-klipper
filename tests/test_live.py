@@ -7,8 +7,9 @@ import unittest
 
 import harness
 
-sys.path.insert(0, str(harness.ROOT / "docker/klipper"))
+sys.path[:0] = [str(harness.ROOT / "docker/klipper"), str(harness.ROOT / "emulator/printer")]
 sys.dont_write_bytecode = True
+import ace2  # noqa: E402
 import kobra_live as live  # noqa: E402
 
 SERVER, PRINTER = bytes((192, 0, 2, 11)), bytes((192, 0, 2, 10))
@@ -73,6 +74,28 @@ class Live(unittest.TestCase):
         decoder = wire.decoder()
         self.assertEqual([0], [box["number"] for box in decoder.state()["aces"]])
         self.assertEqual(["ACE Pro"], list(decoder.totals()["traffic"]))
+
+    def test_two_ace_2_pro_on_one_line(self):
+        """Protobuf, and the address says which box it is."""
+        wire = Wire()
+
+        def bus(address, command, question, reply):
+            wire.tcp(7012, True, ace2.frame(address, 7, command, question))
+            wire.tcp(7012, False, ace2.frame(address | 0x80, 7, command, reply))
+        chip, plain, none = (ace2.message(0, kind) for kind in (2, 1, 0))
+        for address, temp, left in (1, 25, 0), (2, 50, 3600):
+            dryer = ace2.message(2, 50, 7200, left) if left else b""
+            bus(address, 6, b"", ace2.message(1, dryer, temp, 38, 1, 1, 0, 0, [chip, plain, none, chip]))
+            bus(address, 13, b"", ace2.message(0, 1, "SKU", "PETG", [ace2.message(0x010203ff)],
+                                               ace2.message(220, 250)))
+        bus(2, 8, ace2.message(3, 25, 100, 0), ace2.message(0))
+        first, second = wire.decoder().state()["aces"]
+        self.assertEqual([0, 1], [first["number"], second["number"]])
+        self.assertEqual(["ready", "ready", "empty", "ready"], [slot["status"] for slot in first["slots"]])
+        self.assertEqual(("PETG", [1, 2, 3], [220, 250]), tuple(first["slots"][0][key] for key in ("type", "color", "hot")))
+        self.assertEqual((25, 38, False), (first["temp"], first["humidity"], first["drying"]))
+        self.assertEqual((True, 50, 3600), (second["drying"], second["target"], second["left"]))
+        self.assertEqual((3, "feeding", 100, 25), tuple(second["move"]))
 
     def test_the_path_ends_where_the_nozzle_stops(self):
         decoder = live.Decoder()

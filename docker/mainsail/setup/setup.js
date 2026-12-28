@@ -38,8 +38,8 @@ const EN = {
         start: ['Start the tunnel now', 'Klipper on this server takes over right after the installation.'],
         autostart: ['Start the tunnel whenever the printer is switched on', 'Leave this off until you trust it: then a power cycle always brings back the printer\'s own software.'],
         screen: ['The printer\'s screen shows and controls this Klipper', 'Anycubic\'s program stays as it is and gets its answers from here.'],
-        ace: ['Look for ACE Pros', 'One or two are found by themselves, also when you plug them in later. Without one, prints use the spool holder.'],
-        spools: ['Use the spools that are set on the printer', 'They replace the ones stored on this server. The ACE Pro reads spools with a chip by itself. What is missing then can be set on the page "ACE Pro".'],
+        ace: ['Look for an ACE Pro or ACE 2 Pro', 'One or two are found by themselves, also when you plug them in later. Both kinds do not work together. Without one, prints use the spool holder.'],
+        spools: ['Use the spools that are set on the printer', 'They replace the ones stored on this server. The ACE reads spools with a chip by itself. What is missing then can be set on the page "ACE Pro".'],
         pid: ['Use this printer\'s own values for its heaters (PID)', 'The ones in the config come from someone else\'s printer. A copy of the old config is kept.']
     },
     slot: 'Slot {}',
@@ -115,8 +115,8 @@ const DE = {
         start: ['Tunnel gleich starten', 'Klipper auf diesem Server übernimmt direkt nach der Installation.'],
         autostart: ['Tunnel bei jedem Einschalten des Druckers starten', 'Lass das aus, bis du der Sache vertraust: Dann bringt Aus- und Einschalten immer die eigene Software des Druckers zurück.'],
         screen: ['Der Bildschirm des Druckers zeigt und steuert dieses Klipper', 'Anycubics Programm bleibt, wie es ist, und bekommt seine Antworten von hier.'],
-        ace: ['Nach ACE Pros suchen', 'Einer oder zwei werden von selbst erkannt, auch wenn du sie später einsteckst. Ohne ACE Pro druckt der Drucker von der Spulenhalterung.'],
-        spools: ['Die am Drucker eingestellten Spulen übernehmen', 'Sie ersetzen die auf diesem Server gespeicherten. Spulen mit Chip liest der ACE Pro selbst. Was dann noch fehlt, stellst du auf der Seite „ACE Pro“ ein.'],
+        ace: ['Nach ACE Pro oder ACE 2 Pro suchen', 'Einer oder zwei werden von selbst erkannt, auch wenn du sie später einsteckst. Beide Arten zusammen gehen nicht. Ohne ACE druckt der Drucker von der Spulenhalterung.'],
+        spools: ['Die am Drucker eingestellten Spulen übernehmen', 'Sie ersetzen die auf diesem Server gespeicherten. Spulen mit Chip liest der ACE selbst. Was dann noch fehlt, stellst du auf der Seite „ACE Pro“ ein.'],
         pid: ['Die Heizwerte dieses Druckers übernehmen (PID)', 'Die in der Konfiguration stammen von einem fremden Drucker. Von der alten Konfiguration bleibt eine Kopie.']
     },
     slot: 'Platz {}',

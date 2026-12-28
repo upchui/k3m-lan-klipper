@@ -51,10 +51,11 @@ MOST_PAGES = 30         # open at the same time
 
 # ---------------------------------------------------------------- Kobra 3 Max
 
-# The ports of the tunnel: both boards, the ACE Pro, what the printer's screen gets to know, and a
-# second ACE Pro that is plugged into the first
-MAIN, NOZZLE, ACE, SCREEN, ACE2 = 7003, 7005, 7010, 7020, 7011
-NAMES = {MAIN: "Main MCU", NOZZLE: "Nozzle MCU", ACE: "ACE Pro", SCREEN: "Screen", ACE2: "ACE Pro 2"}
+# The ports of the tunnel: both boards, the ACE Pro, what the printer's screen gets to know, a
+# second ACE Pro that is plugged into the first, and the line of one or two ACE 2 Pro
+MAIN, NOZZLE, ACE, SCREEN, ACE2, BUS = 7003, 7005, 7010, 7020, 7011, 7012
+NAMES = {MAIN: "Main MCU", NOZZLE: "Nozzle MCU", ACE: "ACE Pro", SCREEN: "Screen", ACE2: "Second ACE Pro",
+         BUS: "ACE 2 Pro"}
 FREQ = 72e6
 
 # Axis: (mm per step, sign of the direction bit). From ACEPRO's printer_K3M.cfg:
@@ -232,6 +233,111 @@ class AceFramer(Framer):
         return out
 
 
+def protobuf(data):
+    """The fields of a message: number, and a list of what is in it, which are numbers and bytes."""
+    fields, pos = collections.defaultdict(list), 0
+
+    def number():
+        nonlocal pos
+        value = shift = 0
+        while True:
+            byte = data[pos]
+            pos += 1
+            value |= (byte & 0x7f) << shift
+            shift += 7
+            if byte < 0x80:
+                return value
+    while pos < len(data):
+        tag = number()
+        if tag & 7 == 0:
+            value = number()
+        else:
+            size = number() if tag & 7 == 2 else {1: 8, 5: 4}[tag & 7]
+            value, pos = data[pos:pos + size], pos + size
+        fields[tag >> 3].append(value)
+    return fields
+
+
+class BusFramer(Framer):
+    """Messages of the ACE 2 Pro: 0xff 0xaa, address, number, command, length, protobuf, CRC, 0xfe.
+    They come out like those of the ACE Pro, with the address of the box in it. See ACEPRO's
+    protocol_ace2.py and emulator/printer/ace2.py."""
+    METHODS = {0: "discover_device", 1: "assign_device_id", 6: "get_status", 7: "get_info", 9: "stop",
+               10: "update_speed", 11: "drying", 13: "get_filament_info", 14: "set_rfid_enable",
+               19: "set_feed_check", 64: "get_temp", 73: "get_key_state", 76: "get_feed_info"}
+    MOVES = "feed_filament", "unwind_filament", "start_feed_assist", "start_rollback_assist"
+    SLOTS = {0: "ready", 1: "feeding", 2: "unwinding", 3: "assisting", 4: "assisting", 5: "preloading"}
+
+    def feed(self, data):
+        self.buf += data
+        out = []
+        while (start := self.buf.find(b"\xff\xaa")) >= 0:
+            self.buf = self.buf[start:]
+            if len(self.buf) < 7 or len(self.buf) < 10 + self.buf[6]:
+                return out
+            size = 10 + self.buf[6]
+            frame = self.buf[:size]
+            try:
+                if frame[-1] != 0xfe or crc16(frame[2:-3]) != frame[-3] | frame[-2] << 8:
+                    raise ValueError
+                out.append(self.message(frame[2], frame[3] | frame[4] << 8, frame[5], frame[7:-3]))
+                self.buf = self.buf[size:]
+                self.synced = True
+            except (ValueError, IndexError, KeyError):
+                self.bad += self.synced
+                self.buf = self.buf[2:]
+        self.buf = self.buf[-1:]
+        return out
+
+    def message(self, address, number, command, payload):
+        fields = protobuf(payload)
+
+        def one(field, default=0):
+            return fields[field][0] if fields[field] else default
+        method = self.METHODS.get(command, "command %d" % command)
+        message = {"id": number, "box": address & 0x7f}
+        if not address & 0x80:
+            params = {}
+            if command == 1:
+                message["assign"], params = one(4), {"device_id": one(4)}
+            elif command == 8:
+                method = self.MOVES[one(4)] if one(4) < 4 else method
+                params = {"index": one(1), "speed": one(2), "length": one(3)}
+            elif command == 11:
+                params = {"temp": one(1), "duration": one(2)}
+            elif command in (9, 10, 13, 14):
+                params = {"index": one(1)}
+                if command in (10, 14):
+                    params["speed" if command == 10 else "enable"] = one(2)
+            return dict(message, method=method, params=params)
+        result, code = {}, 0
+        if command == 0:
+            result = {"uid": "-".join("%08x" % one(i) for i in (1, 2, 3))}
+        elif command == 6:
+            dryer = protobuf(one(2, b""))
+            slots = [protobuf(slot) for slot in fields[9]]
+            state = {i: self.SLOTS.get((slot[1] or [0])[0], "fault") for i, slot in enumerate(slots)}
+            result = {"status": {1: "ready", 2: "busy"}.get(one(1), "fault"),
+                      "action": next((name for name in state.values() if name != "ready"), ""),
+                      "temp": one(3), "humidity": one(4), "fan_speed": 0,
+                      "dryer_status": {"status": "drying" if (dryer[1] or [0])[0] in (1, 2) else "stop",
+                                       "target_temp": (dryer[2] or [0])[0], "remain_time": (dryer[4] or [0])[0]},
+                      # Whether there is a spool: no, without a chip, with one, not known yet
+                      "slots": [{"index": i, "status": state[i] if (slot[2] or [0])[0] else "empty",
+                                 "rfid": 2 * ((slot[2] or [0])[0] == 2)} for i, slot in enumerate(slots)]}
+        elif command == 7:
+            result = {"model": "ACE 2 Pro", "firmware": one(1, b"").decode("ascii", "replace")}
+        elif command == 13:
+            hot = protobuf(one(6, b""))
+            colour = ((protobuf(one(5, b""))[1] or [0])[0]).to_bytes(4, "big")
+            result = {"index": one(1), "sku": one(3, b"").decode("ascii", "replace"),
+                      "type": one(4, b"").decode("ascii", "replace"), "color": list(colour[:3]),
+                      "extruder_temp": {"min": (hot[1] or [0])[0], "max": (hot[2] or [0])[0]}}
+        elif command in (1, 8, 9, 10, 11, 14, 19):
+            code = one(1)
+        return dict(message, code=code, msg="refused, code %d" % code if code else "done", result=result)
+
+
 class ScreenFramer(Framer):
     """JSON messages that end with the byte 3, as in Klipper's own API."""
 
@@ -270,6 +376,9 @@ class Ace:
         self.move = None        # (slot, "feeding" or "unwinding", mm, mm/s)
 
     def request(self, message, when):
+        if message.get("method") == "stop":     # of an ACE 2 Pro, for everything a slot does
+            message = dict(message, method="stop_feed_assist" if self.assist == message["params"].get("index")
+                           else "stop_feed_filament")
         self.asked[message.get("id")] = message.get("method"), message.get("params") or {}, when
         while len(self.asked) > 50:
             del self.asked[next(iter(self.asked))]
@@ -329,10 +438,11 @@ class Ace:
         slots = []
         for i, slot in enumerate(self.status.get("slots", [])):
             index, chip = slot.get("index", i), slot.get("rfid") == 2
-            kind, colour = (slot.get("type"), slot.get("color")) if chip else self.by_hand.get(index, (None, None))
+            told = dict(self.details.get(index) or {}, **slot)      # an ACE 2 Pro only says it there
+            kind, colour = (told.get("type"), told.get("color")) if chip else self.by_hand.get(index, (None, None))
             hot = (self.details.get(index) or {}).get("extruder_temp") or {} if chip else {}
             slots.append({"index": index, "status": slot.get("status"), "type": kind, "color": colour,
-                          "chip": chip, "sku": slot.get("sku") if chip else None,
+                          "chip": chip, "sku": told.get("sku") if chip else None,
                           "hot": [hot["min"], hot["max"]] if hot.get("max") else None})
         dryer = self.status.get("dryer_status") or {}
         return {
@@ -340,6 +450,7 @@ class Ace:
             "model": self.info.get("model"), "firmware": self.info.get("firmware"),
             "status": self.status.get("status"), "action": self.status.get("action"),
             "temp": self.status.get("temp"), "fan": self.status.get("fan_speed"),
+            "humidity": self.status.get("humidity"),
             "drying": dryer.get("status") == "drying", "target": dryer.get("target_temp"),
             "left": dryer.get("remain_time"), "slots": slots,
             "loaded": self.assist if self.loaded is None else self.loaded, "assist": self.assist, "move": self.move,
@@ -879,8 +990,10 @@ class Decoder:
             way = WAYS[port][not to_printer]
             self.stats.message(port, to_printer)
             spools = [dict(ace.by_hand) for ace in self.aces.values()]
-            if port in self.aces:
-                ace = self.aces[port]
+            if port in self.aces or port == BUS:
+                # The first box on the bus gets the address 1, the second one 2. 0 is for all without one
+                box = message.get("box", 0) - 1
+                ace = self.aces[port] if port != BUS else list(self.aces.values())[box] if box in (0, 1) else Ace(box)
                 if "method" in message:
                     ace.request(message, when)
                     name, body = message["method"], message.get("params")
@@ -889,7 +1002,7 @@ class Decoder:
                     body = message.get("result")
                     name += f": {message.get('msg') or 'done'}" + (" (refused)" if message.get("code") else "")
                 if to_printer:
-                    self.count(f"{'ACE' if port == ACE else 'ACE 2'} {name}")
+                    self.count(f"{'second ACE' if port == ACE2 or port == BUS and box == 1 else 'ACE'} {name}")
             elif "method" in message:
                 name, body = message["method"], message.get("params")
                 if message.get("id") is not None:
@@ -1531,7 +1644,7 @@ class Decoder:
                 "traffic": {NAMES[port]: [n, self.now - since, *to, *back]
                             for port, (n, since, to, back) in sorted(self.stats.traffic.items())
                             # The server also looks for boxes that are not there
-                            if port not in self.aces or back[2]},
+                            if port not in (*self.aces, BUS) or back[2]},
             }
 
     def state(self):
@@ -1565,7 +1678,7 @@ class Flow:
 
     def __init__(self, decoder, port, to_printer):
         self.decoder, self.port, self.to_printer = decoder, port, to_printer
-        self.framer = FRAMERS[port, to_printer] = {ACE: AceFramer, ACE2: AceFramer, SCREEN: ScreenFramer}.get(port, Framer)()
+        self.framer = FRAMERS[port, to_printer] = {ACE: AceFramer, ACE2: AceFramer, BUS: BusFramer, SCREEN: ScreenFramer}.get(port, Framer)()
         self.next = None
         self.peer = None
         self.seen = 0.0
@@ -2062,12 +2175,12 @@ dd.bad { color: var(--bad); }
       <div>Flow<b id="flow">–</b></div>
     </section>
     <section id="ace0" hidden>
-      <div class="title"><h2>ACE Pro</h2><span id="ace-state0"></span></div>
+      <div class="title"><h2 id="ace-name0">ACE Pro</h2><span id="ace-state0"></span></div>
       <div id="spools0" class="spools" role="list" aria-label="Spools"></div>
       <dl id="ace-values0"></dl>
     </section>
     <section id="ace1" hidden>
-      <div class="title"><h2>ACE Pro 2</h2><span id="ace-state1"></span></div>
+      <div class="title"><h2 id="ace-name1">ACE Pro</h2><span id="ace-state1"></span></div>
       <div id="spools1" class="spools" role="list" aria-label="Spools of the second box"></div>
       <dl id="ace-values1"></dl>
     </section>
@@ -2582,6 +2695,7 @@ function showAce(ace, box) {
   $(`ace${box}`).hidden = !ace;
   if (!ace) return;
   const quiet = ace.silent > 6, { move, assist } = ace, tool = slot => `T${box * 4 + slot}`, state = $(`ace-state${box}`);
+  put($(`ace-name${box}`), (ace.model?.includes('2') ? 'ACE 2 Pro' : 'ACE Pro') + (box ? ', second box' : ''));
   put(state, quiet ? 'No answer' : move ? `${move[1] === 'feeding' ? 'Feeding' : 'Unwinding'} ${tool(move[0])}` : ace.action ? ace.action[0].toUpperCase() + ace.action.slice(1)
     : ace.drying ? 'Drying' : ace.status === 'ready' ? 'Ready' : ace.status || '');
   state.className = quiet ? 'off' : '';
@@ -2612,6 +2726,7 @@ function showAce(ace, box) {
     ...move ? [['Motor', `${number(move[2])} mm at ${number(move[3])} mm/s`]] : assist !== null ? [['Motor', `${tool(assist)} follows the extruder`]] : [],
     ['Dryer', ace.drying ? `${number(ace.target)} °C, ${time(ace.left)} left` : 'off'],
     ['Temperature', ace.temp === null ? '–' : `${number(ace.temp)} °C`],
+    ...ace.humidity ? [['Humidity', `${number(ace.humidity)}%`]] : [],
     ...ace.fan ? [['Fan', `${number(ace.fan)} rpm`]] : [],
     ['Answers after', ace.trip === null ? '–' : `${number(ace.trip, 1)} ms`]
   ]);
@@ -2667,7 +2782,7 @@ function clock(ms) {
 
 // Every single one, up to several thousand per second. A row is [time, way, text] or, for steps,
 // [time, way, motor, interval, count, add, direction]. Only the rows in sight are in the document.
-const WAYS = ['to main', 'from main', 'to nozzle', 'from nozzle', 'to ACE', 'from ACE', 'to screen', 'from screen', 'to ACE 2', 'from ACE 2', ''], EVENT = 10;
+const WAYS = ['to main', 'from main', 'to nozzle', 'from nozzle', 'to ACE', 'from ACE', 'to screen', 'from screen', 'to 2nd ACE', 'from 2nd ACE', 'to ACE 2 Pro', 'from ACE 2 Pro', ''], EVENT = 12;
 const AXES = ['X', 'Y', 'Y1', 'Z', 'E'], STEP = [32, 48, 48, 8, 4.604715].map(turn => turn / 3200);    // mm
 const ROW = 20, MOST = 200000, HEAVIEST = 20e6;  // rows, and characters in them: older ones are forgotten
 const scroll = $('scroll'), rows = $('rows');
