@@ -464,13 +464,14 @@ def main():
     args = parser.parse_args()
     os.environ["PRINTER_MODEL"] = args.model
     args.results.parent.mkdir(exist_ok=True)
-    emu.compose("up", "-d", "--no-build", "--pull", "never")
-    wait("the printer", lambda: emu.printer()["booted"] and len(emu.printer()["installed"]) == 2, 900)
     stored = json.loads(args.results.read_text()) if args.results.exists() else {}
     results = stored.setdefault(args.model, {})
     for name in args.combination or [*BOXES, *MORE]:
         print("== %s, %s" % (args.model, name), flush=True)
         results[name] = {}
+        # Each time: "swap" leaves the other printer behind
+        emu.compose("up", "-d", "--no-build", "--pull", "never")
+        wait("the printer", lambda: emu.printer()["booted"] and len(emu.printer()["installed"]) == 2, 900)
 
         def note(step, result, name=name):
             results[name][step] = result
