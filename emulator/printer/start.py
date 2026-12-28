@@ -490,8 +490,9 @@ class Printer:
         self.clock = clock.Clock(RUN / "clock")
         self.tunnel = dhcp.Counter("tap0", 7003)
         await self.start_boards()
-        self.usb_devices = [kind(self.clock, RUN / name, log) for kind, name in zip(
-            (ace.AcePro, ace.AcePro, ace2.Adapter), ACE_SOCKETS)]
+        first, second, bus = (RUN / name for name in ACE_SOCKETS)
+        self.usb_devices = [ace.AcePro(self.clock, first, log), ace.AcePro(self.clock, second, log, serial="2"),
+                            ace2.Adapter(self.clock, bus, log)]
         self.new_boxes()
         for one, view in zip(self.boxes, (box, box.get("second"))):
             if view:

@@ -104,7 +104,7 @@ Three things are as on a real printer, and also apply to "Power cycle":
 | Printer's processor and chips (RV1106) | emulated in QEMU, see `printer/qemu/` |
 | Motor drivers, sensors, strain gauge, accelerometer | emulated at their pins |
 | Motion, heat, bed, filament | simple models with made-up numbers |
-| Filament box (ACE Pro, ACE 2 Pro) | answers the known commands. Not the original firmware |
+| Filament box (ACE Pro, ACE 2 Pro) | answers the known commands. Not the original firmware. Two ACE Pros have different USB serial numbers here: that is assumed, as GoKlipper only sees one of two with the same number |
 | Wired network | a USB adapter with ASIX' name for its maker, but a simpler protocol |
 | Wi-Fi, Bluetooth, camera, video encoder, AI | missing. The printer finds none |
 | Anycubic's cloud | not reachable: the printer has no way to the internet |

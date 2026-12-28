@@ -453,8 +453,11 @@ class AcePro(UsbDevice):
 
     box = None
 
-    def __init__(self, *args):
-        super().__init__(*args)
+    def __init__(self, clock, path, log, serial="1"):
+        """serial: GoKlipper finds the boxes in /dev/serial/by-id, where this number is in the name.
+        Of two with the same one, it only sees one."""
+        self.TEXTS = (*self.TEXTS[:2], serial)
+        super().__init__(clock, path, log)
         self.ignored = False    # nobody asks, so it comes and goes
 
     def plugged(self):
