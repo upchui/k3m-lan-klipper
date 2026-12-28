@@ -257,7 +257,7 @@ class App(unittest.TestCase):
                 nice[int(match[2])] = int(match[1])
         self.assertEqual(sorted(PORTS), sorted(nice))
         self.assertEqual((-20, -20), (nice[7003], nice[7005]))
-        self.assertEqual((0, 0), (nice[7010], nice[7011]))
+        self.assertEqual((0, 0, 0), (nice[7010], nice[7011], nice[7012]))
 
     def test_stop_resets_the_mcus(self):
         """Otherwise GoKlipper hangs when a Klipper has used them."""
