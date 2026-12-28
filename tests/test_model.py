@@ -262,7 +262,7 @@ class Model(Swaps, unittest.TestCase):
 
 
 class Mainsail(Swaps, unittest.TestCase):
-    NAME, SUBNET, SERVICES = "mainsail", 229, ("printer", "klipper", "moonraker", "mainsail")
+    NAME, SUBNET, SERVICES = "mainsail", 225, ("printer", "klipper", "moonraker", "mainsail")
 
     @classmethod
     def setUpClass(cls):
