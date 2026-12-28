@@ -77,7 +77,7 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual("Kobra-3-Max", self.http("/printer/info")["hostname"])
 
     def test_3b_something_newer(self):
-        """What the banner in Mainsail shows. GitHub is not asked for images that were built here."""
+        """What the banner in Mainsail shows. GitHub is only asked for images that know their commit."""
         version = json.loads((harness.ROOT / "printer-app/90-lan-tunnel-k3m/app.json").read_text())["version"]
         for _ in range(20):
             updates = self.http("/server/k3m/updates")
@@ -85,7 +85,10 @@ class EndToEnd(unittest.TestCase):
                 break
             time.sleep(1)
         self.assertEqual({"now": version, "newest": version, "update": False}, updates["app"])
-        self.assertFalse(updates["server"]["update"])
+        # On GitHub, the images know their commit, and the published ones are from another
+        server = updates["server"]
+        self.assertEqual(bool(server["now"] and server["newest"] and server["now"] != server["newest"]),
+                         server["update"], server)
         for old, update in ("0", True), ("0.6.0", True), ("0.10.0", False), (version, False):
             self.stack.exec("klipper", "sh", "-c", "echo '%s' > /opt/printer_data/run/printer-app.json" % json.dumps(
                 {"printer": old, "here": version}))
