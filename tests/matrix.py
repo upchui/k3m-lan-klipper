@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Runs the emulated printer with every combination of filament boxes: none, one or two ACE Pro,
-one or two ACE 2 Pro. Nothing here is a real printer or a real box.
+one or two ACE 2 Pro. And what happens in between: "switch" goes from the ACE Pro to the ACE 2 Pro on a
+running installation, "both" connects them at the same time. Nothing here is a real printer or a real box.
 
 Not part of tests/run.sh: each combination takes 15 to 25 minutes. It uses the project of
 emulator.py, so not both at the same time.
 
-  tests/matrix.py                     all combinations
+  tests/matrix.py                     everything
   tests/matrix.py none ace-1 ace2-2   only these
 
 The results are added to a JSON file (--results), and printed as a table for a pull request.
@@ -51,7 +52,6 @@ def lines(count, extrude=2, speed=1200):
 class Combination:
     def __init__(self, name):
         self.count, self.generation = BOXES[name]
-        self.steps = {}
 
     def boxes(self):
         """What the driver should have."""
@@ -213,11 +213,14 @@ class Combination:
         wait("the boxes in Anycubic's software", lambda: len(models()) == self.count, 120)
         assert all(("2.0" in model) == (self.generation == 2) for model in models()), models()
 
-    def run(self, note):
+    def names(self):
         names = ["install", "takeover", "detection", "homing", "bed_mesh", "heating", "small_print"]
         names += ["tool_change", "multi_colour", "dryer", "empty_spool", "unplugged_idle",
                   "unplugged_printing"] if self.count else ["without_filament"]
-        names += ["cable_while_heating", "own_software"]
+        return names + ["cable_while_heating", "own_software"]
+
+    def run(self, note):
+        names = self.names()
         self.set_up()
         for name in names:
             begun = time.monotonic()
@@ -233,7 +236,90 @@ class Combination:
                 break       # the rest would only fail too
             if result != "ok":
                 recover()
-        return names
+
+
+class Switch(Combination):
+    """From one ACE Pro to one ACE 2 Pro and back. Nobody sets or installs anything."""
+
+    def __init__(self):
+        super().__init__("ace-1")
+
+    def names(self):
+        return ["install", "takeover", "detection", "homing", "heating", "change_tool",
+                "to_the_ace_2_pro", "change_tool_again", "back_to_the_ace_pro"]
+
+    def change(self, generation):
+        gcode("TURN_OFF_HEATERS")
+        control("ace", box=0, plugged=False)
+        control("load", index=None)
+        time.sleep(5)
+        self.generation = generation
+        control("generation", box=0, value=generation)
+        control("ace", box=0, plugged=True)
+        self.detection()
+
+    def change_tool(self):
+        gcode("T0", 400)
+        assert tips()[0] >= emu.box()["head"], tips()
+
+    def to_the_ace_2_pro(self):
+        self.change(2)
+
+    def change_tool_again(self):
+        gcode("G28\nM104 S210\nMOVE_HEAT_POS\nM109 S210", 400)
+        gcode("T2", 400)
+        now, head = tips(), emu.box()["head"]
+        assert now[2] >= head and sum(tip >= head for tip in now) == 1, now
+
+    def back_to_the_ace_pro(self):
+        self.change(1)
+
+
+class Both(Combination):
+    """An ACE Pro in use, and then an ACE 2 Pro beside it."""
+
+    def __init__(self):
+        super().__init__("ace-1")
+
+    def names(self):
+        return ["install", "takeover", "detection", "homing", "heating", "the_other_one_too", "still_works",
+                "one_is_taken_away", "own_software_with_both"]
+
+    def the_other_one_too(self):
+        control("generation", box=1, value=2)
+        control("ace", box=1, plugged=True)
+
+        def told():
+            lines = emu.run(
+                "docker", "exec", emu.PROJECT + "-moonraker-1", "/opt/venv/bin/python", "-c",
+                "import urllib.request as r; print(r.urlopen('http://127.0.0.1:7125/server/gcode_store').read().decode())",
+                check=False)
+            return "They do not work together" in lines
+        wait("the message for the owner", told, 120)
+        time.sleep(20)
+        assert ready() and emu.boxes() == (1, 1), emu.boxes()
+        assert query("ace_instance_0")["protocol"] == "ace1_json"
+
+    def still_works(self):
+        gcode("T1", 400)
+        now, head = tips(), emu.box()["head"]
+        assert now[1] >= head and sum(tip >= head for tip in now) == 1, now
+
+    def one_is_taken_away(self):
+        control("ace", box=1, plugged=False)
+        time.sleep(30)
+        assert ready() and emu.boxes() == (1, 1), emu.boxes()
+
+    def own_software_with_both(self):
+        """Anycubic's software keeps to one generation too. It has to go on running."""
+        control("ace", box=1, plugged=True)
+        wait("the tunnel's end", lambda: emu.python("viewer", emu.SWITCH % False) == "", 120)
+        wait("GoKlipper", lambda: emu.python("viewer", emu.GOKLIPPER).strip() == "ready", 180)
+        time.sleep(30)
+        assert emu.python("viewer", emu.GOKLIPPER).strip() == "ready"
+
+
+MORE = {"switch": Switch, "both": Both}
 
 
 def recover():
@@ -250,7 +336,10 @@ def recover():
 
 
 def table(results):
-    columns = [name for name in results if results[name]]
+    columns = [name for name in [*BOXES, *MORE] if results.get(name)]
+    if set(columns) & set(MORE) and set(columns) - set(MORE):
+        return "\n\n".join(table({name: results[name] for name in columns if (name in MORE) == more})
+                           for more in (False, True))
     steps = list(dict.fromkeys(step for name in columns for step in results[name]))
     rows = ["| | %s |" % " | ".join(columns), "|---|%s" % ("---|" * len(columns))]
     for step in steps:
@@ -262,21 +351,21 @@ def table(results):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("combination", nargs="*", help=", ".join(BOXES))
+    parser.add_argument("combination", nargs="*", help=", ".join([*BOXES, *MORE]))
     parser.add_argument("--results", type=pathlib.Path, default=emu.ROOT / "tests/output/matrix.json")
     args = parser.parse_args()
     args.results.parent.mkdir(exist_ok=True)
     emu.compose("up", "-d", "--no-build", "--pull", "never")
     wait("the printer", lambda: emu.printer()["booted"] and len(emu.printer()["installed"]) == 2, 600)
     results = json.loads(args.results.read_text()) if args.results.exists() else {}
-    for name in args.combination or BOXES:
+    for name in args.combination or [*BOXES, *MORE]:
         print("== K3M,", name, flush=True)
         results[name] = {}
 
         def note(step, result, name=name):
             results[name][step] = result
             args.results.write_text(json.dumps(results, indent=1))
-        Combination(name).run(note)
+        (MORE[name]() if name in MORE else Combination(name)).run(note)
     print(table(results))
     raise SystemExit(any(cell["result"] != "ok" for one in results.values() for cell in one.values()))
 
