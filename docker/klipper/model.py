@@ -94,7 +94,8 @@ def identify(model_id, device_type=""):
     if not model:
         raise Unclear("This printer is not a Kobra 3 Max or a Kobra 3 Max V2 (model id %s)."
                       % model_id if model_id else "The printer does not say which model it is.")
-    if device_type and device_type != "Anycubic " + NAMES[model]:
+    # Only the name of the other one. A firmware that writes its own name in another way is no reason to stop
+    if device_type in ("Anycubic " + name for other, name in NAMES.items() if other != model):
         raise Unclear("It is not clear which model this printer is: its id %s is the one of the %s, but its"
                       " own config is for \"%s\"." % (model_id, NAMES[model], device_type))
     return model
