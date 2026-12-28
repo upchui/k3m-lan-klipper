@@ -14,7 +14,8 @@ import time
 
 from harness import API, ROOT, run
 
-PROJECT = "k3mtest-emulator"
+# EMULATOR_SUFFIX: for a second one at the same time. Never the project of an emulator in use
+PROJECT = "k3mtest-emulator" + os.environ.get("EMULATOR_SUFFIX", "")
 # Runs in the container with the world file: what the hardware does right now
 WORLD = """
 import json, pathlib, sys, time
