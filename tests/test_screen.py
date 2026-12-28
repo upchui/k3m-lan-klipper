@@ -184,7 +184,7 @@ class Files(unittest.TestCase):
         """Sliced once more and sent with the same name: the screen showed the layers of the old one."""
         path = self.file(FILE)
         shown = program.Print()
-        with mock.patch.object(program.store, "GCODES", self.folder):
+        with mock.patch.object(program.store, "gcodes", lambda: self.folder):
             asyncio.run(shown.follow("a.gcode"))
             first = shown.file
             asyncio.run(shown.follow("a.gcode"))
