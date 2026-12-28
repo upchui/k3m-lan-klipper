@@ -158,6 +158,10 @@ def check(address):
                 SEEN.unlink(missing_ok=True)
                 replace(MESSAGE, "%s\nKlipper does not use this printer: nothing heats or moves.\n" % error)
                 raise SystemExit(str(error)) from None
+            except PermissionError as error:
+                replace(MESSAGE, "The printer at this address has another key than the one that was set up here.\n"
+                                 "Is it another printer? Then install the app again on the page \"Setup\".\n")
+                raise SystemExit(str(error)) from None
             except (OSError, ValueError) as error:
                 raise SystemExit(str(error)) from None
             known = "said" if "model" in answer else "before"

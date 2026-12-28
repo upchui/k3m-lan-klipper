@@ -155,5 +155,19 @@ class Model(unittest.TestCase):
         self.assertEqual("K3M said", self.server("cat /opt/printer_data/run/printer-model").strip())
 
 
+    def test_7_another_key(self):
+        """A printer in place of the one that was set up on the page "Setup" """
+        self.server("printf %064d 1 > /opt/printer_data/run/tunnel.key")
+        self.away()
+        self.stack.printer("printf %064d 2 > /useremain/home/rinkhals/apps/90-lan-tunnel-k3m.key")
+        self.back()
+        end = time.monotonic() + 30
+        while "another key" not in self.stack.info()["state_message"]:
+            self.assertLess(time.monotonic(), end, self.stack.info())
+            time.sleep(0.3)
+        self.stack.printer("printf %064d 1 > /useremain/home/rinkhals/apps/90-lan-tunnel-k3m.key")
+        self.stack.wait_state("ready", timeout=90)
+
+
 if __name__ == "__main__":
     unittest.main()

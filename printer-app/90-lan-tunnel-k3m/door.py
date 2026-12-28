@@ -108,8 +108,12 @@ def connect(host, port, path):
         if key:
             answer, expected = reply(key, port, read(line, HELLO))
             line.sendall(answer)
-            if not hmac.compare_digest(read(line, PROOF), expected):
-                raise ConnectionError("this is not the printer that was set up")
+            try:
+                known = hmac.compare_digest(read(line, PROOF), expected)
+            except ConnectionError:
+                known = False       # it does not know this key, and hangs up
+            if not known:
+                raise PermissionError("this is not the printer that was set up")
     except BaseException:
         line.close()
         raise
