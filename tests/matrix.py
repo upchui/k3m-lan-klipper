@@ -99,6 +99,7 @@ class Combination:
 
     def heating(self):
         gcode("M140 S50\nM104 S210\nMOVE_HEAT_POS\nM109 S210", 300)
+        wait("the bed", lambda: hardware()["bed"]["temp"] > 30, 120)     # the nozzle may have been hot
         now = hardware()
         assert now["nozzle"]["temp"] > 200 and now["bed"]["temp"] > 30, now
 
@@ -325,7 +326,9 @@ MORE = {"switch": Switch, "both": Both}
 def recover():
     """After a failed step, the next ones start from an idle printer."""
     try:
-        if not ready():
+        try:
+            wait("Klipper", ready, 60)      # after most faults it is back by itself, see reconnect.py
+        except SystemExit:
             klipper("gcode/firmware_restart")
             wait("Klipper", ready, 60)
         if query("print_stats")["state"] in ("printing", "paused"):
