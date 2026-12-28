@@ -21,7 +21,7 @@ while :; do
     started=$(date +%s)
     if [ -z "$PRINTER_IP" ]; then
         message="no printer is set up"
-    elif [ "${name%2}" = ace ] && [ "$ACE_TUNNEL" != 1 ]; then
+    elif [ "${name#ace}" != "$name" ] && [ "$ACE_TUNNEL" != 1 ]; then
         message="switched off"
     elif [ -e "$key_file" ]; then
         # Proves that this is the server, and then runs the same socat

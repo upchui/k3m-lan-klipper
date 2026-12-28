@@ -1,4 +1,4 @@
-"""Fake ACE Pro (first generation) on a PTY, with the USB ids in a fake sysfs: fake_ace.py [2]
+"""Fake ACE Pro (first generation) on a PTY, with the USB ids in a fake sysfs: fake_ace.py [2|bus]
 
 Like the real one it leaves the USB bus when it gets no complete request for
 3 seconds and comes back 0.6 seconds later, here under a new ttyACM number.
@@ -6,6 +6,11 @@ Tests can also write to /tmp/ace.mode:
     gone    stay away          a number    drop off every so many seconds
 /tmp/ace.log gets a line for every arrival and departure. With the argument 2 it is a second
 one, plugged into the first, and the files are ace2.mode and ace2.log.
+
+With the argument bus it is the USB cable of the ACE 2 Pro, with the boxes of the emulator
+(emulator/printer/ace2.py) behind it. /tmp/ace-bus.mode says which of them are switched on:
+"0", "1", "2", or "0 1". An empty file is the cable alone, and gone is as above.
+/tmp/ace-bus.json shows the boxes.
 """
 import json
 import os
@@ -17,10 +22,12 @@ import sys
 import time
 import tty
 
-SECOND = sys.argv[1:] == ["2"]
-NAME = "ace2" if SECOND else "ace"
+KIND = "".join(sys.argv[1:])
+NAME, PLACE, USB, FIRST_TTY = {     # PLACE: in the USB tree
+    "": ("ace", "1-1", ("28e9", "018a"), 0),
+    "2": ("ace2", "1-1.2", ("28e9", "018a"), 2),
+    "bus": ("ace-bus", "1-2", ("1a86", "55d3"), 4)}[KIND]
 MODE = "/tmp/%s.mode" % NAME
-PLACE = "1-1.2" if SECOND else "1-1"   # in the USB tree
 SLOTS = [dict(index=i, status="ready", sku="", brand="", type="PLA",
               color=[0, 0, 0], rfid=0) for i in range(4)]
 DRYER_OFF = dict(status="stop", target_temp=0, duration=0, remain_time=0)
@@ -70,6 +77,54 @@ def log(text):
         f.write("%.1f %s\n" % (time.monotonic(), text))
 
 
+class Bus:
+    """The boxes of the emulator, without its printer."""
+
+    def __init__(self):
+        import types
+        import ace
+        import ace2
+        clock = types.SimpleNamespace(now=time.monotonic)
+        world = types.SimpleNamespace(axis=[types.SimpleNamespace(pos=0.0)] * 5,
+                                      nozzle=types.SimpleNamespace(temp=25.0))
+        self.boxes = []
+        for _ in range(2):
+            ace.Box(world, clock, self.boxes).generation = 2
+        self.replies = []
+
+        class Adapter(ace2.Adapter):
+            def __init__(self, bus):
+                super().__init__(clock, None, lambda text: None)
+                self.bus = bus
+                self.connect(bus.boxes)
+
+            def baud(self):
+                return ace2.BAUD
+
+            def later(self, seconds, data):
+                self.bus.replies.append((time.monotonic() + seconds, data))
+        self.adapter = Adapter(self)
+
+    def turn(self, master, switched_on):
+        """Until nothing is to do for a moment."""
+        for box, on in zip(self.boxes, ("0" in switched_on, "1" in switched_on)):
+            box.plugged = on
+        for unit in self.adapter.units:
+            if not unit.box.plugged:
+                unit.address = 0    # no power
+            unit.box.tick()
+        self.adapter.tick()
+        self.replies.sort(key=lambda reply: reply[0])
+        while self.replies and self.replies[0][0] <= time.monotonic():
+            os.write(master, self.replies.pop(0)[1])
+        if select.select([master], [], [], 0.002 if self.replies else 0.05)[0]:
+            self.adapter.handle(os.read(master, 4096))
+        with open("/tmp/ace-bus.json.new", "w") as f:
+            json.dump([dict(box.view(), address=unit.address)
+                       for box, unit in zip(self.boxes, self.adapter.units)], f)
+        os.rename("/tmp/ace-bus.json.new", "/tmp/ace-bus.json")
+
+
 def serve(name):
     """One stay on the USB bus."""
     master, slave = pty.openpty()
@@ -78,7 +133,7 @@ def serve(name):
     # ttyACM0/device is the USB interface, its parent the USB device
     device = "/tmp/usb-%s/%s" % (name, PLACE)
     os.makedirs("%s/%s:1.0" % (device, PLACE))
-    for file, value in ("idVendor", "28e9"), ("idProduct", "018a"):
+    for file, value in zip(("idVendor", "idProduct"), USB):
         with open("%s/%s" % (device, file), "w") as f:
             f.write(value + "\n")
     os.makedirs("/sys/class/tty/" + name)
@@ -91,6 +146,9 @@ def serve(name):
         if wanted == "gone":
             reason = "gone"
             break
+        if BUS:
+            BUS.turn(master, wanted)
+            continue
         if wanted and now - arrived > float(wanted):
             reason = "forced"
             break
@@ -120,10 +178,11 @@ def serve(name):
     log("leave %s %s" % (name, reason))
 
 
+BUS = Bus() if KIND == "bus" else None
 number = 0
 while True:
     while mode() == "gone":
         time.sleep(0.1)
-    serve("ttyACM%d" % (number + 2 * SECOND))
+    serve("ttyACM%d" % (FIRST_TTY + number))
     number ^= 1
     time.sleep(0.6)

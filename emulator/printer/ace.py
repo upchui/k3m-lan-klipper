@@ -3,8 +3,8 @@
 A second one can be plugged into the first, and their tubes meet in front of the same head.
 
 Box is what it does: four spools, feeding, drying, the answers to its commands.
-UsbDevice puts it on the printer's USB bus with QEMU's usb-redir protocol, as a
-serial port (CDC ACM) like the real one.
+UsbDevice puts a serial port (CDC ACM) on the printer's USB bus with QEMU's usb-redir
+protocol, AcePro is the one of this box. The second generation is in ace2.py.
 
 The commands are from PROTOCOL.md in the ACEPRO repo, observed there on a real
 box. The lengths of the tubes are assumptions. But they are below 2 m: GoKlipper
@@ -53,6 +53,9 @@ class Box:
         self.world, self.clock, self.boxes = world, clock, boxes
         boxes.append(self)
         self.slots = [Slot(*s) for s in SLOTS]
+        self.generation, self.plugged = 1, True     # the cable, for the viewer and the tests
+        self.on_bus = False     # whether the printer can talk to it
+        self.inserted = None    # slot with a new spool, for ace2.py
         self.move = None        # [slot, direction, mm to go, mm/s]
         self.assist = None      # slot that follows the extruder
         self.assists = 0
@@ -89,10 +92,12 @@ class Box:
             slot.kind, slot.color, slot.empty = was["type"], was["color"], was["empty"]
             slot.tip, slot.left = was["tip"], was["left"] * SPOOL
             slot.chip, slot.tail = was.get("chip", True), was.get("tail", 0.0)
+        self.generation, self.plugged = view.get("generation", 1), view["plugged"]
 
     def new_spool(self, index):
         slot = self.slots[index]
         slot.tip, slot.tail, slot.left, slot.empty = 0.0, 0.0, SPOOL, False
+        self.inserted = index
 
     def load(self, index):
         """By hand: pull everything out, then push one filament (or none) to the nozzle."""
@@ -225,7 +230,8 @@ class Box:
 
     def view(self):
         """For the 3D view."""
-        return dict(self.status(), assist=self.assist, head=HEAD, hub=HUB, slots=[
+        return dict(self.status(), generation=self.generation, plugged=self.plugged, on_bus=self.on_bus,
+                    assist=self.assist, head=HEAD, hub=HUB, slots=[
             dict(type=s.kind, color=s.color, empty=s.empty, chip=s.chip, tip=round(s.tip, 1),
                  tail=round(s.tail, 1), left=round(s.left / SPOOL, 4)) for s in self.slots])
 
@@ -241,9 +247,11 @@ CAPABILITIES = 1 << 1 | 1 << 3 | 1 << 4 | 1 << 5 | 1 << 6  # what QEMU wants wit
 INTERRUPT_IN, BULK_IN, BULK_OUT = 0x82, 0x81, 0x03
 
 
-def descriptors():
+def descriptors(vendor, product, release, texts):
+    """A serial port. texts: manufacturer, product and serial number, None if there is none."""
+    numbers = [i if text else 0 for i, text in enumerate(texts, 1)]
     device = struct.pack("<BBHBBBBHHHBBBB", 18, 1, 0x200, 2, 0, 0, 64,
-                         0x28e9, 0x018a, 0x100, 1, 2, 3, 1)
+                         vendor, product, release, *numbers, 1)
     body = (struct.pack("<9B", 9, 4, 0, 0, 1, 2, 2, 1, 0)
             + bytes((5, 0x24, 0, 0x10, 1, 5, 0x24, 1, 0, 1, 4, 0x24, 2, 2, 5, 0x24, 6, 0, 1))
             + struct.pack("<BBBBHB", 7, 5, INTERRUPT_IN, 3, 8, 10)
@@ -252,20 +260,51 @@ def descriptors():
             + struct.pack("<BBBBHB", 7, 5, BULK_IN, 2, 64, 0))
     config = struct.pack("<BBHBBBBB", 9, 2, 9 + len(body), 2, 1, 0, 0x80, 50) + body
     result = {(1, 0): device, (2, 0): config, (3, 0): b"\x04\x03\x09\x04"}
-    for i, text in enumerate(("ANYCUBIC", "ACE", "1"), 1):
-        data = text.encode("utf-16-le")
-        result[3, i] = bytes((2 + len(data), 3)) + data
+    for i, text in enumerate(texts, 1):
+        if text:
+            data = text.encode("utf-16-le")
+            result[3, i] = bytes((2 + len(data), 3)) + data
     return result
 
 
 class UsbDevice:
-    def __init__(self, box, path, log):
-        self.box, self.path, self.log = box, path, log
-        self.descriptors = descriptors()
-        self.plugged = True     # the cable, for the viewer and the tests
+    """Subclasses say what it is, whether its cable is plugged in, and what it does with data."""
+    VENDOR = PRODUCT = RELEASE = 0
+    TEXTS = None, None, None
+
+    def __init__(self, clock, path, log):
+        self.clock, self.path, self.log = clock, path, log
+        self.descriptors = descriptors(self.VENDOR, self.PRODUCT, self.RELEASE, self.TEXTS)
         self.on_bus = False
         self.writer = None
-        self.ignored = False    # nobody asks, so it comes and goes
+
+    def plugged(self):
+        raise NotImplementedError
+
+    def handle(self, data):
+        """Data from the printer. The answer goes to self.answer(), now or later."""
+        raise NotImplementedError
+
+    def tick(self):
+        pass
+
+    def wants_to_leave(self):
+        """Why it leaves the USB bus by itself, to come back at once."""
+        return None
+
+    def arrived(self):
+        pass
+
+    def left(self, reason):
+        self.log("the %s leaves the USB bus: %s" % (self.TEXTS[1], reason))
+
+    def baud(self):
+        return struct.unpack_from("<I", self.line_coding)[0]
+
+    def answer(self, data):
+        if self.on_bus:
+            self.to_send += data
+            self.deliver()
 
     def send(self, kind, body=b"", packet_id=0):
         header = "<III" if kind == HELLO else "<IIQ"
@@ -279,8 +318,7 @@ class UsbDevice:
 
     def arrive(self):
         self.config, self.line_coding = 0, struct.pack("<IBBB", 115200, 0, 0, 8)
-        self.received, self.to_send, self.readers = b"", b"", []
-        self.last_request = self.box.clock.now()
+        self.to_send, self.readers = b"", []
         table = lambda default, **values: bytes(
             values.get("e%d" % i, default) for i in range(32))
         self.send(INTERFACES, struct.pack("<I", 2) + table(0, e1=1) + table(0, e0=2, e1=10)
@@ -290,33 +328,27 @@ class UsbDevice:
         self.send(ENDPOINTS, table(255, e0=0, e16=0, e3=2, e17=2, e18=3) + table(0, e18=10)
                   + table(0, e3=1, e17=1)
                   + struct.pack("<32H", *(sizes.get(i, 0) for i in range(32))))
-        self.send(CONNECT, struct.pack("<BBBBHHH", 1, 2, 0, 0, 0x28e9, 0x018a, 0x100))
+        self.send(CONNECT, struct.pack("<BBBBHHH", 1, 2, 0, 0, self.VENDOR, self.PRODUCT, self.RELEASE))
         self.on_bus = True
+        self.arrived()
 
     def leave(self, reason):
         self.send(DISCONNECT)
         self.on_bus = False
-        if not self.ignored:
-            self.log("the ACE leaves the USB bus: %s" % reason)
-        self.ignored = reason == "no request"
+        self.left(reason)
 
     async def supervise(self):
         while True:
+            if not self.on_bus and self.plugged():
+                self.arrive()
             await asyncio.sleep(0.05)
-            self.box.tick()
+            self.tick()
             if not self.on_bus:
                 continue
-            if not self.plugged:
-                self.leave("unplugged")
-            elif self.box.clock.now() - self.last_request > IDLE_LIMIT:
-                self.leave("no request")
-            else:
-                continue
-            await asyncio.sleep(AWAY)
-            while not self.plugged:
-                self.box.tick()     # its filament can still be in the head
-                await asyncio.sleep(0.1)
-            self.arrive()
+            reason = self.wants_to_leave() if self.plugged() else "unplugged"
+            if reason:
+                self.leave(reason)
+                await asyncio.sleep(AWAY)
 
     # Packets from QEMU
 
@@ -347,8 +379,7 @@ class UsbDevice:
             self.readers.append((packet_id, length))
         else:
             self.send_bulk(packet_id, endpoint, OK, length, stream=stream)
-            self.received += body[10:]
-            self.handle_requests()
+            self.handle(body[10:])
         self.deliver()
 
     def deliver(self):
@@ -356,21 +387,6 @@ class UsbDevice:
             packet_id, length = self.readers.pop(0)
             data, self.to_send = self.to_send[:length], self.to_send[length:]
             self.send_bulk(packet_id, BULK_IN, OK, len(data), data)
-
-    def handle_requests(self):
-        while (start := self.received.find(b"\xff\xaa")) >= 0:
-            if len(self.received) < start + 4:
-                return
-            end = start + 7 + struct.unpack_from("<H", self.received, start + 2)[0]
-            if len(self.received) < end:
-                return
-            frame, self.received = self.received[start:end], self.received[end:]
-            self.last_request = self.box.clock.now()
-            if self.ignored:
-                self.log("the ACE gets requests")
-                self.ignored = False
-            if crc16_mcrf4xx(frame[4:-3]) == struct.unpack("<H", frame[-3:-1])[0]:
-                self.to_send += self.box.answer(frame[4:-3])
 
     def packet(self, kind, packet_id, body):
         if kind == CONTROL:
@@ -396,12 +412,12 @@ class UsbDevice:
                     break
 
     async def run(self):
-        """Stays with QEMU, also when that starts again. The box has its own power."""
+        """Stays with QEMU, also when that starts again. A box has its own power."""
         while True:
             try:
                 reader, self.writer = await asyncio.open_unix_connection(self.path)
             except (FileNotFoundError, ConnectionRefusedError):
-                self.box.tick()
+                self.tick()
                 await asyncio.sleep(0.2)
                 continue
             supervisor = None
@@ -418,7 +434,6 @@ class UsbDevice:
                         if CAPABILITIES & ~theirs:
                             raise RuntimeError("this QEMU has an older usb-redir")
                         header = struct.Struct("<IIQ")
-                        self.arrive()
                         supervisor = asyncio.create_task(self.supervise())
                     elif self.on_bus:
                         self.packet(kind, packet_id, body)
@@ -429,3 +444,50 @@ class UsbDevice:
                 if supervisor:
                     supervisor.cancel()
                 self.writer.close()
+
+
+class AcePro(UsbDevice):
+    """An ACE Pro has the USB port in it."""
+    VENDOR, PRODUCT, RELEASE = 0x28e9, 0x018a, 0x100
+    TEXTS = "ANYCUBIC", "ACE", "1"
+
+    box = None
+
+    def __init__(self, *args):
+        super().__init__(*args)
+        self.ignored = False    # nobody asks, so it comes and goes
+
+    def plugged(self):
+        return self.box.plugged and self.box.generation == 1
+
+    def tick(self):
+        self.box.tick()         # also without the cable: its filament can still be in the head
+        if self.box.generation == 1:
+            self.box.on_bus = self.on_bus
+
+    def wants_to_leave(self):
+        return "no request" if self.clock.now() - self.last_request > IDLE_LIMIT else None
+
+    def arrived(self):
+        self.received, self.last_request = b"", self.clock.now()
+
+    def left(self, reason):
+        if not self.ignored:
+            super().left(reason)
+        self.ignored = reason == "no request"
+
+    def handle(self, data):
+        self.received += data
+        while (start := self.received.find(b"\xff\xaa")) >= 0:
+            if len(self.received) < start + 4:
+                return
+            end = start + 7 + struct.unpack_from("<H", self.received, start + 2)[0]
+            if len(self.received) < end:
+                return
+            frame, self.received = self.received[start:end], self.received[end:]
+            self.last_request = self.clock.now()
+            if self.ignored:
+                self.log("the ACE gets requests")
+                self.ignored = False
+            if crc16_mcrf4xx(frame[4:-3]) == struct.unpack("<H", frame[-3:-1])[0]:
+                self.answer(self.box.answer(frame[4:-3]))

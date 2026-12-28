@@ -1,7 +1,7 @@
 #!/bin/sh
-# One connection to an ACE Pro: ace-relay.sh NUMBER. socat runs this for every client on
-# port 7010 (the first ACE) and 7011 (the second one), with the TCP connection as stdin and
-# stdout.
+# One connection to an ACE: ace-relay.sh NUMBER, or ace-relay.sh bus. socat runs this for
+# every client on port 7010 (the first ACE Pro), 7011 (the second one) and 7012 (the cable of
+# one or two ACE 2 Pro), with the TCP connection as stdin and stdout.
 #
 # An ACE drops off the USB bus now and then and may come back under another
 # name, so it is looked up by its USB id each time. When it is gone, or goes
@@ -16,13 +16,13 @@
 number=$1
 places=${0%/*}/ace-places
 
-# "place tty" of each, the closest first: 1-1.3 ttyACM0
+# "place tty" of each with this USB id, the closest first: 1-1.3 ttyACM0
 find_boxes() {
     for tty in /sys/class/tty/ttyACM*; do
         # device is the USB interface, its parent the USB device
         read -r vendor < "$tty/device/../idVendor" || continue
         read -r product < "$tty/device/../idProduct" || continue
-        [ "$vendor:$product" = 28e9:018a ] || continue
+        [ "$vendor:$product" = "$1" ] || continue
         place=$(cd -P "$tty/device/.." && pwd) || continue
         echo "${place##*/} ${tty##*/}"
     done 2> /dev/null | awk '{
@@ -35,7 +35,14 @@ find_boxes() {
 # Sets tty to the one with this number, if it is there
 choose() {
     tty=
-    found=$(find_boxes)
+    if [ "$number" = bus ]; then
+        # Anycubic's cable from USB to RS-485. Its chip is a common one: whether there is an ACE
+        # 2 Pro behind it, only the answer to the server's question says
+        tty=$(find_boxes 1a86:55d3 | sed -n '1s/.* //p')
+        [ -n "$tty" ]
+        return
+    fi
+    found=$(find_boxes 28e9:018a)
     [ -n "$found" ] || return 1
     now=$(echo "$found" | cut -d " " -f 1)
     known=$(cat "$places" 2> /dev/null)
@@ -46,7 +53,7 @@ choose() {
         else
             # Somebody has changed the cables. Who is connected may have the wrong one now
             [ -z "$known" ] || for process in /proc/[0-9]*; do
-                ! tr '\0' ' ' < "$process/cmdline" 2> /dev/null | grep -q "FILE:/dev/ttyACM[0-9]*,rawer" ||
+                ! tr '\0' ' ' < "$process/cmdline" 2> /dev/null | grep -q "FILE:/dev/ttyACM[0-9]*,rawer,b115200" ||
                     kill "${process#/proc/}"
             done
             echo "$now" > "$places"
@@ -66,4 +73,6 @@ until choose; do
     tries=$((tries + 1))
     sleep 1
 done
-exec socat -d STDIO "FILE:/dev/$tty,rawer,b115200,clocal,hupcl=0,crtscts=0"
+speed=115200
+[ "$number" != bus ] || speed=230400
+exec socat -d STDIO "FILE:/dev/$tty,rawer,b$speed,clocal,hupcl=0,crtscts=0"

@@ -41,7 +41,7 @@ COPY --from=build /src/rinkhals/files/3-rinkhals/tools.sh /useremain/rinkhals/te
 COPY --from=build /src/kobra.dict /src/acepro/config/ /sim/reference/
 COPY --from=busybox /bin/busybox /sim/busybox
 COPY --from=busybox-sh /bin/busybox /sim/busybox-sh
-COPY tests/sim/printer/ /sim/
+COPY tests/sim/printer/ emulator/printer/ace.py emulator/printer/ace2.py /sim/
 COPY printer-app/90-lan-tunnel-k3m/ /useremain/home/rinkhals/apps/90-lan-tunnel-k3m/
 RUN /sim/install.sh
 ENTRYPOINT ["tini", "-g", "--", "/sim/boot.sh"]
