@@ -140,6 +140,11 @@ the same core. `socat` runs with the highest priority for that reason.
 - **On a printer:** idle, the CPU was 95 % free, and a ping took 0.6 ms, at most 1.2 ms. But two prints
   ended in their first minutes with "Timer too close": commands arrived about 100 ms late.
   The reason is not known. Tests were running on the server during the first one.
+- **In emulation:** up to app 0.7.0, the main MCU's answers sometimes took up to 162 ms when the server
+  looked for a box, because the programs that this starts on the printer had the same priority as the
+  MCUs. Homing then sometimes ended with "Communication timeout" or "Timer too close". Since 0.7.1 the
+  boxes have the normal priority, and no answer took longer than 28 ms. Whether this was also the reason
+  of the two prints is not known: the app of that day started less for a box.
 - **How to find out:** step 2, `top` and `bytes_retransmit`. Then step 6.
 - **Until then:** if it is not enough, switch off apps in Rinkhals that you do not
   need, first of all the camera.
