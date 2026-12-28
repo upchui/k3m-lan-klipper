@@ -250,6 +250,7 @@ def install(**options):
     def done():
         job = ask()["job"]
         return not job["running"] and job
+    wait("the page \"Setup\"", ask, 60)
     # After power-on the printer needs a while until it has a network
     wait("the printer's SSH", lambda: python(
         "klipper", "import socket; print(socket.create_connection(('printer', 22), 5).recv(3))"), 120)
