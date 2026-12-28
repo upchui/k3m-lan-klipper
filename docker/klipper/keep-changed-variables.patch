@@ -1,0 +1,30 @@
+Keep a variable that is changed while another one is saved.
+
+SAVE_VARIABLE writes the file in a thread, and Klipper goes on meanwhile. Then it read the
+file again, in place of all variables in memory. The ACE driver changes them there and writes
+them later, so what it had changed in that moment was lost: which spool is loaded, or
+a setting. See also ../../ace/keep-changed-variables.patch.
+
+Applies to Klipper3d/klipper, see versions.env for the commit.
+
+--- a/klippy/extras/save_variables.py
++++ b/klippy/extras/save_variables.py
+@@ -45,7 +45,9 @@
+             value = ast.literal_eval(value)
+         except ValueError as e:
+             raise gcmd.error("Unable to parse '%s' as a literal" % (value,))
+-        newvars = dict(self.allVariables)
++        # The file is not read again afterwards: others may change a value
++        # while it is written
++        newvars = self.allVariables = dict(self.allVariables)
+         newvars[varname] = value
+         # Write file
+         varfile = configparser.ConfigParser()
+@@ -61,7 +63,6 @@
+             msg = "Unable to save variable"
+             logging.exception(msg)
+             raise gcmd.error(msg)
+-        self.loadVariables()
+     def get_status(self, eventtime):
+         return {'variables': self.allVariables}
+ 

@@ -4,8 +4,8 @@
 # Takes ACEPRO's K3M files as they are and applies patches/*.patch. The patches
 # are the complete list of changes: serial devices, file paths, the ACE
 # switch, the first tool of a print, the switches for its calibration, how much is purged and
-# how that is thrown off, no line before a print, and a pause without filament. The printer's PID,
-# Z offset and skew stay at ACEPRO's values.
+# how that is thrown off, no line before a print, a pause without filament, no light, and room
+# above a high part. The printer's PID, Z offset and skew stay at ACEPRO's values.
 set -eu
 acepro=$1 mainsail_config=$2 out=$3
 here=$(cd "$(dirname "$0")" && pwd)

@@ -40,7 +40,9 @@ def filament(status, instances):
                              "remain_time": dryer.get("remain_time") or 0},
             "temp": round(box.get("temp") or 0), "slots": [slot(s) for s in box["slots"]],
             "humidity": 0, "filament_model": box.get("model") or "Anycubic Color Engine Pro"})
-    loaded = ace.get("current_index", -1) if boxes else -1
+    loaded = ace.get("current_index", -1)
+    if loaded // 4 not in [box["id"] for box in boxes]:     # the driver remembers it without its box
+        loaded = -1
     # The ACE driver only knows it while the ACE is switched on
     present = bool((status.get(SENSOR) or {}).get("filament_detected", ace.get("toolhead_sensor")))
     return {"auto_refill": int(bool(ace.get("endless_spool_enabled"))),

@@ -29,6 +29,8 @@ class Link:
                     self.receive(message)
                 elif not future.done():
                     future.set_result(message)
+                    # Who waits for it goes first: the next message may be a change of what it says
+                    await asyncio.sleep(0)
 
     def send(self, message):
         self.writer.write(json.dumps(message, ensure_ascii=False).encode() + END)

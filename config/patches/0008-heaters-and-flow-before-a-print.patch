@@ -41,14 +41,12 @@ for the mesh and the resonances, see docker/klipper/print_calibration.py.
    RESPOND TYPE=echo MSG="Nowait pre-heat for nozzle wipe"
    M104 S{WIPETEMP}
  
-@@ -921,6 +935,10 @@
+@@ -921,6 +935,8 @@
    {% else %}
      RESPOND TYPE=echo MSG="ACE: Purge skipped"
    {% endif %}
 +
-+  MOVE_FLUSH_POS
 +  PRINT_FLOW_CALIBRATION
-+  FLUSH_POOP
  
    RESPOND TYPE=echo MSG="Wipe nozzle after purge"
    NOZZLE_WIPE_SEQUENCE

@@ -25,12 +25,21 @@ PARALLEL = [(test_stack.EndToEnd.__name__, load(test_stack.EndToEnd)),
             (test_setup.Setup.__name__, load(test_setup.Setup)),
             (test_screen.Screen.__name__, load(test_screen.Screen)),
             (test_screen.Files.__name__, load(test_screen.Files)),
+            (test_screen.Commands.__name__, load(test_screen.Commands)),
             (test_app.Icon.__name__, load(test_app.Icon)),
             (test_live.Live.__name__, load(test_live.Live)),
             (test_config.Busy.__name__, load(test_config.Busy)),
+            (test_config.Flow.__name__, load(test_config.Flow)),
             (test_config.Config.__name__, load(test_config.Config))]
 PARALLEL += [("App", unittest.TestSuite([test])) for test in load(test_app.App)]
 ALONE = [(test_stack.Network.__name__, load(test_stack.Network))]
+
+# A class that is missing above would never run, and nobody would notice
+FOUND = sum(unittest.defaultTestLoader.loadTestsFromModule(module).countTestCases() for module in (
+    test_app, test_config, test_live, test_probe, test_screen, test_setup, test_stack))
+LISTED = sum(suite.countTestCases() for _, suite in PARALLEL + ALONE)
+if FOUND != LISTED:
+    sys.exit("tests/run.py: %d tests, but only %d of them are listed" % (FOUND, LISTED))
 
 
 def run(name, suite):

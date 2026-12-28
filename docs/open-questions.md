@@ -165,8 +165,6 @@ task. To be looked at with the printer:
 - `[heater_bed] min_temp: -200` switches off the check for a broken bed sensor. Anycubic
   has the same value.
 - `nozzle_diameter: 0.6`. Anycubic's own file says 0.4.
-- The start macro calls `nozzle_light_on`, which the K3M config does not define.
-  Klipper reports an unknown command and goes on.
 
 ### 13. Does the touchscreen work with the server's Klipper?
 

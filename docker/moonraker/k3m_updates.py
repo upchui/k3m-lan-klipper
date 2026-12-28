@@ -27,6 +27,7 @@ IMAGE_TYPE = "application/vnd.oci.image.manifest.v1+json, application/vnd.docker
 APP = pathlib.Path("/opt/printer_data/run/printer-app.json")
 CONFIG = pathlib.Path("/opt/printer_data/run/config-update.json")   # from config_update.py
 HOURS = 6
+AGAIN = 600     # seconds, after no answer
 
 
 def older(version, than):
@@ -73,7 +74,8 @@ class K3mUpdates:
                 self.asked = time.monotonic()
                 try:
                     self.newest = await self.look()
-                except (HTTPClientError, OSError, ValueError, KeyError, IndexError) as error:
+                except (HTTPClientError, OSError, ValueError, LookupError, TypeError) as error:
+                    self.asked -= HOURS * 3600 - AGAIN      # maybe the internet was not there yet
                     logging.info("k3m_updates: GitHub does not answer: %s", error)
         try:
             app = json.loads(await asyncio.to_thread(APP.read_text))

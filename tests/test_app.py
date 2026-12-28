@@ -48,7 +48,8 @@ class App(unittest.TestCase):
 
     def app(self, command):
         """Returns exit code and output."""
-        out = self.box.sh("cd /; %s/app.sh %s; echo \"exit $?\"" % (APP, command))
+        # 2>&1: else both come on lines of their own, in any order
+        out = self.box.sh("cd /; %s/app.sh %s 2>&1; echo \"exit $?\"" % (APP, command))
         code = re.search(r"exit (\d+)\n$", out)
         self.assertTrue(code, "no exit code in " + repr(out))
         return int(code[1]), out[:code.start()]

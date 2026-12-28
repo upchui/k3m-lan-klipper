@@ -1,0 +1,36 @@
+Save what a variable is now, not what it was when the driver began to save.
+
+Klipper goes on while each variable is written. One that was changed meanwhile got its old
+value back. See also ../docker/klipper/keep-changed-variables.patch.
+
+Applies to Kobra-S1/ACEPRO, see versions.env for the commit.
+
+--- a/extras/ace/persistent_state.py
++++ b/extras/ace/persistent_state.py
+@@ -177,19 +177,22 @@
+         if not self._dirty:
+             return
+ 
+-        variables = self._variables()
+         for varname in list(self._dirty):
+-            value = variables.get(varname)
++            # Others may have changed or removed it while the last one was written, and
++            # may change this one while it is written
++            if varname not in self._dirty:
++                continue
++            value = self._variables().get(varname)
++            self._dirty.discard(varname)
+             try:
+                 self._write_to_disk(varname, value)
+             except Exception:
++                self._dirty.add(varname)
+                 # Stays dirty: the next flush, or flush_direct at
+                 # shutdown, writes it.
+                 logging.exception(
+                     "ACE: Failed to flush variable %s", varname
+                 )
+-                continue
+-            self._dirty.discard(varname)
+ 
+     def remove_keys(self, varnames):
+         """Delete variables from RAM and from ``saved_variables.cfg``.

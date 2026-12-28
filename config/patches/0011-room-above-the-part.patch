@@ -1,0 +1,44 @@
+The end of a print, a pause and a cancel lift the head by 3 mm, and the cutter by 4 more. Above
+a part that is almost as high as the printer that is an error, and the macro ended before it had
+turned the heaters off. So lift only as far as there is room.
+
+--- a/config/printer_K3M.cfg
++++ b/config/printer_K3M.cfg
+@@ -544,7 +544,7 @@
+     
+     # Small Z hop for clearance
+     G91
+-    G1 Z4 F4800
++    G1 Z{[4, printer.toolhead.axis_maximum.z - printer.toolhead.position.z]|min|round(3, 'floor')} F4800
+     G90
+     M400
+     # Making the cut 
+@@ -658,7 +658,7 @@
+     {% if 'z' in homed %}
+         {action_respond_info("ACE[M]: CANCEL_PRINT, lifting Z")}
+         G91
+-        G1 Z3 F600
++        G1 Z{[3, printer.toolhead.axis_maximum.z - printer.toolhead.position.z]|min|round(3, 'floor')} F600
+         G90
+     {% endif %}
+ 
+@@ -696,7 +696,7 @@
+     
+     {action_respond_info("PRINT_END, lifting z")}
+     G91
+-    G1 Z3 F600
++    G1 Z{[3, printer.toolhead.axis_maximum.z - printer.toolhead.position.z]|min|round(3, 'floor')} F600
+     G90
+         {% if printer["output_pin ACE_Pro"] is defined and printer["output_pin ACE_Pro"].value %}
+             _ACE_HANDLE_PRINT_END CUT_TIP={do_cut}
+--- a/config/printer_generic_macros.cfg
++++ b/config/printer_generic_macros.cfg
+@@ -98,7 +98,7 @@
+       {% endif %}
+       
+       G91
+-      G1 Z3 F1500 # Lift nozzle before moving (25mm/s)
++      G1 Z{[0, [3, printer.toolhead.axis_maximum.z - printer.toolhead.position.z - 4 * cut_filament]|min]|max|round(3, 'floor')} F1500 # Lift nozzle before moving (25mm/s)
+       G90
+       
+       TO_THROW_POSITION

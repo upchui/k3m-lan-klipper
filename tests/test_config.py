@@ -14,9 +14,50 @@ import harness
 
 sys.path.insert(0, str(harness.ROOT / "docker/klipper"))
 import config_update
+import flow_calibration
+import print_first_tool
 import reconnect
 
 SIM, KLIPPER = "k3m-lan-klipper/sim", "ghcr.io/upchui/k3m-lan-klipper/klipper"
+
+
+# Runs in Klipper's image: Klipper's file with variables, and what the ACE driver does with them. While
+# something is written, whatever is in "meanwhile" happens
+VARIABLES = """
+import importlib.util, os, shlex, types
+meanwhile = []
+def load(path):
+    spec = importlib.util.spec_from_file_location("module", "/opt/klipper/klippy/extras/" + path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+def submit(call, *args):
+    result = call(*args)
+    if meanwhile:
+        meanwhile.pop(0)()
+    return result
+commands, objects = {}, {}
+def run(script):
+    name, *rest = shlex.split(script)
+    commands[name](types.SimpleNamespace(get=dict(p.split("=", 1) for p in rest).get, error=RuntimeError))
+gcode = objects["gcode"] = types.SimpleNamespace(
+    run_script_from_command=run, register_command=lambda name, call, desc=None: commands.update({name: call}))
+printer = types.SimpleNamespace(
+    command_error=RuntimeError, lookup_object=lambda name, default=None: objects.get(name, default),
+    load_object=lambda config, name: types.SimpleNamespace(
+        allocate_executor=lambda name: types.SimpleNamespace(submit=submit)))
+config = types.SimpleNamespace(get_printer=lambda: printer, get=lambda name: "/tmp/variables.cfg", error=RuntimeError)
+def store():
+    objects["save_variables"] = load("save_variables.py").SaveVariables(config)
+store()
+state = load("ace/persistent_state.py").PersistentState(printer, gcode)
+def check(**expected):
+    for place in "memory", "file":
+        found = {name: state.get(name) for name in expected}
+        assert found == expected, (place, found, expected)
+        state.flush()
+        store()
+"""
 
 
 def cat(image, path):
@@ -46,6 +87,18 @@ class Config(unittest.TestCase):
                        if line[0] in "+-"]
                 for name in {**old, **new} if old.get(name) != new.get(name)}
 
+    def test_a_variable_that_is_changed_while_another_one_is_saved(self):
+        """The driver had lost which spool is loaded, or a setting, if that changed in this moment."""
+        for name, script in (
+                ("by Klipper", "state.set('b', 1); meanwhile.append(lambda: state.set('b', 2))\n"
+                               "run('SAVE_VARIABLE VARIABLE=a VALUE=1'); check(a=1, b=2)"),
+                ("by the driver", "state.set('a', 1); state.set('b', 1)\n"
+                                  "meanwhile.append(lambda: (state.set('a', 2), state.set('b', 2)))\n"
+                                  "state.flush(); check(a=2, b=2)")):
+            with self.subTest(name):
+                harness.run("docker", "run", "--rm", "--network", "none", "--entrypoint", "/opt/venv/bin/python",
+                            KLIPPER, "-c", VARIABLES + script)
+
     def test_only_a_few_parts_differ_from_upstream(self):
         changes = self.changes("printer_K3M.cfg", "printer.cfg")
         macros = {name[len("gcode_macro "):] for name in changes if name.startswith("gcode_macro ")}
@@ -55,7 +108,9 @@ class Config(unittest.TestCase):
             "_ACE_PURGE", "_RESUME_PURGE", "RESUME_NOZZLE_WIPE_SEQUENCE", "_PRIME_NOZZLE",
             # The start of a print
             "G9111", "_FILAMENT_AT_START", "_PAUSE_WITHOUT_FILAMENT",
-            "_FILAMENT_INSERTED"}, macros)
+            "_FILAMENT_INSERTED",
+            # Room above a high part
+            "CANCEL_PRINT", "PRINT_END"}, macros)
         # What happens without filament
         self.assertEqual(["gcode:"], [line[2:] for line in changes.pop("delayed_gcode _WAIT_FOR_FILAMENT")][:1])
         sensor = changes.pop("filament_tracker filament_runout_nozzle")
@@ -85,6 +140,13 @@ class Config(unittest.TestCase):
                           "SET_TMC_CURRENT STEPPER=stepper_x CURRENT={motor.run_current}"
                           " HOLDCURRENT={motor.hold_current}"], currents)
 
+    def test_a_print_starts_without_detours(self):
+        """Filament is thrown off once, by _PRIME_NOZZLE or by the calibration that has used some.
+        And every command is known: Klipper only says so when it is not."""
+        config = self.sections(KLIPPER, "/opt/default-config/printer.cfg")
+        self.assertNotIn("FLUSH_POOP", config["gcode_macro G9111"])
+        self.assertNotIn("nozzle_light_on", config["gcode_macro G9111"])
+
     def test_the_other_files(self):
         self.assertEqual({
             "output_pin ACE_Pro": ["- value: 1", "+ value: 0"],
@@ -94,7 +156,7 @@ class Config(unittest.TestCase):
         }, self.changes("ace_K3M.cfg", "ace_K3M.cfg"))
         self.assertEqual({}, self.changes("ace_macros_generic.cfg", "ace_macros_generic.cfg"))
         self.assertEqual(
-            {"gcode_macro PURGE_IN_CHUNKS", "gcode_macro LOAD_FILAMENT"},
+            {"gcode_macro PURGE_IN_CHUNKS", "gcode_macro LOAD_FILAMENT", "gcode_macro PAUSE"},
             set(self.changes("printer_generic_macros.cfg", "printer_generic_macros.cfg")))
 
     def test_loads_for_a_kobra_mcu(self):
@@ -170,7 +232,33 @@ class Config(unittest.TestCase):
         self.assertEqual(["Y"], merge("a c", "a X c", "a Y c")[1])
         self.assertEqual("a c Y".split(), merge("a b c", "a c", "a b c Y")[0])
 
+
+class Things:
+    """As much of Klipper as print_first_tool.py needs."""
+    def __init__(self, **objects):
+        self.objects = objects
+
+    def get_printer(self):
+        return self
+
+    def load_object(self, _config, name):
+        return self.objects[name]
+
+    def lookup_object(self, name, default=None):
+        return self.objects.get(name, default)
+
+
 class Busy(unittest.TestCase):
+    def test_the_spool_of_a_box_that_is_gone(self):
+        """A file with one color starts with the loaded spool, but not with one of a missing box."""
+        with tempfile.NamedTemporaryFile(suffix=".gcode") as file:
+            for index, boxes, expected in (2, 1, 2), (4, 2, 4), (4, 1, 0), (-1, 1, 0):
+                ace = mock.Mock(get_status=lambda _, index=index: {"current_index": index})
+                first = print_first_tool.PrintFirstTool(Things(
+                    virtual_sdcard=mock.Mock(file_path=lambda: file.name), ace=ace,
+                    **{"ace_instance_%d" % i: True for i in range(boxes)}))
+                self.assertEqual({"tool": expected}, first.get_status(0), (index, boxes))
+
     def test_others_wait_for_klipper_already(self):
         """The setup page gave up at once, and an installation ended with "internal"."""
         with tempfile.TemporaryDirectory() as folder, socket.socket(socket.AF_UNIX) as server:
@@ -186,6 +274,37 @@ class Busy(unittest.TestCase):
                 timer.start()
                 reconnect.Klipper().socket.close()
                 timer.join()
+
+
+class Flow(unittest.TestCase):
+    def measure(self, gaps):
+        """How often it measures one value, if so many times in a row a part does not arrive."""
+        flow = object.__new__(flow_calibration.FlowCalibration)
+        flow.printer, flow.extruder, flow.toolhead = mock.MagicMock(), mock.Mock(), mock.Mock()
+        ends = [0.4, 1.0, 1.4]
+        flow.toolhead.get_position = lambda: [0., 0., 0., 0.]
+        flow.toolhead.register_lookahead_callback = lambda call: call(
+            ends[(flow.toolhead.manual_move.call_count - 1) % 3])
+
+        def arrive():
+            tries = flow.toolhead.wait_moves.call_count
+            flow.samples += [(i / 200, 20000 if 80 <= i < 200 else 10000) for i in range(280)
+                             if tries > gaps or not 85 < i < 105]
+        flow.toolhead.wait_moves.side_effect = arrive
+        try:
+            self.assertAlmostEqual(0, flow.measure(.04, 3.))
+        finally:
+            self.tries = flow.toolhead.wait_moves.call_count
+
+    def test_a_gap_in_the_measurements(self):
+        """One short delay on the network ended the whole calibration."""
+        for gaps in 0, 1, 3:
+            self.measure(gaps)
+            self.assertEqual(gaps + 1, self.tries)
+        with self.assertRaisesRegex(flow_calibration.NotFound, "missing"):
+            self.measure(100)
+        self.assertEqual(flow_calibration.TRIES, self.tries)
+
 
 if __name__ == "__main__":
     unittest.main()

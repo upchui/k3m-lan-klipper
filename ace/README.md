@@ -26,7 +26,8 @@ There are two ways to connect the ACE Pro (gen 1) to a Klipper on the server:
 computer's USB serial ports. The end of a tunnel is a plain PTY and never
 appears there. The patch adds the paths of both ACEs to that list, described like an
 ACE, while they exist. How many there are finds
-[ace_watch.py](../docker/klipper/ace_watch.py): it asks each line, and only an ACE answers. Everything else in the driver stays as it is. As
+[ace_watch.py](../docker/klipper/ace_watch.py): it asks each line, and only an ACE answers. Everything else in the driver stays as it is, except for a fault that has
+nothing to do with the connection: [keep-changed-variables.patch](keep-changed-variables.patch). As
 there is no USB description to detect the generation from, `ace_K3M.cfg` names
 the protocol: `ace1_json`.
 

@@ -3,12 +3,14 @@ free, so a small client asks what gkapi asks, on the socket where it asks GoKlip
 import asyncio
 import importlib.util
 import json
+import os
 import pathlib
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 import harness
 
@@ -178,6 +180,35 @@ class Files(unittest.TestCase):
         self.assertEqual("printing", state(stats=dict(print_duration=3)))
         self.assertEqual("printing", state(virtual_sdcard=dict(file_position=len(FILE))))
 
+    def test_the_same_name_again(self):
+        """Sliced once more and sent with the same name: the screen showed the layers of the old one."""
+        path = self.file(FILE)
+        shown = program.Print()
+        with mock.patch.object(program.store, "GCODES", self.folder):
+            asyncio.run(shown.follow("a.gcode"))
+            first = shown.file
+            asyncio.run(shown.follow("a.gcode"))
+            self.assertIs(first, shown.file)        # read only once
+            path.write_text(FILE + ";LAYER_CHANGE\nG1 X1\n")
+            os.utime(path, (2e9, 2e9))
+            asyncio.run(shown.follow("a.gcode"))
+            self.assertEqual(len(first.layers) + 1, len(shown.file.layers))
+            last = shown.file
+            path.unlink()
+            asyncio.run(shown.follow("a.gcode"))
+            self.assertIs(last, shown.file)
+            asyncio.run(shown.follow(""))
+            self.assertIsNone(shown.file)
+
+    def test_the_loaded_spool_of_a_box_that_is_gone(self):
+        def loaded(index, boxes):
+            box = {"connection_state": "connected", "slots": []}
+            now = {"ace": {"ace_pro_enabled": True, "current_index": index},
+                   **{"ace_instance_%d" % i: box for i in boxes}}
+            return status.filament(now, boxes)["current_filament"]
+        self.assertEqual(["1-0", "", "0-3", "", ""], [
+            loaded(4, [0, 1]), loaded(4, [0]), loaded(3, [0]), loaded(-1, [0]), loaded(2, [])])
+
 
 class Klipper:
     """Notes what it shall do."""
@@ -322,6 +353,60 @@ class Commands(unittest.TestCase):
         self.klipper.objects["ace"] = {"ace_pro_enabled": True}
         self.ask("filament_hub/get_config")
         self.assertEqual(1, self.sent[-1]["result"]["runout_detect"])
+
+    def test_the_buttons_on_the_page_of_a_file(self):
+        """The screen sends "Leveling" by itself when the page opens, always as on.
+        "Flow-calibration" is off at first, and is only sent when somebody presses it."""
+        async def prepare(path, box):
+            return "a.gcode"
+        self.screen.files = mock.Mock(prepare=prepare)
+        page, leveling, flow = ("level/auto_level", 1), "level/auto_level", "flow/flow_cali"
+        for pressed, expected in (
+                ([page], []), ([page, (flow, 1)], ["FLOW=1"]), ([page, (flow, 1), (flow, 0)], ["FLOW=0"]),
+                ([page, (flow, 1), page], ["FLOW=1"]), ([page, (leveling, 0)], ["BED_MESH=0"]),
+                ([page, (leveling, 0), (leveling, 1)], ["BED_MESH=1"])):
+            for method, state in pressed:
+                self.ask(method, S=state)
+            print_it = 'SDCARD_PRINT_FILE FILENAME="a.gcode"'
+            self.assertEqual(["NEXT_PRINT_CALIBRATION " + choice for choice in expected] + [print_it],
+                             self.script(print_it), pressed)
+            self.assertEqual([print_it], self.script(print_it), "only for one print")
+
+    def test_a_print_from_mainsail_ends_the_choice(self):
+        """After it, the screen shows its buttons as at first."""
+        async def follow():
+            for state in "printing", "complete":
+                self.klipper.objects["print_stats"] = {"state": state}
+                await asyncio.sleep(.02)
+                kept.append(dict(self.screen.calibration))
+        async def both():
+            report = asyncio.create_task(self.screen.report())
+            await follow()
+            report.cancel()
+        kept = []
+        self.ask("flow/flow_cali", S=1)
+        with mock.patch.object(program, "EVERY", .001):
+            asyncio.run(both())
+        self.assertEqual([{"FLOW": 1}, {}], kept)
+
+    def test_a_change_right_after_the_first_values(self):
+        """Both may arrive in one piece. The change is newer, but the values were stored after it."""
+        async def both():
+            klipper, reader = program.Klipper(), asyncio.StreamReader()
+            klipper.link = program.link.Link(reader, mock.Mock(), klipper.receive)
+            tasks = [asyncio.create_task(klipper.link.read()), asyncio.create_task(klipper.subscribe())]
+            for messages in (
+                    [{"id": 1, "result": {"objects": ["fan"]}}],
+                    [{"id": 2, "result": {"status": {"fan": {"speed": 0}}}},
+                     {"method": "status", "params": {"status": {"fan": {"speed": .5}}}}],
+                    [{"id": 3, "result": {}}]):
+                await asyncio.sleep(.01)    # for the question
+                reader.feed_data(b"".join(json.dumps(m).encode() + b"\3" for m in messages))
+            await asyncio.wait_for(tasks[1], 5)
+            reader.feed_eof()
+            await tasks[0]
+            return klipper.status
+        self.assertEqual({"fan": {"speed": .5}}, asyncio.run(both()))
 
     def test_what_is_not_possible(self):
         for request in dict(method="gcode/script", script="M9960"), dict(method="ota/start"):
@@ -681,6 +766,7 @@ class Screen(unittest.TestCase):
         # Klipper itself forgets the switches when it starts again
         self.stack.gcode("SET_PIN PIN=Bed_Mesh_Before_Print VALUE=0\n"
                          "SET_PIN PIN=Resonance_Test_Before_Print VALUE=1")
+        time.sleep(1)       # it is written in the background
         values = json.loads(self.stack.exec("klipper", "cat", kept))
         self.assertEqual({"bed_mesh": False, "resonance": True, "pid": False, "flow": False}, values["switches"])
         shaper = self.stack.query("configfile")["settings"]["input_shaper"]
@@ -696,6 +782,18 @@ class Screen(unittest.TestCase):
         time.sleep(1)
         self.stack.wait_state("ready")
         self.assertEqual([0, 1], [self.stack.query(name)["value"] for name in switches])
+        # Deleted in Mainsail, the print after that measures a new one, also after a restart
+        self.stack.gcode('BED_MESH_PROFILE REMOVE="whole-bed"')
+        for restarted in False, True:
+            before = len(self.stack.klippy_log())
+            with self.assertRaisesRegex(RuntimeError, "Must home"):
+                self.stack.gcode("PRINT_BED_MESH BEDTEMP=60")
+            self.assertIn("no mesh of the bed yet", self.stack.klippy_log()[before:])
+            if restarted:
+                self.write("klipper", kept, json.dumps(values))
+            self.stack.gcode("RESTART")
+            time.sleep(1)
+            self.stack.wait_state("ready")
         self.assertEqual(["whole-bed"], list(self.stack.query("bed_mesh")["profiles"]))
         self.assertEqual("whole-bed", self.stack.query("bed_mesh")["profile_name"], "not active")
         self.stack.gcode("BED_MESH_CLEAR")
@@ -766,6 +864,18 @@ class Screen(unittest.TestCase):
             self.assertEqual("complete", self.stack.query("print_stats")["state"])
             self.assertEqual(expected, self.stack.query("extruder")["pressure_advance"])
             self.assertNotIn("Doing it this one time", self.stack.klippy_log()[before:])
+
+    def test_9c_the_end_of_a_part_as_high_as_the_printer(self):
+        """There is no room to lift the head as far as usual. The heaters go off all the same."""
+        self.stack.gcode("SET_PIN PIN=ACE_Pro VALUE=0")
+        highest = self.stack.query("toolhead")["axis_maximum"][2]
+        for command, height in (("PRINT_END", highest - 1), ("PRINT_END", highest), ("PRINT_END", highest - 1.2348),
+                                ("CANCEL_PRINT", highest - 1.2348),
+                                ("PAUSE\nPAUSE CUT_FILAMENT=1\nCANCEL_PRINT", highest - 1.2348)):
+            self.stack.gcode("G28 X Y\nSET_KINEMATIC_POSITION Z=%.4f\nM140 S50" % height)
+            self.stack.gcode(command)
+            self.assertEqual(0, self.stack.query("heater_bed")["target"], (command, height))
+        self.stack.gcode("CLEAR_PAUSE")
 
 
 if __name__ == "__main__":

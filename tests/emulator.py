@@ -113,6 +113,8 @@ while left:
 TAP = SCREEN + """
 import time
 u, v = map(int, sys.argv[1:])
+s.write(struct.pack(">BBHi", 2, 0, 1, 0))   # the printer only feels a finger of somebody who looks
+s.write(struct.pack(">BBHHHH", 3, 0, 0, 0, width, height))
 for down in 1, 0:
     s.write(struct.pack(">BBHH", 5, down, v, height - 1 - u))
     time.sleep(0.25)

@@ -125,6 +125,7 @@ beside Moonraker: prints do not depend on it, and Klipper cannot tell who has pr
 - **Leveling:** the screen sends the state of this button when the page of a file opens, and
   when it is pressed. At first it is always on, and that is nobody's wish: then the switch in
   Mainsail decides. Off, or off and on again, counts for the next print from the screen only.
+  "Flow-calibration" is off at first and only sent when it is pressed, so each press counts.
 - **Errors:** the screen looks for certain words of GoKlipper in an error, other ones for each
   kind of request. It shows a window if it finds them, and else may wait forever. `words.py` puts
   them in front of Klipper's message. For homing there are none in the answer: that error is

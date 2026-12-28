@@ -4,6 +4,7 @@ Make Klipper's Linux host MCU behave like a chip on a serial port:
 - it has the "reset" command that the Kobra firmware has
 - it steps with the same routine as the Kobra firmware (step on both edges)
 - the stand-ins for the Anycubic sensors are compiled in
+- it only stops when the computer has had no time for it for 2 seconds, not 0.1
 
 --- a/src/Kconfig
 +++ b/src/Kconfig
@@ -202,3 +203,14 @@ Make Klipper's Linux host MCU behave like a chip on a serial port:
  
  flash: $(OUT)klipper.elf
  	@echo "  Flashing"
+--- a/src/linux/timer.c
++++ b/src/linux/timer.c
+@@ -158,7 +158,7 @@
+
+         if (unlikely(!repeat_count)) {
+             // Check if there are too many repeat timers
+-            if (diff < (int32_t)(-timer_from_us(100000)))
++            if (diff < (int32_t)(-timer_from_us(2000000)))
+                 try_shutdown("Rescheduled timer in the past");
+             if (sched_check_set_tasks_busy())
+                 return;

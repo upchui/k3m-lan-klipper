@@ -28,10 +28,16 @@ tunnel.sh mcu 7003 &
 tunnel.sh nozzle_mcu 7005 &
 tunnel.sh ace 7010 &
 tunnel.sh ace2 7011 & # a second one that is plugged into the first
-/opt/venv/bin/python /usr/local/bin/reconnect.py &
+while :; do
+    /opt/venv/bin/python /usr/local/bin/reconnect.py || true
+    sleep 5
+done &
 # How many ACEs there were last, so that Klipper need not restart for a second one each time
 ln -sfn "$data/run/ace-count" /run/k3m/ace-count
-/opt/venv/bin/python /usr/local/bin/ace_watch.py &
+while :; do
+    /opt/venv/bin/python /usr/local/bin/ace_watch.py || true
+    sleep 5
+done &
 # The printer's screen. Klipper goes first: it has to be in time, the screen does not
 while :; do
     read_settings

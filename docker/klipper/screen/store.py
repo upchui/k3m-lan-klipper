@@ -5,6 +5,7 @@ server gets a short form there, which moves nothing. And what is only on the
 printer is copied into a folder of the server before Klipper prints it.
 """
 import asyncio
+import contextlib
 import json
 import os
 import pathlib
@@ -72,7 +73,8 @@ class Store:
             for name in names:
                 path = pathlib.Path(place, name)
                 if name.endswith(".gcode") and not name.startswith("."):
-                    found[str(path.relative_to(GCODES))] = int(path.stat().st_mtime)
+                    with contextlib.suppress(OSError):  # a link to nowhere, or just deleted
+                        found[str(path.relative_to(GCODES))] = int(path.stat().st_mtime)
         newest = sorted(found, key=found.get, reverse=True)[:NEWEST]
         return {name: found[name] for name in newest}
 

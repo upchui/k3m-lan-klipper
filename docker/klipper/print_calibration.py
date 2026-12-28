@@ -24,6 +24,7 @@ import json
 import logging
 import os
 import re
+import threading
 
 from . import heaters
 
@@ -77,13 +78,15 @@ class PrintCalibration:
         self.pid, self.flow = kept.get("pid", {}), kept.get("flow", {})
         self.next, self.now = {}, {}
         self.used = None        # whose pressure advance is active, if it was measured
+        self.unsaved, self.writer, self.writing = None, None, threading.Lock()
         self.printer.lookup_object("pins").register_chip("print_calibration", self)
         # Everybody's calibration counts, also the one from Mainsail or from the screen
         self.originals = {}
         for name, method in (("BED_MESH_CALIBRATE", self.cmd_BED_MESH_CALIBRATE),
                              ("SHAPER_CALIBRATE", self.cmd_SHAPER_CALIBRATE),
                              ("PID_CALIBRATE", self.cmd_PID_CALIBRATE),
-                             ("FLOW_CALIBRATE", self.cmd_FLOW_CALIBRATE)):
+                             ("FLOW_CALIBRATE", self.cmd_FLOW_CALIBRATE),
+                             ("BED_MESH_PROFILE", self.cmd_BED_MESH_PROFILE)):
             text = self.gcode.gcode_help.get(name)
             self.originals[name] = self.gcode.register_command(name, None)
             self.gcode.register_command(name, method, desc=text)
@@ -92,6 +95,7 @@ class PrintCalibration:
             self.gcode.register_command(name, getattr(self, "cmd_" + name))
         self.printer.register_event_handler("klippy:connect", self.connect)
         self.printer.register_event_handler("klippy:ready", self.ready)
+        self.printer.register_event_handler("klippy:disconnect", self.finish_writing)
         self.printer.register_event_handler("virtual_sdcard:reset_file", self.new_file)
 
     def setup_pin(self, pin_type, pin_params):
@@ -157,12 +161,30 @@ class PrintCalibration:
     def save(self):
         kept = {"switches": self.usual, "mesh": self.mesh, "resonance": self.resonance,
                 "pid": self.pid, "flow": self.flow}
-        with open(self.path + ".new", "w") as f:
-            json.dump(kept, f, indent=1)
-            # Else a server that loses its power now may have an empty file afterwards
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(self.path + ".new", self.path)
+        self.unsaved = json.dumps(kept, indent=1)
+        # A busy disk may need seconds for it. Klipper must not wait for that while it prints
+        self.writer = threading.Thread(target=self.write)
+        self.writer.start()
+
+    def write(self):
+        with self.writing:
+            text, self.unsaved = self.unsaved, None
+            if text is None:    # an earlier one has written this already
+                return
+            try:
+                with open(self.path + ".new", "w") as f:
+                    f.write(text)
+                    # Else a server that loses its power now may have an empty file afterwards
+                    f.flush()
+                    os.fsync(f.fileno())
+                os.replace(self.path + ".new", self.path)
+            except OSError:
+                logging.exception("print_calibration: %s cannot be written", self.path)
+
+    def finish_writing(self):
+        """The next start reads the file."""
+        if self.writer:
+            self.writer.join()
 
     def offer_mesh(self):
         if self.mesh:
@@ -192,9 +214,12 @@ class PrintCalibration:
         elif self.mesh or saved in self.bed_mesh.pmgr.profiles:
             # One with the name of this temperature is from ACEPRO's G9111, or saved by hand
             name = KEPT if self.mesh else saved
-            gcmd.respond_info("The bed is not measured, using the mesh '%s'" % name)
-            self.bed_mesh.pmgr.load_profile(name)
-            return
+            try:
+                self.bed_mesh.pmgr.load_profile(name)
+                gcmd.respond_info("The bed is not measured, using the mesh '%s'" % name)
+                return
+            except self.gcode.error as error:
+                gcmd.respond_info("The mesh '%s' cannot be used, measuring the bed: %s" % (name, error))
         else:
             gcmd.respond_info("There is no mesh of the bed yet. Measuring it this one time")
         # Always the whole bed, so that the next print can use it wherever it is
@@ -266,7 +291,13 @@ class PrintCalibration:
         else:
             gcmd.respond_info("There is no flow calibration of %s yet. Doing it this one time" % material)
         try:
-            self.gcode.run_script_from_command("FLOW_CALIBRATE")
+            # To where filament may fall down, and nothing of it stays at the nozzle
+            self.gcode.run_script_from_command("MOVE_FLUSH_POS")
+            try:
+                self.gcode.run_script_from_command("FLOW_CALIBRATE")
+            finally:
+                if not self.printer.is_shutdown():
+                    self.gcode.run_script_from_command("FLUSH_POOP")
         except self.gcode.error as error:
             # A print is possible without it: then with the last one, or with the file's value
             if self.printer.is_shutdown():
@@ -328,6 +359,13 @@ class PrintCalibration:
             self.mesh = {"points": [list(line) for line in mesh.get_probed_matrix()],
                          "mesh_params": dict(mesh.get_mesh_params())}
             self.offer_mesh()
+            self.save()
+
+    def cmd_BED_MESH_PROFILE(self, gcmd):
+        """Who deletes the kept mesh in Mainsail wants the next print to measure a new one."""
+        self.originals["BED_MESH_PROFILE"](gcmd)
+        if self.mesh and KEPT not in self.bed_mesh.pmgr.profiles:
+            self.mesh = None
             self.save()
 
     def cmd_SHAPER_CALIBRATE(self, gcmd):

@@ -26,6 +26,7 @@ PERIOD = 0.005          # s between measurements
 COARSE = 0.0, 0.02, 0.04, 0.06, 0.08
 FINE = -0.010, -0.005, 0.0, 0.005, 0.010
 HIGHEST = 0.12
+TRIES = 4               # for each value
 WEAKEST = 1000          # counts of the gauge between slow and fast, its noise is about 100
 # Klipper only uses pressure advance while the head moves too
 WAY = 1. / 18           # mm per mm of filament
@@ -33,6 +34,10 @@ WAY = 1. / 18           # mm per mm of filament
 
 class NotFound(Exception):
     pass
+
+
+class Gap(NotFound):
+    """Measurements came late, or not at all. A moment without the network is enough."""
 
 
 def mean(values):
@@ -49,7 +54,7 @@ def lead(samples, start, end):
     def level(first, last):
         values = [value for time, value in samples if first <= time <= last]
         if len(values) < 5:
-            raise NotFound("measurements are missing")
+            raise Gap("measurements are missing")
         return mean(values)
     before = level(start - SETTLED, start - 0.02)
     fast = level(end - SETTLED, end - 0.02)
@@ -106,6 +111,15 @@ class FlowCalibration:
 
     def measure(self, value, speed):
         """Returns the lead with this pressure advance."""
+        for left in reversed(range(TRIES)):
+            try:
+                return self.measure_once(value, speed)
+            except Gap as error:
+                logging.info("flow_calibration: %.4f: %s", value, error)
+                if not left:
+                    raise
+
+    def measure_once(self, value, speed):
         self.extruder._set_pressure_advance(value, SMOOTH_TIME)
         self.samples, times = [], []
         for pace, seconds in (SLOW, SLOW_TIME), (speed, FAST_TIME), (SLOW, SLOW_TIME):

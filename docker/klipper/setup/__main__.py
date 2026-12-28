@@ -9,6 +9,7 @@ because the printer has to accept the very address that the tunnel comes from: a
 connection from this container it sees that address.
 """
 import asyncio
+import contextlib
 import io
 import json
 import os
@@ -89,7 +90,8 @@ def renew_lines():
         except (OSError, ValueError):
             continue
         if command[0] == "socat" or "/opt/screen" in command:
-            os.kill(int(process.name), 15)
+            with contextlib.suppress(ProcessLookupError):   # it has just ended by itself
+                os.kill(int(process.name), 15)
 
 
 def pid_values(text):
@@ -326,12 +328,12 @@ class Job:
 
     async def restart_klipper(self):
         """It may be starting right now, because the line to the printer has just ended. Then
-        nobody listens for a moment, and it may have read the old config."""
+        nobody listens or answers for a moment, and it may have read the old config."""
         end = time.monotonic() + 30
         while True:
             try:
                 return await asyncio.to_thread(klipper, "gcode/restart")
-            except (ConnectionRefusedError, FileNotFoundError):
+            except OSError:
                 if time.monotonic() > end:
                     raise
             await asyncio.sleep(0.5)

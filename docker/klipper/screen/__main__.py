@@ -107,9 +107,16 @@ class Klipper:
         """Its objects are only there when it has read its config."""
         known = None
         while True:
-            state = (await self.call("info"))["state"]
+            try:
+                state = (await self.call("info"))["state"]
+                if state != known:
+                    await self.subscribe()
+            except KlipperError as error:   # without this, the screen would show old values for good
+                log("cannot ask Klipper: %s" % error)
+                known = None
+                await asyncio.sleep(1)
+                continue
             if state != known:
-                await self.subscribe()
                 known = state
                 if state == "ready":
                     try:
@@ -142,15 +149,20 @@ class Print:
     """The file that Klipper prints, and what the screen calls it."""
 
     def __init__(self):
-        self.name, self.file, self.path = None, None, ""
+        self.name, self.time, self.file, self.path = None, None, None, ""
 
     async def follow(self, name):
-        if name == self.name:
+        """The slicer may have sent another file with the same name since the last print."""
+        path = store.GCODES / (name or "")
+        try:
+            time = path.stat().st_mtime_ns if name else None
+        except OSError:     # deleted. What was read is still right
+            time = self.time if name == self.name else None
+        if (name, time) == (self.name, self.time):
             return
-        self.name, self.file, self.path = name, None, ""
+        self.name, self.time, self.file, self.path = name, time, None, ""
         if not name:
             return
-        path = store.GCODES / name
         try:
             self.file = await asyncio.to_thread(gcode.PrintFile, path)
         except (OSError, ValueError) as error:
@@ -301,17 +313,19 @@ class Screen:
                 "SAVE_CONFIG": save, "SHAPER_CALIBRATE": resonances,
                 "SPECIALIZED_TEST_RESONANCES": resonances, "SLEEP_MODE": sleep}
 
-    async def choose_leveling(self, params, name="BED_MESH"):
+    async def choose_leveling(self, params):
         """The button "Leveling". The screen also sends "on" when it opens the page of a file,
         because the button is always on at first. Nobody has asked for that, so the switch in
         Mainsail decides then. Only who switches the button off and on again wants it measured."""
         wish = int(bool(params.get("S")))
-        if not wish or name in self.calibration:
-            self.calibration[name] = wish
+        if not wish or "BED_MESH" in self.calibration:
+            self.calibration["BED_MESH"] = wish
         return {}
 
     async def choose_flow(self, params):
-        return await self.choose_leveling(params, "FLOW")
+        """This button is off at first, and the screen only sends it when somebody presses it."""
+        self.calibration["FLOW"] = int(bool(params.get("S")))
+        return {}
 
     async def choose_resonance(self, params):
         self.calibration["RESONANCE"] = int(bool(params.get("S")))
@@ -385,7 +399,8 @@ class Screen:
             if method not in self.requests:
                 raise KlipperError("%s is not possible with Klipper on the server" % method)
             answer["result"] = await self.requests[method](request.get("params") or {})
-        except (KlipperError, store.PrinterError, OSError, ValueError, TimeoutError, LookupError) as error:
+        except (KlipperError, store.PrinterError, OSError, ValueError, TimeoutError, LookupError,
+                TypeError, AttributeError) as error:    # the last three: a request in an unknown form
             text = str(error) or type(error).__name__
             command = json.dumps(request.get("params"))[:200]
             log("%s %s: %s" % (method, command, text))
@@ -413,7 +428,7 @@ class Screen:
             before, self.active = self.active, stats.get("state") in ("printing", "paused")
             shown = False
             if before and not self.active:
-                self.known = False
+                self.known, self.calibration = False, {}    # the screen's buttons are as at first again
             elif self.active and not self.known and self.wanted:
                 self.known = True       # and before it hears that a print has started
                 self.named.clear()

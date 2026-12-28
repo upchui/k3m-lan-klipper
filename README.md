@@ -288,8 +288,8 @@ These are the macros of the K3M config, see ACEPRO's README for their options.
 
   On the printer's screen, the button "Leveling" is on each time you open a file. That alone
   measures nothing, these switches decide. To measure for one print, switch it off and on again.
-  Without these switches your config is from before they
-  existed, see "Update".
+  "Flow-calibration" is off at first, and switching it on there counts for the next print.
+  Without these switches your config is from before they existed, see "Update".
 - **LIVE VIEW** in the menu shows what Klipper sends to the printer: the path of the nozzle, the
   temperatures, each command and statistics about the connection. It only listens and cannot
   control anything, and gets all of that from the network packets themselves. `LIVE_VIEW=0` in `.env` switches it off.

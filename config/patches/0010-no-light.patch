@@ -1,0 +1,12 @@
+No unknown command at the start of each print: this printer has no light that can be switched.
+
+--- a/config/printer_K3M.cfg
++++ b/config/printer_K3M.cfg
+@@ -968,7 +968,6 @@
+   PRINT_BED_MESH BEDTEMP={BEDTEMP|int}
+ 
+   # Final nozzle temp (wait)
+-  nozzle_light_on
+   RESPOND TYPE=echo MSG="Heat nozzle to print temperature"
+   M106 S0
+   MOVE_HEAT_POS

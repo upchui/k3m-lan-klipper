@@ -50,7 +50,10 @@ class PrintFirstTool:
         if self.tool is not None:
             return {"tool": self.tool}
         ace = self.printer.lookup_object("ace", None)
-        return {"tool": max(0, ace.get_status(eventtime)["current_index"]) if ace else 0}
+        tool = ace.get_status(eventtime)["current_index"] if ace else 0
+        # The driver may remember a spool of a second box that is gone now
+        there = tool >= 0 and self.printer.lookup_object("ace_instance_%d" % (tool // 4), None)
+        return {"tool": tool if there else 0}
 
 
 def load_config(config):
