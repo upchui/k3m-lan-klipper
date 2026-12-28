@@ -27,6 +27,7 @@ PARALLEL = [(test_stack.EndToEnd.__name__, load(test_stack.EndToEnd)),
             (test_screen.Files.__name__, load(test_screen.Files)),
             (test_app.Icon.__name__, load(test_app.Icon)),
             (test_live.Live.__name__, load(test_live.Live)),
+            (test_config.Busy.__name__, load(test_config.Busy)),
             (test_config.Config.__name__, load(test_config.Config))]
 PARALLEL += [("App", unittest.TestSuite([test])) for test in load(test_app.App)]
 ALONE = [(test_stack.Network.__name__, load(test_stack.Network))]

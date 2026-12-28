@@ -91,6 +91,13 @@ class EndToEnd(unittest.TestCase):
                 {"printer": old, "here": version}))
             self.assertEqual(update, self.http("/server/k3m/updates")["app"]["update"], old)
 
+    def test_3c_a_config_that_an_update_could_not_change(self):
+        self.assertEqual({}, self.http("/server/k3m/updates")["config"])
+        path = "/opt/printer_data/run/config-update.json"
+        self.stack.exec("klipper", "sh", "-c", "echo '{\"printer.cfg\": [\"PAUSE\"]}' > " + path)
+        self.assertEqual({"printer.cfg": ["PAUSE"]}, self.http("/server/k3m/updates")["config"])
+        self.stack.exec("klipper", "rm", path)
+
     def test_4_only_the_web_port_is_published(self):
         for service in "klipper", "moonraker", "printer":
             self.assertEqual("", harness.run(

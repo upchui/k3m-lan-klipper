@@ -38,7 +38,15 @@ class Klipper:
     def __init__(self):
         self.socket = socket.socket(socket.AF_UNIX)
         self.socket.settimeout(10)
-        self.socket.connect(SOCKET)
+        end = time.monotonic() + 10
+        while True:
+            try:
+                self.socket.connect(SOCKET)
+                break
+            except BlockingIOError:     # others are waiting already, Klipper is busy
+                if time.monotonic() > end:
+                    raise
+                time.sleep(0.1)
         self.data = b""
 
     def call(self, method, **params):

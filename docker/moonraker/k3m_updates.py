@@ -3,7 +3,8 @@
 Two things can be old. The images on this server: the newest ones that GitHub has built and
 tested are compared with the commit that these were made from. And the app on the printer: the
 container klipper writes down which version is there and which one it has, see
-docker/klipper/screen/store.py.
+docker/klipper/screen/store.py. It also says when an update could not put its new parts into the
+owner's config, see docker/klipper/config_update.py.
 
 GitHub is asked without a login, and gets nothing but the question. "check_for_updates: False"
 below [k3m_updates] in moonraker-custom.conf turns that off.
@@ -24,6 +25,7 @@ IMAGE = "upchui/k3m-lan-klipper/moonraker"
 LIST = "application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json"
 IMAGE_TYPE = "application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json"
 APP = pathlib.Path("/opt/printer_data/run/printer-app.json")
+CONFIG = pathlib.Path("/opt/printer_data/run/config-update.json")   # from config_update.py
 HOURS = 6
 
 
@@ -78,7 +80,12 @@ class K3mUpdates:
             app = {"now": str(app["printer"]), "newest": str(app["here"])}
         except (OSError, ValueError, KeyError, TypeError):
             app = {"now": "", "newest": ""}
+        try:
+            config = json.loads(await asyncio.to_thread(CONFIG.read_text))
+        except (OSError, ValueError):
+            config = {}
         return {
+            "config": config,       # {file: lines that do not fit}
             "server": {"now": self.now[:7], "newest": (self.newest or "")[:7],
                        "update": bool(self.now and self.newest and self.now != self.newest)},
             "app": dict(app, update=bool(app["now"] and older(app["now"], app["newest"])))}

@@ -212,6 +212,12 @@ comes from `docker/klipper/color_purge.py`. It uses the formula of Anycubic's sl
 pair of colors, times the "Purge amount" of the ACE page. That is the same setting as "Purge
 Volume" on the printer's screen. A test compares the result with upstream line by line.
 
+An update changes the default, but the files in the config folder are the owner's. So
+`docker/klipper/config_update.py` merges, each time the container starts with another default than before: the default that a
+file comes from (kept in `.default-config`), the owner's file, and the new default. The part of SAVE_CONFIG is
+left out of it. If both have changed the same lines, no file is touched, and the banner in Mainsail
+says so. `config/earlier/` has the defaults from before there was `.default-config`; nothing has to be added there.
+
 `restart_method: command` is upstream's setting and the only one possible: there is
 no reset line, and the tunnel does not carry one.
 

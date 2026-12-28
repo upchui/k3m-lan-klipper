@@ -1,10 +1,20 @@
 """The Klipper config: what differs from upstream, and whether Klipper accepts
 it for a Kobra MCU."""
 import difflib
+import os
 import re
+import socket
+import sys
+import tempfile
+import threading
 import unittest
+from unittest import mock
 
 import harness
+
+sys.path.insert(0, str(harness.ROOT / "docker/klipper"))
+import config_update
+import reconnect
 
 SIM, KLIPPER = "k3m-lan-klipper/sim", "ghcr.io/upchui/k3m-lan-klipper/klipper"
 
@@ -102,6 +112,80 @@ class Config(unittest.TestCase):
         self.assertIn("\nexit 0", out[-3000:], out[-3000:])
         self.assertIn("CLOCK_FREQ=120000000", out)
 
+    def updated(self, change):
+        """An old server with changes of its owner starts with this image: what is there then"""
+        out = harness.run(
+            "docker", "run", "--rm", "-i", "--entrypoint", "sh", KLIPPER, "-c", """
+                cd /opt/printer_data/config && cp /opt/default-config/*.cfg . && %s
+                python=/opt/venv/bin/python; update=/usr/local/bin/config_update.py
+                cp printer.cfg /tmp/before
+                $python $update; cmp -s printer.cfg /tmp/before && echo SAME; cp printer.cfg /tmp/once
+                $python $update; cmp printer.cfg /tmp/once && echo TWICE; ls -d config-before*
+                cd /tmp && cat > kobra.dict && echo G28 > t.gcode
+                timeout 100 $python /opt/klipper/klippy/klippy.py /opt/printer_data/config/printer.cfg \
+                    -i t.gcode -o out -d kobra.dict -d nozzle_mcu=kobra.dict > log 2>&1; echo "KLIPPER $?"
+                cat /opt/printer_data/run/config-update.json 2> /dev/null; echo; echo =====; cat /tmp/once""" % change,
+            input=cat(SIM, "/sim/reference/kobra.dict"))
+        return out.split("=====\n", 1)
+
+    def test_an_update_puts_its_new_parts_into_the_owners_config(self):
+        new = cat(KLIPPER, "/opt/default-config/printer.cfg")
+        for old in "2026-12-26", "2026-12-27", "2026-12-28":
+            said, text = self.updated(
+                "cp /opt/earlier-config/%s/*.cfg . && sed -i 's/^max_velocity:.*/max_velocity: 321/; "
+                "s/^#\\*# pid_kp = .*/#*# pid_kp = 33.3/' printer.cfg" % old)
+            self.assertIn("KLIPPER 0", said, old)
+            self.assertIn("TWICE", said, old)
+            self.assertNotIn("conflict", said)
+            self.assertIn("max_velocity: 321\n", text)
+            self.assertEqual(2, text.count("#*# pid_kp = 33.3\n"))
+            # Nothing else differs from the new default
+            rest = [line for line in difflib.ndiff(new.split("\n"), text.split("\n")) if line[0] in "+-"]
+            self.assertFalse([line for line in rest if "max_velocity" not in line and "pid_kp" not in line], old)
+
+    def test_the_new_parts_are_there_already(self):
+        """Put in by hand, as it was necessary before"""
+        said, _ = self.updated("true")
+        self.assertIn("SAME", said)
+        self.assertNotIn("config-before", said.replace("cannot access 'config-before", ""))
+
+    def test_the_owner_has_changed_the_same_lines(self):
+        said, text = self.updated(
+            "cp /opt/earlier-config/2026-12-27/*.cfg . && "
+            "sed -i 's/^pin: print_calibration:resonance/&  # mine/; "
+            "/^runout_gcode:/,/^insert_gcode:/s/MOVE_HEAT_POS/G28/; "
+            "/^insert_gcode:/,/^event_delay/s/MOVE_FLUSH_POS/G28/' printer.cfg")
+        self.assertIn("SAME", said)
+        self.assertIn("KLIPPER 0", said)
+        self.assertIn("_FILAMENT_INSERTED", said.split("KLIPPER 0")[1])
+        self.assertNotIn("flow_calibration", text)
+
+    def test_merge(self):
+        def merge(base, mine, new):
+            return config_update.merge(base.split(), mine.split(), new.split())
+        self.assertEqual("a X c d Y".split(), merge("a b c d", "a X c d", "a b c d Y")[0])
+        self.assertEqual("a X Y d".split(), merge("a b c d", "a X c d", "a b Y d")[0][:4])
+        self.assertEqual(("a X c".split(), []), merge("a b c", "a X c", "a X c"))
+        self.assertEqual(["Y"], merge("a b c", "a X c", "a Y c")[1])
+        self.assertEqual(["Y"], merge("a c", "a X c", "a Y c")[1])
+        self.assertEqual("a c Y".split(), merge("a b c", "a c", "a b c Y")[0])
+
+class Busy(unittest.TestCase):
+    def test_others_wait_for_klipper_already(self):
+        """The setup page gave up at once, and an installation ended with "internal"."""
+        with tempfile.TemporaryDirectory() as folder, socket.socket(socket.AF_UNIX) as server:
+            path = os.path.join(folder, "s")
+            server.bind(path)
+            server.listen(0)
+            with mock.patch.object(reconnect, "SOCKET", path), socket.socket(socket.AF_UNIX) as first:
+                first.connect(path)
+                with socket.socket(socket.AF_UNIX) as full:
+                    full.setblocking(False)
+                    self.assertRaises(BlockingIOError, full.connect, path)
+                timer = threading.Timer(0.5, lambda: server.accept()[0].close())
+                timer.start()
+                reconnect.Klipper().socket.close()
+                timer.join()
 
 if __name__ == "__main__":
     unittest.main()

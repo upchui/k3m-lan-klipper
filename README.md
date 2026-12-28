@@ -300,9 +300,12 @@ These are the macros of the K3M config, see ACEPRO's README for their options.
   at the top right, "General", "Printer Name". It applies to every browser and to OrcaSlicer.
 - **The menu has no "Setup"?** Then you have a menu of your own in `.theme/navi.json`, which
   an update does not change. The page is at `/setup/index.html`.
-- **Your config** is in `docker-data/config/`, edit it in Mainsail. An update never
-  overwrites it. The defaults of a new version are in the image under
-  `/opt/default-config`.
+- **Your config** is in `docker-data/config/`, edit it in Mainsail. An update keeps your
+  changes and saved values and only puts its new parts in, when Klipper's container starts. The files from before are then in
+  `config-before-update-…`. If you have changed the same lines yourself, it changes nothing, and a
+  banner in Mainsail names them: copy these parts from the new default by hand, then
+  `docker compose restart klipper`. This shows the differences:
+  `docker compose exec klipper diff /opt/printer_data/config/printer.cfg /opt/default-config/printer.cfg`
 - **Moonraker settings** go into `moonraker-custom.conf`.
 - **A device is refused** ("Unauthorized") if its address is not in `TRUSTED_CLIENTS`. By default,
   that is everyone who is not in a private network. With rootless Docker or Docker Desktop,
@@ -325,9 +328,8 @@ These are the macros of the K3M config, see ACEPRO's README for their options.
   `[k3m_updates]` in `moonraker-custom.conf` turns that off.
 - **Update**: `git pull`, then `docker compose up -d`, while nothing is printing. It gets the
   finished images from GitHub, nothing is built on your server. Any later `docker compose up -d` does
-  the same, also after a change in `.env`. To stay on one version, set `IMAGE_TAG` there. What is
-  new in the default config has to be copied into yours by hand. This shows the differences:
-  `docker compose exec klipper diff /opt/printer_data/config/printer.cfg /opt/default-config/printer.cfg`
+  the same, also after a change in `.env`. To stay on one version, set `IMAGE_TAG` there. Your
+  config gets the new parts by itself.
 
 ## Uninstall
 

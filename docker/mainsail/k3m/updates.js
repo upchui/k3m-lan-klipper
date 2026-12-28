@@ -8,6 +8,8 @@
             how: 'Not during a print, on the server:',
             app: (now, newest) => now === '0' ? 'The app on the printer is outdated.'
                 : `The app on the printer is outdated (${now} → ${newest}).`,
+            config: (files) => `The update could not put its new parts into your config, because you have changed the same lines. New functions may be missing. ${files}`,
+            help: 'What to do',
             setup: 'Update it on the page "Setup"', news: 'What is new', close: 'Hide',
         },
         de: {
@@ -15,6 +17,8 @@
             how: 'Nicht während eines Drucks, auf dem Server:',
             app: (now, newest) => now === '0' ? 'Die App auf dem Drucker ist veraltet.'
                 : `Die App auf dem Drucker ist veraltet (${now} → ${newest}).`,
+            config: (files) => `Das Update konnte seine neuen Teile nicht in deine Konfiguration einbauen, weil du dieselben Zeilen geändert hast. Neue Funktionen fehlen vielleicht. ${files}`,
+            help: 'Was tun',
             setup: 'Auf der Seite „Setup“ aktualisieren', news: 'Was ist neu', close: 'Ausblenden',
         },
     };
@@ -60,7 +64,7 @@
             if (!reply.ok) return;      // not logged in, or Moonraker starts
             answer = (await reply.json()).result;
         } catch { return; }
-        const { server, app } = answer, command = document.createElement('code');
+        const { server, app, config } = answer, command = document.createElement('code');
         command.textContent = 'git pull && docker compose up -d';
         command.style.cssText = 'background:#0005;color:inherit;padding:2px 6px;user-select:all';
         banner('server', server.newest, server.update && [
@@ -68,6 +72,8 @@
             link(T.news, `${REPO}/compare/${server.now}...${server.newest}`, true)]);
         banner('app', app.newest, app.update && [
             T.app(app.now, app.newest), link(T.setup, '/setup/index.html')]);
+        const files = Object.entries(config).map(([name, lines]) => `${name}: ${lines.join(' | ')}`).join('; ');
+        banner('config', files, files && [T.config(files), link(T.help, `${REPO}#everyday-use`, true)]);
     }
     look();
     setInterval(look, 10 * 60 * 1000);
