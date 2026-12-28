@@ -24,8 +24,8 @@ import emulator as emu
 from emulator import control, gcode, hardware, klipper, query, ready, wait
 
 BOXES = {"none": (0, 1), "ace-1": (1, 1), "ace-2": (2, 1), "ace2-1": (1, 2), "ace2-2": (2, 2)}
-# The folder of Klipper's config, and what is different in it, see docs/k3m-v2.md
-MODELS = {"K3M": ("printer.cfg", -2000), "K3MV2": ("K3MV2/printer.cfg", -1200)}
+# What is different in Klipper's config, see docs/k3m-v2.md, and the name in Mainsail
+MODELS = {"K3M": (-2000, "Kobra-3-Max"), "K3MV2": (-1200, "Kobra-3-Max-V2")}
 # Runs on the printer, as its owner would do it over SSH
 SSH = """
 import asyncio, sys
@@ -48,6 +48,27 @@ with urllib.request.urlopen("http://printer:7125/printer/info", timeout=20) as r
     print(json.load(reply)["result"]["state_message"])
 """
 
+# What a browser gets from the server
+WEB = """
+import json, sys, urllib.request
+request = urllib.request.Request("http://mainsail" + sys.argv[1], sys.argv[2].encode() or None,
+                                 {"Content-Type": "application/json"})
+with urllib.request.urlopen(request, timeout=20) as reply:
+    print(json.dumps(json.load(reply)["result"]))
+"""
+
+
+def web(path, **data):
+    try:
+        return json.loads(emu.python("klipper", WEB, path, json.dumps(data) if data else ""))
+    except (RuntimeError, ValueError):      # Moonraker starts, or there is no such thing
+        return None
+
+
+def the_printer():
+    """It has started. The file that says so may still be from before, so it also has to answer."""
+    wait("the printer", lambda: hardware() and emu.printer()["booted"] and len(emu.printer()["installed"]) == 2, 900)
+
 
 def tips():
     first = emu.box()
@@ -56,7 +77,7 @@ def tips():
 
 def printing(name, lines, start="G90\nM83\n"):
     emu.run("docker", "exec", "-i", emu.PROJECT + "-klipper-1", "sh", "-c",
-            "cat > /opt/printer_data/gcodes/%s.gcode" % name, input=start + "\n".join(lines) + "\n")
+            "cat > %s/gcodes/%s.gcode" % (emu.data(), name), input=start + "\n".join(lines) + "\n")
     gcode("SDCARD_PRINT_FILE FILENAME=%s.gcode" % name)
 
 
@@ -102,8 +123,12 @@ class Combination:
         self.right_config()
 
     def right_config(self):
-        found = klipper("info")["config_file"].split("/config/")[1], query("configfile")["settings"]["cs1237"]["sensitivity"]
+        info = klipper("info")
+        assert info["config_file"] == emu.data() + "/config/printer.cfg", info["config_file"]
+        found = query("configfile")["settings"]["cs1237"]["sensitivity"], info["hostname"]
         assert found == MODELS[os.environ["PRINTER_MODEL"]], found
+        wait("Mainsail for this printer", lambda: (web("/server/k3m/printer") or {}).get("model")
+             == os.environ["PRINTER_MODEL"], 60)
 
     def detection(self):
         wait("the boxes", lambda: emu.boxes() == self.boxes() and ready(), 240)
@@ -112,6 +137,9 @@ class Combination:
             assert box["protocol"] == {1: "ace1_json", 2: "ace2_proto"}[self.generation], box["protocol"]
             wait("the chips", lambda i=i: [slot["material"] for slot in query("ace_instance_%d" % i)["slots"]]
                  == ["PLA", "PLA", "PLA", "PETG"], 60)
+        if self.count:
+            wait("the box in Mainsail's menu", lambda: (web("/server/k3m/printer") or {}).get("page")
+                 == {1: "/embed/ace-pro", 2: "/embed/ace-2-pro"}[self.generation], 20)
 
     def homing(self):
         gcode("G28", 200)
@@ -349,11 +377,12 @@ class Both(Combination):
 
 
 class Swap(Combination):
-    """V1, V2, V1 at the same address: each gets its own config, with its own calibration. The new printer
-    is installed on the page "Setup", which makes a new key. Nobody says which model it is."""
+    """V1, V2, V1 at the same address: each gets its own config with its own calibration, its own Mainsail,
+    and its own filament box: an ACE Pro and two ACE 2 Pro. The new printer is installed on the page
+    "Setup", which makes a new key. Nobody says which model it is."""
 
     def __init__(self):
-        super().__init__("none")
+        super().__init__("ace-1")
 
     def names(self):
         return ["v1", "v2_in_its_place", "v2_with_a_rinkhals_for_the_v1", "v2_without_a_model", "v1_is_back"]
@@ -362,15 +391,24 @@ class Swap(Combination):
         emu.install(new_key=True, start=True, autostart=False, ace=True)
 
     def set_up(self):
-        super().set_up()
         self.model = os.environ["PRINTER_MODEL"]
 
-    def becomes(self, model):
+    def becomes(self, model, boxes):
         os.environ["PRINTER_MODEL"] = model
         emu.compose("up", "-d", "--no-build", "--pull", "never")
-        wait("the printer", lambda: emu.printer()["booted"] and len(emu.printer()["installed"]) == 2, 900)
+        the_printer()
+        self.count, self.generation = BOXES[boxes]
+        super().set_up()
         self.install()
         self.takeover()
+        self.detection()
+
+    def name(self, new=None):
+        """The one that the owner gives the printer in Mainsail"""
+        item = "/server/database/item"
+        if new:
+            web(item, namespace="mainsail", key="general.printername", value=new)
+        return (web(item + "?namespace=mainsail&key=general.printername") or {}).get("value")
 
     def calibration(self, value=None):
         """As SAVE_CONFIG and the driver store it"""
@@ -379,15 +417,17 @@ class Swap(Combination):
         return query("save_variables")["variables"].get("of_this_printer")
 
     def v1(self):
-        self.becomes("K3M")
+        self.becomes("K3M", "ace-1")
         self.homing()
         self.calibration(11)
+        assert self.name("The first one") == "The first one"
 
     def v2_in_its_place(self):
-        self.becomes("K3MV2")
-        assert self.calibration() != 11
+        self.becomes("K3MV2", "ace2-2")
+        assert self.calibration() != 11 and self.name() != "The first one"
         self.homing()
         self.calibration(22)
+        assert self.name("The second one") == "The second one"
 
     def on_the_printer(self, script):
         return emu.python("klipper", SSH, script)
@@ -418,8 +458,8 @@ class Swap(Combination):
         self.right_config()
 
     def v1_is_back(self):
-        self.becomes("K3M")
-        assert self.calibration() == 11
+        self.becomes("K3M", "ace-1")
+        assert self.calibration() == 11 and self.name() == "The first one"
         self.homing()
         os.environ["PRINTER_MODEL"] = self.model
 
@@ -471,7 +511,7 @@ def main():
         results[name] = {}
         # Each time: "swap" leaves the other printer behind
         emu.compose("up", "-d", "--no-build", "--pull", "never")
-        wait("the printer", lambda: emu.printer()["booted"] and len(emu.printer()["installed"]) == 2, 900)
+        the_printer()
 
         def note(step, result, name=name):
             results[name][step] = result

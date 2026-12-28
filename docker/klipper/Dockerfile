@@ -19,7 +19,8 @@ COPY ace/ /src/ace/
 COPY docker/klipper/print_first_tool.py docker/klipper/print_calibration.py docker/klipper/flow_calibration.py docker/klipper/color_purge.py \
      docker/klipper/wait-for-printer.patch \
      docker/klipper/cancel-while-preparing.patch docker/klipper/restart-after-stop.patch \
-     docker/klipper/no-flash-advice.patch docker/klipper/keep-changed-variables.patch /src/
+     docker/klipper/no-flash-advice.patch docker/klipper/keep-changed-variables.patch \
+     docker/klipper/printer-name.patch /src/
 RUN mkdir -p /opt/klipper \
  && cp -r /src/klipper/klippy /src/klipper/COPYING /opt/klipper/ \
  && echo "$KLIPPER_VERSION" > /opt/klipper/klippy/.version \
@@ -32,6 +33,7 @@ RUN mkdir -p /opt/klipper \
  && patch -d /opt/klipper -p1 < /src/restart-after-stop.patch \
  && patch -d /opt/klipper -p1 < /src/no-flash-advice.patch \
  && patch -d /opt/klipper -p1 < /src/keep-changed-variables.patch \
+ && patch -d /opt/klipper -p1 < /src/printer-name.patch \
  && /opt/venv/bin/python /opt/klipper/klippy/chelper/__init__.py \
  && /opt/venv/bin/python -m compileall -q /opt/klipper/klippy
 COPY config/ /src/config/
@@ -57,7 +59,7 @@ COPY printer-app/90-lan-tunnel-k3m/ /opt/setup/app/
 ENV HOME=/opt
 RUN useradd --uid 1000 --home-dir /opt --no-create-home klipper \
  && mkdir -p /run/k3m /opt/printer_data/config /opt/printer_data/gcodes \
-             /opt/printer_data/logs /opt/printer_data/run \
+             /opt/printer_data/logs /opt/printer_data/run /opt/printer_data/K3MV2 \
  && chown -R klipper: /run/k3m /opt/printer_data
 USER klipper
 HEALTHCHECK --interval=30s --timeout=10s --start-period=30s \

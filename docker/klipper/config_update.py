@@ -114,10 +114,9 @@ def update(config=CONFIG, default=DEFAULT, earlier=EARLIER):
 
 def main(config=CONFIG, default=DEFAULT, earlier=EARLIER):
     texts, conflicts = update(config, default, earlier)
-    place = "" if config == CONFIG else config.name + "/"     # as Mainsail shows it
     if conflicts:
         print("config: the new default does not fit to your changes, nothing changed:", conflicts, file=sys.stderr)
-        PROBLEM.write_text(json.dumps({place + name: lines for name, lines in conflicts.items()}))
+        PROBLEM.write_text(json.dumps(conflicts))
         return
     if texts:
         kept = config / time.strftime("config-before-update-%Y%m%d_%H%M%S")

@@ -31,7 +31,6 @@ LINES = "/run/k3m/ace", "/run/k3m/ace2"     # an ACE Pro each
 BUS = "/run/k3m/ace-bus"                    # one or two ACE 2 Pro
 NAMES = {1: "ACE Pro", 2: "ACE 2 Pro"}
 RUN = pathlib.Path("/opt/printer_data/run")
-COUNT = RUN / "ace-count"   # for the driver, see entrypoint.sh: "2", or "2 ace2"
 GONE = 60       # seconds without an answer
 NOW = 12        # an ACE 2 Pro that is new is found by the driver every 10 seconds
 IDLE = 5        # seconds without anything to do
@@ -120,11 +119,6 @@ def units(path):
     return found
 
 
-def state():
-    """Where is kept whether the ACE was switched off here. The switch itself is in what Klipper stores,
-    so there is one of each for every model, see model.py."""
-    name = model.folder("".join(model.read(model.ACTIVE)))
-    return RUN / ("ace-watch-%s.json" % name if name else "ace-watch.json")
 
 
 def decide(present, count, on, auto_off, chosen):
@@ -143,18 +137,22 @@ class Watch:
         self.both = False                   # the owner knows that two generations are connected
         self.known = set()                  # the lines that were there at the last look
         self.asking = concurrent.futures.ThreadPoolExecutor(len(LINES) + 1)
-        self.auto_off = False
+        self.model = None
+        self.auto_off = False           # the ACE was switched off here
         self.restarted()
 
     def recall(self):
+        if self.model != model.active():    # another printer, with other boxes
+            self.model = model.active()
+            self.seen, self.units, self.both = [None] * len(LINES), {}, False
         try:
-            self.auto_off = bool(json.loads(state().read_text())["auto_off"])
+            self.auto_off = bool(json.loads(model.own("run/ace-watch.json").read_text())["auto_off"])
         except (OSError, ValueError, KeyError, TypeError):
             self.auto_off = False
 
     def remember(self, auto_off):
         self.auto_off = auto_off
-        state().write_text(json.dumps({"auto_off": auto_off}))
+        model.own("run/ace-watch.json").write_text(json.dumps({"auto_off": auto_off}))
 
     def restarted(self):
         self.since = self.idle_since = self.lines = None
@@ -253,7 +251,8 @@ class Watch:
         if on and self.auto_off:        # by hand
             self.remember(False)
         if (wanted, kind) != (count, used):
-            COUNT.write_text("%d%s" % (wanted, " ace2" * (kind == 2)))
+            # For the driver: "2", or "2 ace2". model.py links it to where the driver looks
+            model.own("run/ace-count").write_text("%d%s" % (wanted, " ace2" * (kind == 2)))
             self.say(klipper, ("An %s is connected, Klipper restarts for it" if wanted == 1 else
                       "Two %s are connected, Klipper restarts for them") % NAMES[kind]
                      if kind != used else

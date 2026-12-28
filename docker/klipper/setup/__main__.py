@@ -96,7 +96,7 @@ def renew_lines():
 
 def config_text(which):
     """The owner's config for this model, or the default if there was no such printer yet."""
-    for path in model.config(which), model.DEFAULT / model.folder(which):
+    for path in model.data(which) / "config", model.DEFAULT / model.folder(which):
         if (path / "printer.cfg").exists():
             return (path / "printer.cfg").read_text()
     return ""
@@ -333,7 +333,7 @@ class Job:
         renew_lines()
 
     def take_pid_values(self):
-        path = model.config(self.info["model"]) / "printer.cfg"
+        path = model.data(self.info["model"]) / "config/printer.cfg"
         old = text = path.read_text()
         for heater, values in self.info["pid"].items():
             text = with_pid_values(text, heater, values["printer"])

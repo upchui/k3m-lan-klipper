@@ -157,7 +157,7 @@ class Print:
 
     async def follow(self, name):
         """The slicer may have sent another file with the same name since the last print."""
-        path = store.GCODES / (name or "")
+        path = store.gcodes() / (name or "")
         try:
             time = path.stat().st_mtime_ns if name else None
         except OSError:     # deleted. What was read is still right

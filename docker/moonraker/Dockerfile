@@ -12,9 +12,9 @@ COPY docker/moonraker/constraints.txt /src/
 RUN python -m venv /opt/venv \
  && /opt/venv/bin/pip install --no-cache-dir -c /src/constraints.txt \
         -r /opt/moonraker/scripts/moonraker-requirements.txt
-COPY docker/moonraker/k3m_setup.py docker/moonraker/k3m_lanes.py docker/moonraker/k3m_updates.py /src/
+COPY docker/moonraker/k3m_setup.py docker/moonraker/k3m_lanes.py docker/moonraker/k3m_updates.py docker/moonraker/k3m_printer.py /src/
 RUN cp /src/acepro/ace_status_integration/moonraker/ace_status.py /src/k3m_setup.py /src/k3m_lanes.py \
-        /src/k3m_updates.py \
+        /src/k3m_updates.py /src/k3m_printer.py \
         /opt/moonraker/moonraker/components/ \
  && echo "$MOONRAKER_COMMIT" | cut -c1-8 > /opt/moonraker/moonraker/.version \
  && rm -rf /opt/moonraker/.git \
@@ -27,11 +27,11 @@ RUN apt-get update \
 COPY --from=build /opt/venv /opt/venv
 COPY --from=build /opt/moonraker /opt/moonraker
 COPY docker/moonraker/moonraker.conf docker/moonraker/navi.json /opt/default-config/
-COPY docker/moonraker/entrypoint.sh /usr/local/bin/
+COPY docker/moonraker/entrypoint.sh docker/moonraker/prepare.py /usr/local/bin/
 ENV HOME=/opt
 RUN useradd --uid 1000 --home-dir /opt --no-create-home moonraker \
  && mkdir -p /opt/printer_data/config /opt/printer_data/gcodes /opt/printer_data/logs \
-             /opt/printer_data/run /opt/printer_data/database \
+             /opt/printer_data/run /opt/printer_data/database /opt/printer_data/K3MV2 \
  && mkdir -p /opt/klipper/config /opt/klipper/docs \
  && chown -R moonraker: /opt/printer_data
 # /opt/klipper: Klipper names these paths, Moonraker warns when they are missing

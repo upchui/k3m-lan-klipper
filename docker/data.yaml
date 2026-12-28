@@ -10,10 +10,12 @@ services:
       - ../docker-data/config:/opt/printer_data/config
       - ../docker-data/gcodes:/opt/printer_data/gcodes
       - ../docker-data/logs:/opt/printer_data/logs
+      - ../docker-data/K3MV2:/opt/printer_data/K3MV2
   moonraker:
     user: root
     volumes:
       - ../docker-data/config:/opt/printer_data/config
       - ../docker-data/gcodes:/opt/printer_data/gcodes
       - ../docker-data/logs:/opt/printer_data/logs
+      - ../docker-data/K3MV2:/opt/printer_data/K3MV2
       - ../docker-data/database:/opt/printer_data/database

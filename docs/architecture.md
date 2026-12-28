@@ -58,9 +58,19 @@ last row has a gap: an old app on a V2 with such a Rinkhals looks like a Kobra 3
 
 The answer is good for 10 seconds, because both MCUs connect at the same time.
 
-**The files.** The config of the Kobra 3 Max stays where it has always been. The one of the V2 is in the folder `K3MV2`
-next to it, with its own `SAVE_CONFIG` part, `saved_variables.cfg` and calibrations. The folder comes with the first
-V2. Nothing is moved or copied between them, so each printer finds its own again.
+**The data.** Everything of the Kobra 3 Max stays where it has always been. The V2 has the same folders once more in
+`K3MV2`: the config with `SAVE_CONFIG`, `saved_variables.cfg` and the calibrations, the print files, the logs, the database of
+Moonraker, and what is known about the filament boxes. They come with the first V2. Nothing is moved or copied between the
+two, so each printer finds its own again.
+
+**Mainsail** follows. Its settings, the printer's name and the history are in Moonraker's database. So
+[k3m_printer.py](../docker/moonraker/k3m_printer.py) ends Moonraker when the model is another one, Docker starts it
+again, and [prepare.py](../docker/moonraker/prepare.py) gives it the other folder. An open page notices it and loads
+again. The macros and the size of the bed come from Klipper. The entry for the filament box in the menu has the name
+of the generation that is in use.
+
+**The same for both** is what belongs to the server: who may log in, the key for slicers, `moonraker-custom.conf`, and the
+address and the key of the page "Setup". Otherwise a server with a login would be open after a swap of the printer.
 
 ## Server side
 
@@ -83,7 +93,7 @@ unacknowledged data, after about 8 seconds. Klipper notices them earlier.
 the real address of the client, which Moonraker compares with `TRUSTED_CLIENTS`.
 What a client claims in its headers is thrown away.
 
-**Data** is in `docker-data/`: config, G-code, logs, database. Defaults are copied only if a
+**Data** is in `docker-data/`: config, G-code, logs, database, and in `K3MV2` the same for a V2. Defaults are copied only if a
 file does not exist yet. Docker creates these folders for root, so the containers of Klipper
 and Moonraker start as root, hand them over to their user 1000 and go on as that one. The
 emulator and the tests use Docker's volumes instead.

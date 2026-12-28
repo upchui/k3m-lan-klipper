@@ -246,8 +246,12 @@ Press **"Install"**. The page puts the app on the printer, stops GoKlipper, and 
 <br>
 
 - **Settings:** another port than 80 and a few more are in [.env.example](.env.example).
-- **Your data** is in `docker-data/`: config, G-code files, logs and print history. The files
-  belong to the user with the number 1000, usually the first one of the server.
+- **Your data** is in `docker-data/`: config, G-code files, logs and print history. For a Kobra 3 Max V2 all of
+  that is in `docker-data/K3MV2/`. The files belong to the user with the number 1000, usually the first one of
+  the server.
+- **Another printer at the same address:** nothing to choose. Put the app on it with "Install", and Klipper, Mainsail and
+  the page of the filament box are the ones for that model. Its config, calibrations, files, print history and
+  Mainsail's settings are its own, and the ones of the other model are there again when it is back.
 - **Everyone in your LAN can control the printer**, without a login. `TRUSTED_CLIENTS` in
   `.env` narrows that down.
 - **Later**, the same page changes the settings, puts a newer version of the app on the printer, and
@@ -312,21 +316,23 @@ These are the macros of the K3M config, see ACEPRO's README for their options.
 - **Quiet, Standard, Sport**: the three speeds of the printer's screen are also in Mainsail, below
   the slider for the speed in the panel "Toolhead". You can change them during a print, and both
   places show the same.
-- **The printer's name** at the top of Mainsail is "Kobra-3-Max" until you choose one: the cogs
+- **The printer's name** at the top of Mainsail is "Kobra-3-Max" or "Kobra-3-Max-V2" until you choose one: the cogs
   at the top right, "General", "Printer Name". It applies to every browser and to OrcaSlicer.
 - **The menu has no "Setup"?** Then you have a menu of your own in `.theme/navi.json`, which
   an update does not change. The page is at `/setup/index.html`.
-- **Your config** is in `docker-data/config/`, edit it in Mainsail. An update keeps your
+- **Your config** is in `docker-data/config/`, for a V2 in `docker-data/K3MV2/config/`. Edit it in Mainsail. An update keeps your
   changes and saved values and only puts its new parts in, when Klipper's container starts. The files from before are then in
   `config-before-update-…`. If you have changed the same lines yourself, it changes nothing, and a
   banner in Mainsail names them: copy these parts from the new default by hand, then
   `docker compose restart klipper`. This shows the differences:
-  `docker compose exec klipper diff /opt/printer_data/config/printer.cfg /opt/default-config/printer.cfg`
-- **Moonraker settings** go into `moonraker-custom.conf`.
+  `docker compose exec klipper diff /opt/printer_data/config/printer.cfg /opt/default-config/printer.cfg`,
+  for a V2 with `/K3MV2` after `printer_data` and after `default-config`.
+- **Moonraker settings** go into `moonraker-custom.conf`. They belong to the server, as the logins do: they are the same for
+  both models.
 - **A device is refused** ("Unauthorized") if its address is not in `TRUSTED_CLIENTS`. By default,
   that is everyone who is not in a private network. With rootless Docker or Docker Desktop,
   Docker hides the real address: everyone who reaches the port then counts as trusted.
-- **ACE Pro**: the entry "ACE Pro" in Mainsail's menu shows what is in the slots. There
+- **ACE Pro**: the entry "ACE Pro" in Mainsail's menu, or "ACE 2 Pro" with that box, shows what is in the slots. There
   you set material and color, load and unload, dry with presets of your own, choose how much is purged
   when the color changes, and switch the filament backup on or off: with it, a print goes on with another spool of the same material
   and color when one runs out. One or two ACE Pro, or one or two ACE 2 Pro, are found by themselves,

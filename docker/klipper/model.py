@@ -2,9 +2,14 @@
 
   model.py check ADDRESS    before each connection to an MCU, see tunnel.sh
   model.py prepare          before Klipper starts, see entrypoint.sh. Prints the path of its config
+  model.py name             the name of the printer for Mainsail
 
-There is a config for each model: the one for the Kobra 3 Max (K3M) where it has always been, the
-one for the Kobra 3 Max V2 (K3MV2) in a folder of that name, with everything that Klipper stores.
+Each model has a data folder of its own: the Kobra 3 Max (K3M) the one that has always been there, the
+Kobra 3 Max V2 (K3MV2) a folder of that name in it. In there are the config with everything that Klipper
+stores, the print files, the logs, and what Moonraker and Mainsail keep, see docker/moonraker/prepare.py.
+So nothing of one printer gets to the other one. "run" is there as well: what concerns the printer is in
+the one of its own folder, what concerns the server in the one that has always been there.
+
 Nobody has to choose. The printer says which one it is, and Klipper gets the MCUs only if its config
 is the one for that model. Otherwise Klipper starts again with the right config first. If it is not clear
 which model it is, Klipper gets nothing, and says why.
@@ -84,8 +89,18 @@ def folder(model):
     return "" if model == "K3M" else model
 
 
-def config(model):
-    return DATA / "config" / folder(model)
+def data(model):
+    return DATA / folder(model)
+
+
+def active():
+    """The model that Klipper runs for."""
+    return "".join(read(ACTIVE)) or "K3M"
+
+
+def own(name):
+    """A file or a folder of the printer that Klipper runs for."""
+    return data(active()) / name
 
 
 def identify(model_id, device_type=""):
@@ -177,9 +192,10 @@ def check(address):
 def prepare(model):
     """Puts the default config into the owner's folder. Never overwrites a file, Klipper's SAVE_CONFIG
     and the owner's changes live there. What an update has changed in the default is put into them."""
-    mine, default = config(model), DEFAULT / folder(model)
+    mine, default = data(model) / "config", DEFAULT / folder(model)
     new = not (mine / "ace_K3M.cfg").exists()
-    mine.mkdir(exist_ok=True)
+    for name in "config", "gcodes", "logs", "run":
+        (data(model) / name).mkdir(parents=True, exist_ok=True)
     for path in default.glob("*.cfg"):
         if not (mine / path.name).exists():
             shutil.copyfile(path, mine / (path.name + ".new"))
@@ -198,10 +214,17 @@ def prepare(model):
 def main():
     if sys.argv[1] == "check":
         return check(sys.argv[2])
+    if sys.argv[1] == "name":
+        return print(NAMES[active()].replace(" ", "-"))
     if not LAST.exists():
         replace(LAST, "K3M %s\n" % ("before" if (DATA / "config/printer.cfg").exists() else "assumed"))
     model = last()[0]
     path = prepare(model)
+    # Which boxes it had last, so that Klipper need not restart for them each time
+    new = RUN / "ace-count.new"
+    new.unlink(missing_ok=True)
+    new.symlink_to(data(model) / "run/ace-count")
+    new.replace(RUN / "ace-count")
     replace(ACTIVE, model + "\n")
     print(path)
 

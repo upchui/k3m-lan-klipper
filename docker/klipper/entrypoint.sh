@@ -27,8 +27,6 @@ while :; do
     /opt/venv/bin/python /usr/local/bin/reconnect.py || true
     sleep 5
 done &
-# Which ACEs there were last, so that Klipper need not restart for them each time
-ln -sfn "$data/run/ace-count" /run/k3m/ace-count
 while :; do
     /opt/venv/bin/python /usr/local/bin/ace_watch.py || true
     sleep 5
@@ -51,11 +49,13 @@ done &
     sleep 5
 done &
 
-# For a printer of the other model, model.py ends Klipper, and it starts again with the other config
+# For a printer of the other model, model.py ends Klipper, and it starts again with the other config.
+# K3M_PRINTER: Mainsail shows it at the top until its setting "Printer Name" says something else
 while :; do
     model=$(cat /run/k3m/model)
-    /opt/venv/bin/python /opt/klipper/klippy/klippy.py "$config" \
-        -l "$data/logs/klippy.log" -a "$data/run/klippy.sock" -I "$data/run/klippy.tty" && status=0 || status=$?
+    K3M_PRINTER=$(/opt/venv/bin/python /usr/local/bin/model.py name) \
+        /opt/venv/bin/python /opt/klipper/klippy/klippy.py "$config" \
+        -l "${config%/config/*}/logs/klippy.log" -a "$data/run/klippy.sock" -I "$data/run/klippy.tty" && status=0 || status=$?
     config=$(model)
     [ "$(cat /run/k3m/model)" != "$model" ] || exit "$status"
 done

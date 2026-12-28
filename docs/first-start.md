@@ -72,8 +72,9 @@ be exactly what has failed.
       Rinkhals menu. Not with the checkbox in the list, that also enables it.
 - [ ] Within a minute Klipper is "ready", without a click. If it is not, look at the
       message in Mainsail, then switch the printer off and on and start the app again.
-- [ ] **V2:** in Mainsail, the folder `K3MV2` is there under "Machine", and its `printer.cfg` is the one in use:
-      the line `Args:` at the beginning of `klippy.log` says so. If Klipper uses the `printer.cfg` above it, stop.
+- [ ] The name at the top of Mainsail is the one of your model, "Kobra-3-Max" or "Kobra-3-Max-V2". **V2:** the line
+      `Args:` at the beginning of `klippy.log` names `/opt/printer_data/K3MV2/config/printer.cfg`. If it is the one
+      without `K3MV2`, stop.
 - [ ] On the touchscreen, a small green bridge is in the bar on top.
 - [ ] Nothing heats: both targets are 0 and the power drawn stays low.
 - [ ] The touchscreen shows the same temperatures as Mainsail. If it waits or shows an error,

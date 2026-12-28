@@ -1,14 +1,19 @@
 """Which printer is it? The server finds out by itself, and Klipper only gets the MCUs of a printer
 that its config is for."""
+import json
 import time
 import unittest
+import urllib.error
+import urllib.request
 
 import harness
 
 API = "/userdata/app/gk/config/api.cfg"
 PRINTER = "/userdata/app/gk/printer.cfg"
 APP = "/useremain/home/rinkhals/apps/90-lan-tunnel-k3m/"
-CONFIG = "/opt/printer_data/config/"
+DATA = "/opt/printer_data/"
+CONFIG = DATA + "config/"
+CONFIG_V2 = DATA + "K3MV2/config/"
 V1, V2 = "20026", "20032"
 # ace_watch.py with a Klipper and a clock of its own. Prints for each printer whether the ACE is on in the end
 SWAP = """
@@ -16,11 +21,14 @@ import pathlib, sys, tempfile, types
 sys.path.insert(0, "/usr/local/bin")
 import ace_watch, model
 folder = pathlib.Path(tempfile.mkdtemp())
-ace_watch.RUN, ace_watch.COUNT, model.ACTIVE = folder, folder / "ace-count", folder / "model"
+ace_watch.RUN, model.ACTIVE, model.DATA = folder, folder / "model", folder
+for name in "run", "K3MV2/run":
+    (folder / name).mkdir(parents=True)
 clock = [1000]
 ace_watch.time = types.SimpleNamespace(monotonic=lambda: clock[0])
 ace_watch.reconnect = types.SimpleNamespace(respond=lambda *_: None)
 ace_watch.units = lambda path: set()
+ace_watch.Watch.say = lambda *_: None
 switch = {"K3M": 1, "K3MV2": 1}     # Klipper stores one for each
 
 class Klipper:
@@ -47,14 +55,14 @@ for printer, box in ("K3MV2", False), ("K3M", True), ("K3MV2", True):
 """
 
 
-class Model(unittest.TestCase):
-    """Each test goes on with the server of the one before."""
+class Swaps:
+    """Another printer at the same address. Each test goes on with the server of the one before."""
 
     @classmethod
     def setUpClass(cls):
-        cls.stack = harness.Stack("model", 228)
+        cls.stack = harness.Stack(cls.NAME, cls.SUBNET)
         cls.addClassCleanup(cls.stack.down)
-        cls.stack.up("printer", "klipper")
+        cls.stack.up(*cls.SERVICES)
         cls.stack.wait_state("ready", timeout=90)
 
     def become(self, model_id, device_type=None):
@@ -77,10 +85,14 @@ class Model(unittest.TestCase):
     def server(self, script, **kwargs):
         return self.stack.exec("klipper", "sh", "-c", script, **kwargs)
 
+
+class Model(Swaps, unittest.TestCase):
+    NAME, SUBNET, SERVICES = "model", 228, ("printer", "klipper")
+
     def config(self):
         """The one that Klipper runs with, and what is different in it for the two models."""
         settings = self.stack.query("configfile")["settings"]
-        return self.stack.api("info")["config_file"][len(CONFIG):], settings["cs1237"]["sensitivity"]
+        return self.stack.api("info")["config_file"][len(DATA):], settings["cs1237"]["sensitivity"]
 
     def assertWaits(self, reason, seconds=20):
         """Klipper says why it does not use this printer, and its MCUs hear nothing."""
@@ -98,9 +110,9 @@ class Model(unittest.TestCase):
         self.assertEqual("0", listeners, "somebody has opened the main MCU's port")
 
     def test_1_a_kobra_3_max(self):
-        self.assertEqual(("printer.cfg", -2000), self.config())
+        self.assertEqual(("config/printer.cfg", -2000), self.config())
         self.assertEqual("K3M said", self.server("cat /opt/printer_data/run/printer-model").strip())
-        self.assertEqual("", self.server("ls -d %sK3MV2 2> /dev/null || true" % CONFIG))
+        self.assertEqual("", self.server("ls " + DATA + "K3MV2"))
 
     def test_2_a_v2_at_the_same_address_and_back(self):
         """Each has its own config, with its own calibrations."""
@@ -117,18 +129,18 @@ class Model(unittest.TestCase):
         first = self.server("cd %s; cat *.cfg | md5sum" % CONFIG)
         self.become(V2, "Anycubic Kobra 3 Max V2")
         self.stack.wait_state("ready", timeout=90)
-        self.assertEqual(("K3MV2/printer.cfg", -1200), self.config())
+        self.assertEqual(("K3MV2/config/printer.cfg", -1200), self.config())
         self.assertIn("G1 X471.2 F600", self.stack.query("configfile")["config"]["gcode_macro CUT_TIP"]["gcode"])
         self.assertEqual((None, False), calibrated())
         calibrate(22)
-        second = self.server("cd %sK3MV2; cat *.cfg | md5sum" % CONFIG)
+        second = self.server("cd %s; cat *.cfg | md5sum" % CONFIG_V2)
         self.assertEqual(first, self.server("cd %s; cat *.cfg | md5sum" % CONFIG))
 
         self.become(V1, "Anycubic Kobra 3 Max")
         self.stack.wait_state("ready", timeout=90)
-        self.assertEqual(("printer.cfg", -2000), self.config())
+        self.assertEqual(("config/printer.cfg", -2000), self.config())
         self.assertEqual((11, True), calibrated())
-        self.assertEqual(second, self.server("cd %sK3MV2; cat *.cfg | md5sum" % CONFIG))
+        self.assertEqual(second, self.server("cd %s; cat *.cfg | md5sum" % CONFIG_V2))
 
         self.become(V2)
         self.stack.wait_state("ready", timeout=90)
@@ -137,7 +149,7 @@ class Model(unittest.TestCase):
     def test_3_the_right_config_also_after_a_restart_of_the_server(self):
         self.stack.compose("restart", "-t", "1", "klipper")
         self.stack.wait_state("ready", timeout=90)
-        self.assertEqual(("K3MV2/printer.cfg", -1200), self.config())
+        self.assertEqual(("K3MV2/config/printer.cfg", -1200), self.config())
 
     def test_4_rinkhals_takes_the_v2_for_a_kobra_3_max(self):
         """As one that was made for the K3M, with the V2's number added to it"""
@@ -147,7 +159,7 @@ class Model(unittest.TestCase):
         self.addCleanup(self.stack.printer, "mv {0}.old {0}".format(tools))
         self.become(V2, "Anycubic Kobra 3 Max V2")
         self.stack.wait_state("ready", timeout=90)
-        self.assertEqual(("K3MV2/printer.cfg", -1200), self.config())
+        self.assertEqual(("K3MV2/config/printer.cfg", -1200), self.config())
 
     def test_5_not_clear_which_one(self):
         """While the tunnel is open, for example after an update of the printer's software"""
@@ -181,7 +193,7 @@ class Model(unittest.TestCase):
         self.stack.compose("restart", "-t", "1", "klipper")
         self.stack.wait_state("ready", timeout=90)
         self.assertEqual("K3M before", self.server("cat /opt/printer_data/run/printer-model").strip())
-        self.assertEqual(("printer.cfg", -2000), self.config())
+        self.assertEqual(("config/printer.cfg", -2000), self.config())
         # With the new app, the server knows it, and does not go back
         self.away()
         self.stack.printer("cp /tmp/files.py %sfiles.py" % APP)
@@ -214,6 +226,124 @@ class Model(unittest.TestCase):
             self.assertLess(time.monotonic(), end, self.stack.info())
             time.sleep(0.3)
         self.assertNotIn("codec", harness.run("docker", "logs", "k3mtest-model-klipper-1"))
+
+
+class Mainsail(Swaps, unittest.TestCase):
+    NAME, SUBNET, SERVICES = "mainsail", 229, ("printer", "klipper", "moonraker", "mainsail")
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.url = "http://" + harness.run("docker", "port", "k3mtest-mainsail-mainsail-1", "80").split("\n")[0]
+
+    @classmethod
+    def http(cls, path, body=None, headers=(), **data):
+        body = body or (json.dumps(data).encode() if data else None)
+        request = urllib.request.Request(cls.url + path, body, dict(headers) or {"Content-Type": "application/json"})
+        with urllib.request.urlopen(request, timeout=60) as reply:
+            return json.load(reply).get("result")
+
+    def wait_moonraker(self, model):
+        """Until Moonraker runs with the data of this printer, and has it connected."""
+        end = time.monotonic() + 60
+        while True:
+            try:
+                if (self.http("/server/k3m/printer")["model"] == model
+                        and self.http("/server/info")["klippy_state"] == "ready"):
+                    return
+            except (OSError, ValueError):
+                pass
+            self.assertLess(time.monotonic(), end, "Moonraker does not run for the " + model)
+            time.sleep(0.5)
+
+    def mainsail(self):
+        """What it shows: the printer's name, the one that the owner has given it, print files, and past prints."""
+        try:
+            own = self.http("/server/database/item?namespace=mainsail")["value"]["general"]["printername"]
+        except urllib.error.HTTPError as error:
+            error.close()
+            own = None
+        files = [file["path"] for file in self.http("/server/files/list?root=gcodes")]
+        return self.http("/printer/info")["hostname"], own, files, self.http("/server/history/list")["count"]
+
+    def upload(self, root, name, text):
+        self.http("/server/files/upload", (
+            '--x\r\nContent-Disposition: form-data; name="root"\r\n\r\n%s\r\n--x\r\nContent-Disposition: form-data;'
+            ' name="file"; filename="%s"\r\n\r\n%s\r\n--x--\r\n' % (root, name, text)).encode(),
+            {"Content-Type": "multipart/form-data; boundary=x"})
+
+    def login(self, name):
+        self.assertEqual(name, self.http("/access/login", username=name, password="only-for-this-test")["username"])
+
+    def test_1_it_shows_the_printer_that_is_there(self):
+        """Its name, settings, files and prints. Only who may log in and Moonraker's own settings are the server's."""
+        self.wait_moonraker("K3M")
+        self.assertEqual(("Kobra-3-Max", None, [], 0), self.mainsail())
+        self.http("/server/database/item", namespace="mainsail", key="general.printername", value="My old one")
+        self.http("/access/user", username="first", password="only-for-this-test")
+        key = self.http("/access/api_key")
+        self.upload("config", "moonraker-custom.conf", "# by the owner")
+        self.upload("gcodes", "old.gcode", "G4 P500\n" * 10)
+        self.http("/printer/print/start?filename=old.gcode", b" ")
+        for _ in range(60):     # Moonraker hears of it some seconds later
+            if self.http("/server/history/list")["count"] and self.stack.query("print_stats")["state"] == "complete":
+                break
+            time.sleep(0.5)
+        first = "Kobra-3-Max", "My old one", ["old.gcode"], 1
+        self.assertEqual(first, self.mainsail())
+        self.assertNotIn("K3MV2", str(self.http("/server/files/list?root=config")))
+
+        self.become(V2)
+        self.stack.wait_state("ready", timeout=90)
+        self.wait_moonraker("K3MV2")
+        self.assertEqual(("Kobra-3-Max-V2", None, [], 0), self.mainsail())
+        self.assertEqual([], self.http("/server/info")["failed_components"])
+        self.assertEqual([], self.http("/server/info")["warnings"])
+        self.assertEqual(key, self.http("/access/api_key"))
+        self.login("first")
+        config = [file["path"] for file in self.http("/server/files/list?root=config")]
+        self.assertIn("printer.cfg", config)
+        self.assertIn("moonraker-custom.conf", config)
+        custom = "cat %smoonraker-custom.conf" % CONFIG
+        self.assertEqual("# by the owner", self.server(custom))
+        self.upload("config", "moonraker-custom.conf", "# with the V2")
+        self.assertEqual("# with the V2", self.server(custom))
+        self.upload("gcodes", "new.gcode", "G4 P200")
+        self.assertIn("new.gcode", self.server("ls %sK3MV2/gcodes" % DATA))
+        self.http("/server/database/item", namespace="mainsail", key="general.printername", value="My new one")
+        self.http("/access/user", username="second", password="only-for-this-test")
+
+        self.become(V1)
+        self.stack.wait_state("ready", timeout=90)
+        self.wait_moonraker("K3M")
+        self.assertEqual(first, self.mainsail())
+        self.login("second")
+
+        self.become(V2)
+        self.stack.wait_state("ready", timeout=90)
+        self.wait_moonraker("K3MV2")
+        self.assertEqual(("Kobra-3-Max-V2", "My new one", ["new.gcode"], 0), self.mainsail())
+
+    def test_2_the_menu_names_the_filament_box(self):
+        def page(wanted):
+            for _ in range(20):
+                if self.http("/server/k3m/printer")["page"] == wanted:
+                    break
+                time.sleep(0.5)
+            self.assertEqual(wanted, self.http("/server/k3m/printer")["page"])
+            return [entry["title"] for entry in json.loads(self.server("cat %s.theme/navi.json" % CONFIG_V2))]
+        count = DATA + "K3MV2/run/ace-count"        # from ace_watch.py
+        self.assertEqual(["ACE Pro", "LIVE VIEW", "Setup"], page("/embed/ace-pro"))
+        self.server("echo 1 ace2 > " + count)
+        self.assertEqual(["ACE 2 Pro", "LIVE VIEW", "Setup"], page("/embed/ace-2-pro"))
+        self.server("echo 1 > " + count)
+        self.assertEqual("ACE Pro", page("/embed/ace-pro")[0])
+        # The owner's own menu stays
+        self.server("cd %s.theme; sed -i 's/ACE Pro/My Box/' navi.json; echo 1 ace2 > %s" % (CONFIG_V2, count))
+        self.assertEqual("My Box", page("/embed/my-box")[0])
+        time.sleep(4)
+        self.assertEqual("My Box", page("/embed/my-box")[0])
+        self.server("rm %s %s.theme/navi.json" % (count, CONFIG_V2))
 
 
 if __name__ == "__main__":
