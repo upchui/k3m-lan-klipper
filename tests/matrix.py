@@ -187,9 +187,11 @@ class Combination:
         state("complete", 120)
 
     def cable_while_heating(self):
-        gcode("M140 S60\nM104 S200")
+        # Well above what the step before has left, so that both are fully on
+        warm = hardware()
+        gcode("M140 S%d\nM104 S%d" % (min(warm["bed"]["temp"] + 30, 100), min(warm["nozzle"]["temp"] + 60, 280)))
         time.sleep(4)
-        assert hardware()["bed"]["on"] or hardware()["nozzle"]["on"], "nothing heats"
+        assert hardware()["bed"]["on"] and hardware()["nozzle"]["on"], "not both are heating"
         control("cable", on=False)
         pulled = hardware()["now"]
         time.sleep(12)
