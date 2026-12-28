@@ -1,18 +1,21 @@
 #!/usr/bin/env python3
-"""Runs the emulated printer with every combination of filament boxes: none, one or two ACE Pro,
+"""Runs an emulated printer, the Kobra 3 Max or the V2, with every combination of filament boxes: none, one or two ACE Pro,
 one or two ACE 2 Pro. And what happens in between: "switch" goes from the ACE Pro to the ACE 2 Pro on a
-running installation, "both" connects them at the same time. Nothing here is a real printer or a real box.
+running installation, "both" connects them at the same time, and "swap" puts the other printer at the
+same address and back. Nothing here is a real printer or a real box.
 
 Not part of tests/run.sh: each combination takes 15 to 25 minutes. It uses the project of
 emulator.py, so not both at the same time.
 
   tests/matrix.py                     everything
   tests/matrix.py none ace-1 ace2-2   only these
+  tests/matrix.py --model K3MV2       the same with the Kobra 3 Max V2
 
 The results are added to a JSON file (--results), and printed as a table for a pull request.
 """
 import argparse
 import json
+import os
 import pathlib
 import subprocess
 import time
@@ -21,7 +24,17 @@ import emulator as emu
 from emulator import control, gcode, hardware, klipper, query, ready, wait
 
 BOXES = {"none": (0, 1), "ace-1": (1, 1), "ace-2": (2, 1), "ace2-1": (1, 2), "ace2-2": (2, 2)}
-NAMES = {1: "ACE Pro", 2: "ACE 2 Pro"}
+# The folder of Klipper's config, and what is different in it, see docs/k3m-v2.md
+MODELS = {"K3M": ("printer.cfg", -2000), "K3MV2": ("K3MV2/printer.cfg", -1200)}
+# Runs on the printer, as its owner would do it over SSH
+SSH = """
+import asyncio, sys
+sys.path.insert(0, "/opt/setup")
+import ssh
+def heard(key, value):
+    print(key + "=" + value)
+asyncio.run(ssh.Printer("printer", 22, "root", "rockchip").run(sys.argv[1], b"", heard))
+"""
 # What the printer's own software says about the boxes, over its own Moonraker
 HUBS = """
 import json, urllib.request
@@ -86,6 +99,11 @@ class Combination:
         # Its other programs are still starting, on one core. Homing would often end with a timeout
         time.sleep(45)
         assert not hardware()["bed"]["on"] and not hardware()["nozzle"]["on"]
+        self.right_config()
+
+    def right_config(self):
+        found = klipper("info")["config_file"].split("/config/")[1], query("configfile")["settings"]["cs1237"]["sensitivity"]
+        assert found == MODELS[os.environ["PRINTER_MODEL"]], found
 
     def detection(self):
         wait("the boxes", lambda: emu.boxes() == self.boxes() and ready(), 240)
@@ -330,7 +348,83 @@ class Both(Combination):
         return "Mixed ACE1 and ACE2 connection detected"
 
 
-MORE = {"switch": Switch, "both": Both}
+class Swap(Combination):
+    """V1, V2, V1 at the same address: each gets its own config, with its own calibration. The new printer
+    is installed on the page "Setup", which makes a new key. Nobody says which model it is."""
+
+    def __init__(self):
+        super().__init__("none")
+
+    def names(self):
+        return ["v1", "v2_in_its_place", "v2_with_a_rinkhals_for_the_v1", "v2_without_a_model", "v1_is_back"]
+
+    def install(self):
+        emu.install(new_key=True, start=True, autostart=False, ace=True)
+
+    def set_up(self):
+        super().set_up()
+        self.model = os.environ["PRINTER_MODEL"]
+
+    def becomes(self, model):
+        os.environ["PRINTER_MODEL"] = model
+        emu.compose("up", "-d", "--no-build", "--pull", "never")
+        wait("the printer", lambda: emu.printer()["booted"] and len(emu.printer()["installed"]) == 2, 900)
+        self.install()
+        self.takeover()
+
+    def calibration(self, value=None):
+        """As SAVE_CONFIG and the driver store it"""
+        if value:
+            gcode("SAVE_VARIABLE VARIABLE=of_this_printer VALUE=%d" % value)
+        return query("save_variables")["variables"].get("of_this_printer")
+
+    def v1(self):
+        self.becomes("K3M")
+        self.homing()
+        self.calibration(11)
+
+    def v2_in_its_place(self):
+        self.becomes("K3MV2")
+        assert self.calibration() != 11
+        self.homing()
+        self.calibration(22)
+
+    def on_the_printer(self, script):
+        return emu.python("klipper", SSH, script)
+
+    def v2_with_a_rinkhals_for_the_v1(self):
+        tools = "/useremain/rinkhals/.current/tools.sh"
+        self.on_the_printer("sed -i 's/KOBRA_MODEL_CODE=K3MV2/KOBRA_MODEL_CODE=K3M/' %s; sync" % tools)
+        assert "code=K3M\n" in self.on_the_printer(". %s > /dev/null; echo code=$KOBRA_MODEL_CODE" % tools) + "\n"
+        self.install()
+        self.takeover()
+        assert self.calibration() == 22
+        self.on_the_printer("sed -i 's/KOBRA_MODEL_CODE=K3M$/KOBRA_MODEL_CODE=K3MV2/' %s; sync" % tools)
+
+    def v2_without_a_model(self):
+        """The id is gone while the tunnel is open. At the next connection Klipper gets nothing."""
+        api = "/userdata/app/gk/config/api.cfg"
+        self.on_the_printer("sed -i 's/\"modelId\"/\"modelXX\"/' " + api)
+        try:
+            control("cable", on=False)
+            time.sleep(15)
+            control("cable", on=True)
+            wait("the message", lambda: "does not say which model" in klipper("info")["state_message"], 90)
+            time.sleep(15)
+            assert klipper("info")["state"] == "startup" and not hardware()["bed"]["on"]
+        finally:
+            self.on_the_printer("sed -i 's/\"modelXX\"/\"modelId\"/' %s; sync" % api)
+        wait("Klipper", ready, 90)
+        self.right_config()
+
+    def v1_is_back(self):
+        self.becomes("K3M")
+        assert self.calibration() == 11
+        self.homing()
+        os.environ["PRINTER_MODEL"] = self.model
+
+
+MORE = {"switch": Switch, "both": Both, "swap": Swap}
 
 
 def recover():
@@ -365,19 +459,22 @@ def table(results):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("combination", nargs="*", help=", ".join([*BOXES, *MORE]))
+    parser.add_argument("--model", choices=MODELS, default="K3M")
     parser.add_argument("--results", type=pathlib.Path, default=emu.ROOT / "tests/output/matrix.json")
     args = parser.parse_args()
+    os.environ["PRINTER_MODEL"] = args.model
     args.results.parent.mkdir(exist_ok=True)
     emu.compose("up", "-d", "--no-build", "--pull", "never")
-    wait("the printer", lambda: emu.printer()["booted"] and len(emu.printer()["installed"]) == 2, 600)
-    results = json.loads(args.results.read_text()) if args.results.exists() else {}
+    wait("the printer", lambda: emu.printer()["booted"] and len(emu.printer()["installed"]) == 2, 900)
+    stored = json.loads(args.results.read_text()) if args.results.exists() else {}
+    results = stored.setdefault(args.model, {})
     for name in args.combination or [*BOXES, *MORE]:
-        print("== K3M,", name, flush=True)
+        print("== %s, %s" % (args.model, name), flush=True)
         results[name] = {}
 
         def note(step, result, name=name):
             results[name][step] = result
-            args.results.write_text(json.dumps(results, indent=1))
+            args.results.write_text(json.dumps(stored, indent=1))
         (MORE[name]() if name in MORE else Combination(name)).run(note)
     print(table(results))
     raise SystemExit(any(cell["result"] != "ok" for one in results.values() for cell in one.values()))

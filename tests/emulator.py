@@ -242,8 +242,8 @@ def server():
                "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}").split()
 
 
-def install(**options):
-    """With the page "Setup"."""
+def install(new_key=False, **options):
+    """With the page "Setup". new_key: with the button for another printer at the same address."""
     def ask(**request):
         return json.loads(python("klipper", SETUP, json.dumps(request)))
 
@@ -254,7 +254,7 @@ def install(**options):
     # After power-on the printer needs a while until it has a network
     wait("the printer's SSH", lambda: python(
         "klipper", "import socket; print(socket.create_connection(('printer', 22), 5).recv(3))"), 120)
-    reply = ask(action="install", host="printer", user="root", password="rockchip",
+    reply = ask(action="install", host="printer", user="root", password="rockchip", new_key=new_key,
                 options=dict(options, screen=True))
     assert "error" not in reply, reply
     job = wait("the page \"Setup\"", done, 300)
