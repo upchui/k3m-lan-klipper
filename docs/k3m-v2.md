@@ -11,6 +11,10 @@ Anycubic's two firmware packages, and from OrcaSlicer's profiles. What they cann
 | Firmware that was compared | 2.5.3.4 | 1.0.5.2 |
 | `device_type` in Anycubic's `printer.cfg` | Anycubic Kobra 3 Max | Anycubic Kobra 3 Max V2 |
 
+1.0.5.2 was the only version, so also the newest one, in
+[Anycubic's firmware log for the V2](https://wiki.anycubic.com/en/fdm-3d-printer/k3-max-v2/firmware-update-log) on 2026-12-28.
+A printer may be offered a newer one before it is listed there.
+
 Addresses and SHA256 of both packages are in [versions.env](../versions.env). The packages belong to Anycubic, so they are
 neither in this repo nor in an image.
 
