@@ -9,8 +9,7 @@ services:
     environment:
       ACE_PRO_ON: 1
     # No limit for the CPU. It needs a few percent, but in bursts, and at a limit the kernel stops
-    # everything in it for some hundredths of a second. The MCUs only wait for 25 ms: homing
-    # ends with "Communication timeout during homing" then
+    # everything in it for some hundredths of a second, which can make commands late for the MCUs
     mem_limit: 256m
   moonraker:
     cpus: 0.25
