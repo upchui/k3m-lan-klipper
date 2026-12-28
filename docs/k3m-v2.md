@@ -16,7 +16,8 @@ neither in this repo nor in an image.
 
 ## Point by point
 
-Sources: **F** is the file in both firmware packages, **O** is OrcaSlicer 2.5.5, `resources/profiles/Anycubic`.
+Sources: **F** is the file in both firmware packages, **O** is OrcaSlicer 2.5.5, `resources/profiles/Anycubic`, **E** is
+the emulator with this firmware, which is not a test on a printer.
 
 | | Result | Source |
 |---|---|---|
@@ -39,6 +40,7 @@ Sources: **F** is the file in both firmware packages, **O** is OrcaSlicer 2.5.5,
 | **Extruder** | `max_e_accel` is **6500**, not 10000 | F: `printer.cfg`, `[printer]`. O: `machine_max_acceleration_e` |
 | **Nozzle height for a print** | `expansion_factor` is **0.045**, not 0.06 | F: `printer.cfg`, `[leviQ3]` |
 | Filament box | the same section for the ACE 2 Pro (230400 baud), and the same `enable_mixed_connection: 0` | F: `printer.cfg`, `[filament_hub]` |
+| First ACE Pro | still supported: GoKlipper has both protocols. In the emulator, this firmware finds an ACE Pro and shows it | F: names in `gklib` (`ACEProxy`, `ACEProxyV2`). E: `tests/matrix.py`, step "own software" |
 | Filament presets | the same, but "PLA Glow" in place of "PLA Luminous", and ASA also for the 0.4 nozzle | O: `filament_id` |
 | Password of the update packages | the same | tried with the package |
 
