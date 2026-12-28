@@ -412,6 +412,9 @@ class Restart(Recovery):
         """Klipper waits for the devices and connects when the printer is on.
         Unchanged, it would give up after 90 seconds."""
         self.stack.compose("stop", "-t", "1", "printer")
+        time.sleep(1)
+        # As it can be left over from before: now this is Klipper's own console
+        self.stack.exec("klipper", "ln", "-sfn", "/dev/pts/0", "/run/k3m/mcu")
         self.stack.restart_klipper()
         time.sleep(100)
         self.assertEqual("startup", self.stack.info()["state"])

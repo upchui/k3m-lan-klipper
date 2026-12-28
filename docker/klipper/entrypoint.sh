@@ -12,6 +12,10 @@ fi
 . settings.sh
 data=/opt/printer_data
 
+# Left over when the container was killed. Such a link can now point to another PTY, even to Klipper's
+# own console, and Klipper would wait there for the answer of an MCU
+rm -f /run/k3m/mcu /run/k3m/nozzle_mcu /run/k3m/ace /run/k3m/ace2 /run/k3m/ace-bus
+
 # First start: puts the default config into the volume, for the model of the last printer
 model() {
     /opt/venv/bin/python /usr/local/bin/model.py prepare
