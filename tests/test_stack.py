@@ -467,8 +467,10 @@ class Boxes(unittest.TestCase):
             time.sleep(0.3)
 
     def mode(self, name, text=None):
-        self.stack.exec("printer", "sh", "-c",
-                        "echo %s > /tmp/%s.mode" % (text, name) if text else "rm -f /tmp/%s.mode" % name)
+        """Replaces the file in one go: an empty one says that no box is switched on, and both forget their address."""
+        file = "/tmp/%s.mode" % name
+        self.stack.exec("printer", "sh", "-c", "rm -f " + file if text is None else
+                        "echo '%s' > %s.new && mv %s.new %s" % (text, file, file, file))
 
     def boxes(self):
         """(whether the ACE is switched on, the state of each box that the driver knows)"""
@@ -566,8 +568,7 @@ class Ace2(Boxes):
 
     def bus(self, *boxes):
         """Which boxes are switched on. Without the cable: None."""
-        self.stack.exec("printer", "sh", "-c", "echo '%s' > /tmp/ace-bus.mode" % (
-            "gone" if boxes == (None,) else " ".join(map(str, boxes))))
+        self.mode("ace-bus", "gone" if boxes == (None,) else " ".join(map(str, boxes)))
 
     def tips(self):
         return json.loads(self.stack.exec("printer", "cat", "/tmp/ace-bus.json"))
