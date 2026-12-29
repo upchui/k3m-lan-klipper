@@ -3,6 +3,9 @@
 #
 # Needs Docker with Compose 2.20 or newer, and Python 3.9 or newer. The first
 # run builds all images and takes much longer than the next ones.
+#
+# On GitHub, several machines share the work: one runs "tests/run.sh build", which ends before the
+# tests, and each of the others a part of them, "tests/run.py 2/3".
 set -eu
 cd "$(dirname "$0")/.."
 . ./versions.env
@@ -22,6 +25,8 @@ PRINTER_IP=192.0.2.10 SERVER_IP=192.0.2.11 SUBNET=192.0.2.0/24 WEB_BIND=127.0.0.
     docker compose --progress quiet --env-file versions.env \
     -f docker/stack.yaml -f tests/compose.yaml build
 docker compose -f emulator/compose.yaml config --quiet
+
+[ "${1:-}" != build ] || exit 0
 
 echo "== tests"
 PYTHONDONTWRITEBYTECODE=1 python3 tests/run.py

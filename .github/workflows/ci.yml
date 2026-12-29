@@ -15,11 +15,14 @@ concurrency:
 
 env:
   IMAGES: ghcr.io/upchui/k3m-lan-klipper
+  NAMES: klipper moonraker mainsail emulator emulator-viewer
   PUBLISH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
 
 jobs:
-  # Both processors on a machine of their own kind, nothing is emulated
-  tests:
+  # Both processors on a machine of their own kind, nothing is emulated. The other jobs get
+  # these images, so what is published is what was tested
+  images:
+    name: Images (${{ matrix.arch }})
     strategy:
       fail-fast: false
       matrix:
@@ -31,6 +34,65 @@ jobs:
     permissions:
       contents: read
       packages: write # only used on "main"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ./tests/run.sh build
+        env:
+          K3M_REVISION: ${{ github.sha }} # for the banner about updates
+      # Compiles QEMU, which the cache in the registry spares most times
+      - name: Build the images of the emulator
+        env:
+          TOKEN: ${{ github.token }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          docker buildx create --use
+          docker compose -f emulator/compose.yaml config > "$RUNNER_TEMP/emulator.yaml"
+          [ "$PUBLISH" != true ] || echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          set --
+          for target in firmware:emulator viewer:emulator-viewer; do
+            cache=type=registry,ref=$IMAGES/${target#*:}:cache-$ARCH
+            set -- "$@" --set "${target%%:*}.cache-from=$cache"
+            [ "$PUBLISH" != true ] || set -- "$@" --set "${target%%:*}.cache-to=$cache,mode=max"
+          done
+          docker buildx bake --progress plain --load -f "$RUNNER_TEMP/emulator.yaml" "$@" firmware viewer
+      - name: Pack the images for the other jobs
+        run: |
+          set -- k3m-lan-klipper/sim
+          for image in $NAMES; do
+            set -- "$@" "$IMAGES/$image"
+          done
+          docker save "$@" | zstd -T0 -q -o "$RUNNER_TEMP/images.tar.zst"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: images-${{ matrix.arch }}
+          path: ${{ runner.temp }}/images.tar.zst
+          compression-level: 0
+          retention-days: 1
+      # Nobody gets them by these names. The job "publish" gives them their final ones
+      - name: Upload the images
+        if: env.PUBLISH == 'true'
+        env:
+          TAG: ${{ github.sha }}-${{ matrix.arch }}
+        run: |
+          for image in $NAMES; do
+            docker tag "$IMAGES/$image" "$IMAGES/$image:$TAG"
+            docker push --quiet "$IMAGES/$image:$TAG"
+          done
+
+  # tests/run.sh in three parts. GitHub runs 20 jobs at the same time, and with the printers
+  # below these are 19
+  tests:
+    name: Tests ${{ matrix.part }} (${{ matrix.arch }})
+    needs: images
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+        part: [1/3, 2/3, 3/3]
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -43,68 +105,109 @@ jobs:
             sudo apt-get install -y "linux-modules-extra-$(uname -r)"
             sudo modprobe sch_netem
           }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: images-${{ matrix.arch }}
+          path: ${{ runner.temp }}
+      - name: Load the images
+        run: zstd -dc "$RUNNER_TEMP/images.tar.zst" | docker load
       # One at a time: the simulated printer has to keep up, or Klipper stops with an error
-      - run: ./tests/run.sh
+      - run: python3 -B tests/run.py ${{ matrix.part }}
         env:
           TEST_JOBS: 1
-          K3M_REVISION: ${{ github.sha }} # for the banner about updates
-      # The images that were just tested. The job "publish" gives them their final names
-      - name: Upload the images
-        if: env.PUBLISH == 'true'
-        env:
-          TOKEN: ${{ github.token }}
-          TAG: ${{ github.sha }}-${{ matrix.arch }}
-        run: |
-          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          for image in klipper moonraker mainsail; do
-            docker tag "$IMAGES/$image" "$IMAGES/$image:$TAG"
-            docker push --quiet "$IMAGES/$image:$TAG"
-          done
 
-  # Compiles QEMU, which the cache in the registry spares most times
-  emulator:
-    if: github.event_name != 'pull_request'
+  # tests/matrix.py: every printer with every filament box, each in an emulator of its own
+  printers:
+    name: ${{ matrix.printer.name }}, ${{ matrix.boxes.name }}
+    needs: images
     strategy:
       fail-fast: false
       matrix:
+        printer:
+          - {id: K3M, name: Kobra 3 Max}
+          - {id: K3MV2, name: Kobra 3 Max V2}
+        boxes:
+          - {id: none, name: no box}
+          - {id: ace-1, name: 1x ACE Pro}
+          - {id: ace-2, name: 2x ACE Pro}
+          - {id: ace2-1, name: 1x ACE 2 Pro}
+          - {id: ace2-2, name: 2x ACE 2 Pro}
+          - {id: switch, name: from ACE Pro to ACE 2 Pro and back}
         include:
-          - {arch: amd64, runner: ubuntu-24.04}
-          - {arch: arm64, runner: ubuntu-24.04-arm}
-    runs-on: ${{ matrix.runner }}
+          - printer: {id: K3MV2, name: Kobra 3 Max V2}
+            boxes: {id: swap, name: in place of a Kobra 3 Max and back}
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
-    permissions:
-      contents: read
-      packages: write # only used on "main"
+    env:
+      PRINTER_MODEL: ${{ matrix.printer.id }}
+      BOXES: ${{ matrix.boxes.id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Build the images of the emulator, and upload them
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: images-amd64
+          path: ${{ runner.temp }}
+      - name: Load the images
+        run: zstd -dc "$RUNNER_TEMP/images.tar.zst" | docker load
+      # From where every user gets it, checked by SHA256. It is Anycubic's: it stays on this machine
+      # and must not get into an artifact or a cache, which others could download
+      - name: Download the firmware
         env:
-          TOKEN: ${{ github.token }}
-          ARCH: ${{ matrix.arch }}
+          EMULATOR_PORT: 0
+          WEB_PORT: 0
         run: |
-          docker buildx create --use
-          docker compose -f emulator/compose.yaml config > "$RUNNER_TEMP/emulator.yaml"
-          set --
-          if [ "$PUBLISH" = true ]; then
-            echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-            set -- --push
-          fi
-          for target in firmware:emulator viewer:emulator-viewer; do
-            image=$IMAGES/${target#*:}
-            target=${target%%:*}
-            set -- "$@" --set "$target.tags=$image:$GITHUB_SHA-$ARCH" \
-              --set "$target.cache-from=type=registry,ref=$image:cache-$ARCH"
-            [ "$PUBLISH" != true ] ||
-              set -- "$@" --set "$target.cache-to=type=registry,ref=$image:cache-$ARCH,mode=max"
+          [ "$BOXES" != swap ] || models=K3M
+          for PRINTER_MODEL in $PRINTER_MODEL ${models:-}; do
+            export PRINTER_MODEL
+            for pause in 20 60 0; do
+              ! docker compose -p k3mtest-emulator -f emulator/compose.yaml run --rm --no-deps --pull never firmware ||
+                continue 2
+              sleep $pause
+            done
+            exit 1
           done
-          docker buildx bake --progress plain -f "$RUNNER_TEMP/emulator.yaml" "$@" firmware viewer
+      - run: python3 -B -u tests/matrix.py --model "$PRINTER_MODEL" "$BOXES"
+      - name: Logs
+        if: failure()
+        run: |
+          for service in printer klipper moonraker; do
+            echo "::group::$service"
+            docker logs --tail 200 k3mtest-emulator-$service-1 2>&1 || true
+            echo "::endgroup::"
+          done
+          docker cp k3mtest-emulator-klipper-1:/opt/printer_data - | tar x -C "$RUNNER_TEMP" --wildcards '*/klippy.log'
+          find "$RUNNER_TEMP/printer_data" -name klippy.log -exec tail -n 300 {} +
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: result-${{ matrix.printer.id }}-${{ matrix.boxes.id }}
+          path: tests/output/matrix.json
+          retention-days: 7
 
-  # Only when everything has worked on both: one name for both processors, Docker takes the
-  # right one by itself. "latest" comes last, when all of them are there
+  # On the page of the run
+  table:
+    name: Table of the printers
+    needs: printers
+    if: ${{ !cancelled() && needs.printers.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: result-*
+          path: results
+      - run: python3 -B tests/matrix.py --table results/*/matrix.json | tee "$GITHUB_STEP_SUMMARY"
+
+  # Only when everything has worked: one name for both processors, Docker takes the right one
+  # by itself. "latest" comes last, when all of them are there
   publish:
-    needs: [tests, emulator]
+    name: Publish
+    needs: [images, tests, printers]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -116,11 +219,10 @@ jobs:
           TOKEN: ${{ github.token }}
         run: |
           echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          images="klipper moonraker mainsail emulator emulator-viewer"
-          for image in $images; do
+          for image in $NAMES; do
             image=$IMAGES/$image:$GITHUB_SHA
             docker buildx imagetools create -t "$image" "$image-amd64" "$image-arm64"
           done
-          for image in $images; do
+          for image in $NAMES; do
             docker buildx imagetools create -t "$IMAGES/$image:latest" "$IMAGES/$image:$GITHUB_SHA"
           done
