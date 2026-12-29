@@ -138,6 +138,10 @@ browser -- nginx -- Moonraker (k3m_setup.py) -- run/setup.sock -- docker/klipper
   `run/updates.json`. There is no connection while Klipper or the printer's own software prints, and none if nobody
   answers that question. A wrong password or another key ends it until the login is saved again. "check_for_updates: False" in
   `moonraker-custom.conf` turns it off.
+- **An update** begins with a click, in the dialog of Mainsail or on the page: `update.py`. It uses the saved login and the same
+  steps as an installation. While it runs there is the file `/run/k3m/updating`, and Klipper starts no print, no matter who asks
+  (`no-print-during-update.patch`). The dialog asks for the state of the job every second, so it is there again after the
+  page was loaded anew.
 - **Heater values:** the K3M config has the PID values of someone else's printer. The page reads
   the printer's own ones and puts them into `printer.cfg`, after a copy of the old file.
 

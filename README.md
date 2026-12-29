@@ -353,10 +353,13 @@ These are the macros of the K3M config, see ACEPRO's README for their options.
 - **"Unauthorized" under a name of your own**: Mainsail answers under the address of the
   server and under the usual names of a home network, like `printer.lan` or `printer`. Put any
   other name into `WEB_NAMES` in `.env`, then `docker compose up -d`.
-- **A banner in Mainsail** says when there is a newer version, or when the app on the printer is
-  older than the one of the server. For the second, install it again on the page "Setup". For the first the server asks
-  GitHub every six hours at most, while Mainsail is open. `check_for_updates: False` below
-  `[k3m_updates]` in `moonraker-custom.conf` turns that off.
+- **A banner in Mainsail** says when there is a newer version of this project. For that the server asks
+  GitHub every six hours at most, while Mainsail is open.
+- **Mainsail asks for an update of the printer** in a dialog, for example when its tunnel app is older than the one of the server.
+  "Update now" does it, with all settings as they are. It needs the login that you have saved on the page "Setup", and only
+  begins when nothing prints and the heaters are off. Until it is done, no print starts. Nothing is ever updated without that click.
+  "Skip this version" ends the question for that version, and the section "Updates" on the page "Setup" still has it.
+- `check_for_updates: False` below `[k3m_updates]` in `moonraker-custom.conf` turns all this looking for updates off.
 - **Update**: `git pull`, then `docker compose up -d`, while nothing is printing. It gets the
   finished images from GitHub, nothing is built on your server. Any later `docker compose up -d` does
   the same, also after a change in `.env`. To stay on one version, set `IMAGE_TAG` there. Your
