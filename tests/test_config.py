@@ -18,7 +18,7 @@ import flow_calibration
 import print_first_tool
 import reconnect
 
-SIM = "k3m-lan-klipper/sim"
+SIM = harness.SIM
 KLIPPER = "ghcr.io/upchui/k3m-lan-klipper/klipper:" + os.environ.get("IMAGE_TAG", "latest")
 
 
@@ -160,6 +160,20 @@ class Config(unittest.TestCase):
             {"gcode_macro PURGE_IN_CHUNKS", "gcode_macro LOAD_FILAMENT", "gcode_macro PAUSE"},
             set(self.changes("printer_generic_macros.cfg", "printer_generic_macros.cfg")))
 
+    def test_the_v2_differs_only_where_its_firmware_does(self):
+        old, new = (self.sections(KLIPPER, "/opt/default-config/" + name) for name in ("printer.cfg", "K3MV2/printer.cfg"))
+        changes = {name: [line for line in difflib.ndiff(old[name], new[name]) if line[0] in "+-"]
+                   for name in old if old[name] != new.get(name)}
+        self.assertEqual(list(old), list(new))
+        self.assertEqual({
+            "cs1237": ["- sensitivity: -2000", "+ sensitivity: -1200"],
+            "gcode_macro CUT_TIP": ["- G1 X472.7 F600", "+ G1 X471.2 F600"],
+            "color_purge": ["- file: ~/printer_data/config/color_purge.json",
+                            "+ file: ~/printer_data/K3MV2/config/color_purge.json"],
+            "print_calibration": ["- file: ~/printer_data/config/print_calibration.json",
+                                  "+ file: ~/printer_data/K3MV2/config/print_calibration.json"],
+            "virtual_sdcard": ["- path: /opt/printer_data/gcodes", "+ path: /opt/printer_data/K3MV2/gcodes"]}, changes)
+
     def test_loads_for_a_kobra_mcu(self):
         """Klipper's file mode with the dictionary of a Kobra firmware: every
         pin and command in the config has to exist there. No MCU answers, so
@@ -174,6 +188,18 @@ class Config(unittest.TestCase):
                 echo "exit $?" """, input=cat(SIM, "/sim/reference/kobra.dict"))
         self.assertIn("\nexit 0", out[-3000:], out[-3000:])
         self.assertIn("CLOCK_FREQ=120000000", out)
+
+    def test_the_one_for_the_v2_loads_too(self):
+        out = harness.run(
+            "docker", "run", "--rm", "-i", "--entrypoint", "sh", KLIPPER, "-c", """
+                cp -r /opt/default-config/K3MV2 /opt/printer_data/K3MV2/config
+                mkdir /opt/printer_data/K3MV2/gcodes
+                cd /tmp && cat > kobra.dict && echo G28 > t.gcode
+                timeout 100 /opt/venv/bin/python /opt/klipper/klippy/klippy.py \
+                    /opt/printer_data/K3MV2/config/printer.cfg -i t.gcode -o out \
+                    -d kobra.dict -d nozzle_mcu=kobra.dict 2>&1
+                echo "exit $?" """, input=cat(SIM, "/sim/reference/kobra.dict"))
+        self.assertIn("\nexit 0", out[-3000:], out[-3000:])
 
     def updated(self, change):
         """An old server with changes of its owner starts with this image: what is there then"""

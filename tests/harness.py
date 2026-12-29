@@ -14,6 +14,8 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 # First two numbers of the subnets that the tests use
 NET = os.environ.get("K3M_TEST_NET", "172.31")
 
+SIM = "k3m-lan-klipper/sim:" + os.environ.get("IMAGE_TAG", "latest")
+
 # Runs inside the Klipper container: one request to Klipper's API socket
 API = r"""
 import json, socket, sys
@@ -49,7 +51,7 @@ class Printer:
         env = [a for k, v in env.items() for a in ("-e", "%s=%s" % (k, v))]
         run("docker", "run", "-d", "--name", self.name, "--cap-add", "NET_ADMIN",
             "--cap-add", "SYS_NICE", "--tmpfs", "/sys/class/tty",
-            "--security-opt", "apparmor=unconfined", *env, *docker_args, "k3m-lan-klipper/sim")
+            "--security-opt", "apparmor=unconfined", *env, *docker_args, SIM)
         # Up when GoKlipper has the MCU ports
         for _ in range(100):
             if "gklib" in run("docker", "exec", self.name, "ls", "/tmp"):

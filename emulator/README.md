@@ -1,4 +1,4 @@
-# The emulated Kobra 3 Max
+# The emulated Kobra 3 Max and Kobra 3 Max V2
 
 A whole printer in Docker containers, to try this project without one: Anycubic's
 own firmware runs unchanged on emulated hardware, installs Rinkhals and the tunnel
@@ -34,6 +34,26 @@ same way. `docker compose logs -f printer` says how far it is: ready at "everyth
 installed". Later starts take about a minute.
 
 Both pages have no login and are only reachable from this computer.
+
+## The Kobra 3 Max V2
+
+```sh
+PRINTER_MODEL=K3MV2 docker compose up -d      # and without it, the Kobra 3 Max again
+```
+
+It is another printer, with Anycubic's firmware 1.0.5.2 for the V2 and with a storage of its own. Both keep what they have
+stored. Klipper on the server is the same for both: it finds out which one is there and takes the config
+for it, as with [real printers](../docs/architecture.md#which-printer-is-it). For the page "Setup" the other printer is a new
+one with the same address: press "Accept the new key" there, and install once more.
+
+- The **hardware** around the firmware is that of the Kobra 3 Max. By the firmware both have the same, see
+  [k3m-v2.md](../docs/k3m-v2.md). Whether that is true, only a real V2 can show.
+- **Rinkhals** has no release for the V2 yet. The emulated one gets the release for the Kobra 3 Max with the files of
+  [pull request #290](https://github.com/rinkhals-community/Rinkhals/pull/290), at the commit in `versions.env`. Do not put
+  that on a real printer.
+- Anycubic gives this firmware out on **Google Drive**. Should that not work, download the package in the
+  browser and put it into the folder `emulator/firmware`, with any name that ends with `.swu`. It is taken if its SHA256 is the one in
+  `versions.env`. The same works for the Kobra 3 Max and for Rinkhals.
 
 ## Try
 

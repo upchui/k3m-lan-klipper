@@ -15,7 +15,8 @@
          <div class="container">
              <!-- Header -->
              <header class="header">
-                 <h1>{{ t('header.title') }}</h1>
+-                <h1>{{ t('header.title') }}</h1>
++                <h1>{{ boxName || t('header.title') }}</h1>
                  <div class="header-actions">
 +                    <button v-if="aceEnabled !== null" @click="switchAce" :disabled="printing" class="btn btn-sm" :class="aceEnabled ? 'btn-secondary' : 'btn-success'">
 +                        {{ aceEnabled ? t('k3m.switchOff') : t('k3m.switchOn') }}

@@ -26,8 +26,6 @@ services:
         MAINSAIL_CONFIG_REPO: ${MAINSAIL_CONFIG_REPO}
         MAINSAIL_CONFIG_COMMIT: ${MAINSAIL_CONFIG_COMMIT}
     restart: always
-    # Mainsail shows it at the top until its setting "Printer Name" says something else
-    hostname: Kobra-3-Max
     environment:
       PRINTER_IP: ${PRINTER_IP:-}
       ACE_TUNNEL: ${ACE_TUNNEL:-1}
@@ -38,6 +36,7 @@ services:
       - gcodes:/opt/printer_data/gcodes
       - logs:/opt/printer_data/logs
       - run:/opt/printer_data/run
+      - k3mv2:/opt/printer_data/K3MV2
     # When the server is busy, Klipper goes first (the default is 1024)
     cpu_shares: 4096
 
@@ -67,6 +66,7 @@ services:
       - gcodes:/opt/printer_data/gcodes
       - logs:/opt/printer_data/logs
       - run:/opt/printer_data/run
+      - k3mv2:/opt/printer_data/K3MV2
       - database:/opt/printer_data/database
 
   # The only published port. Moonraker is reached through it.
@@ -96,3 +96,5 @@ volumes:
   logs:
   run:
   database:
+  # All of this for a Kobra 3 Max V2, see klipper/model.py
+  k3mv2:

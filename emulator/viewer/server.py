@@ -27,7 +27,9 @@ import world
 RUN = pathlib.Path(os.environ.get("RUN_DIR", "/run/k3m"))
 WEB = pathlib.Path(__file__).parent / "web"
 MAINSAIL_PORT = os.environ.get("MAINSAIL_PORT", "")
-LOGIN = pathlib.Path("/firmware/rinkhals.login")
+# As in emulator/printer/firmware.py
+MODEL = os.environ.get("PRINTER_MODEL") or "K3M"
+LOGIN = pathlib.Path("/firmware" if MODEL == "K3M" else "/firmware-" + MODEL.lower()) / "rinkhals.login"
 APP = "http://printer:8090/api/apps/90-lan-tunnel-k3m"  # on the web page of Rinkhals
 POINTS = 8192  # of the path in one message
 

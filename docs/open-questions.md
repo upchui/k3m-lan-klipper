@@ -226,3 +226,31 @@ new spool does. Anycubic's own software 2.5.3.4 accepts one and two emulated box
   has died, as the emulated one does, and then ends it on command.
 - **How to find out:** step 7 of [first-start.md](first-start.md).
 - **Until then:** stay next to the printer when the ACE 2 Pro changes filament.
+
+### 17. Is a real Kobra 3 Max V2 as its firmware says?
+
+Everything about the V2 comes from Anycubic's firmware 1.0.5.2, see [k3m-v2.md](k3m-v2.md). By that it has the same
+boards, pins, motors and sensors as the Kobra 3 Max, and four other values.
+
+- **In emulation:** Klipper takes over an emulated V2, which runs that firmware. The hardware around it is the one of the
+  Kobra 3 Max, so this says nothing about the parts that may be different.
+- **Not known:**
+  - whether homing and the bed mesh are right with `sensitivity: -1200`. A sensor that answers too late
+    presses the nozzle into the bed
+  - whether the cutter cuts at X471.2, and does not hit the end of the axis
+  - whether the heaters behave as in the Kobra 3 Max. The PID values in the config are from one of those
+  - whether the hotend can do more than 300 °C, as some shops say. The firmware does not allow it, and neither does this config
+  - which revisions of the V2 there are, and whether all have the model id 20032
+- **How to find out:** [first-start.md](first-start.md) from the start. At step 5, keep one hand on the power
+  switch when Z homes for the first time.
+- **Until then:** take the PID values from the printer on the page "Setup".
+
+### 18. Which Rinkhals for the Kobra 3 Max V2?
+
+- **Known:** release 20261214_01_test does not know the model id 20032.
+  [Pull request #290](https://github.com/rinkhals-community/Rinkhals/pull/290) adds it, and was open on 2026-12-28.
+- **In emulation:** the release with the files of that pull request, at commit `c95be0e`. The installation, the web page, SSH and
+  the change to the tunnel and back work with it. An app that asks Rinkhals for the model gets a wrong
+  answer from one that was made for the K3M, so this project reads Anycubic's own settings.
+- **Not known:** what the release will look like, and whether it works on a real V2.
+- **Until then:** do not put the package of the emulator on a real printer.

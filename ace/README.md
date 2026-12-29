@@ -83,6 +83,8 @@ first slot.
 
 ## The page "ACE Pro" in Mainsail
 
+With an ACE 2 Pro, the entry in the menu and the page are called "ACE 2 Pro". Nobody has to set that.
+
 It is ACEPRO's page, extended by [docker/mainsail/ace](../docker/mainsail/ace) with
 the dryer presets, the switches of the ACE and of the filament backup, German texts and a
 hint while Klipper is not ready. What is changed on the printer's screen shows here at once.

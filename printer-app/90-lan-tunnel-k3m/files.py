@@ -14,11 +14,13 @@ follows directly after the line that has its "size":
   {"do": "get", "path": ...}                   a print file of the printer or of its USB stick
   {"do": "show", "path": ...}                  Klipper has started to print this file
   {"do": "spools"}                             what GoKlipper knows of the filament box: {"spools": {slot: spool}}
-  {"do": "version"}                            of this app: {"version": ...}
+  {"do": "version"}                            of this app, and which printer it is:
+                                               {"version": ..., "model": "20026", "device_type": ...}
   {"do": "set_spools", "spools": {slot: spool}}   only while GoKlipper does not run, it would overwrite them
 """
 import json
 import os
+import re
 import shutil
 import socket
 import sys
@@ -28,6 +30,11 @@ KINDS = ".gcode", ".acm"        # .acm: which spool the screen chose for each co
 
 # GoKlipper keeps the spools without a chip in here, beside other settings
 SPOOLS = "/userdata/app/gk/config/ams_config.cfg"
+
+# Where Anycubic's software has the model of the printer. Rinkhals may be made for another one
+API, PRINTER = "/userdata/app/gk/config/api.cfg", "/userdata/app/gk/printer.cfg"
+MODEL_ID = r'"modelId"\s*:\s*"?(\w+)'
+DEVICE_TYPE = r"^device_type\s*[:=][ \t]*(.*?)[ \t\r]*(?:#.*)?$"
 
 GKAPI = "127.0.0.1", 18086      # where the screen asks for everything
 
@@ -79,6 +86,16 @@ def write_spools(spools):
     os.replace(part, SPOOLS)
 
 
+def said_in(path, pattern):
+    """What the file says there, or nothing if it does not say it, or says different things."""
+    try:
+        with open(path, errors="replace") as file:
+            found = set(re.findall(pattern, file.read(), re.M))
+    except OSError:
+        return ""
+    return found.pop() if len(found) == 1 else ""
+
+
 def inside(directory, name):
     path = os.path.realpath(os.path.join(directory, name))
     if not path.startswith(directory + os.sep) or not path.endswith(KINDS):
@@ -109,7 +126,8 @@ def answer(request, directory, source, target):
         return {}
     if do == "version":
         with open(os.path.join(os.path.dirname(os.path.realpath(__file__)), "app.json")) as file:
-            return {"version": json.load(file)["version"]}
+            return {"version": json.load(file)["version"], "model": said_in(API, MODEL_ID),
+                    "device_type": said_in(PRINTER, DEVICE_TYPE)}
     if do == "spools":
         return {"spools": (read_spools() or {}).get("filaments", {})}
     if do == "set_spools":

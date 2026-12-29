@@ -17,6 +17,7 @@
     </header>
     <div class="hint">{{ t.untested }}</div>
     <div v-if="klipper.printing" class="hint">{{ t.errors.printing }}</div>
+    <div v-if="problem" class="hint bad">{{ problem }}</div>
     <div v-if="failure" class="hint bad">{{ failure }}</div>
 
     <form class="card" @submit.prevent="ask('check')">

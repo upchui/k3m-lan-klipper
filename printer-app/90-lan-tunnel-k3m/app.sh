@@ -1,5 +1,5 @@
 #!/bin/sh
-# Rinkhals app for the Anycubic Kobra 3 Max: stops GoKlipper (gklib) and offers
+# Rinkhals app for the Anycubic Kobra 3 Max and Kobra 3 Max V2: stops GoKlipper (gklib) and offers
 # the serial lines of the MCUs and of the filament box on TCP ports, for a Klipper
 # that runs on another computer. "stop" gives them back to GoKlipper.
 #
@@ -36,6 +36,19 @@ GKLIB_SOCKET=/tmp/unix_uds1     # gkapi, the screen's partner, asks GoKlipper he
 # without power nothing of it is left
 SERVER_FILES=$STATE_DIR/files
 SCREEN_FOLDER=/useremain/app/gk/gcodes/Mainsail
+
+# Which printer this is, from Anycubic's own settings. Rinkhals' KOBRA_MODEL_CODE is empty for a
+# model that it does not know yet, and wrong if it takes the V2 for a Kobra 3 Max. Which config the
+# printer needs is up to the server, see model.py there: it asks files.py
+model_id() {
+    sed -n 's/.*"modelId"[^:"]*:[^:"]*"\([0-9]*\)".*/\1/p' $GK/config/api.cfg 2> /dev/null
+}
+is_supported() {
+    case $(model_id) in
+        20026 | 20032) return 0 ;; # Kobra 3 Max, Kobra 3 Max V2
+    esac
+    return 1
+}
 
 fail() {
     log "/!\\ $APP_NAME: $*"
@@ -397,10 +410,8 @@ serve() {
 }
 
 start() {
-    if [ "$KOBRA_MODEL_CODE" != K3M ]; then
-        log "$APP_NAME: only for the Kobra 3 Max (K3M), not for ${KOBRA_MODEL_CODE:-this printer}"
-        exit 1
-    fi
+    is_supported ||
+        fail "only for the Kobra 3 Max and the Kobra 3 Max V2, not for this printer, model id $(model_id | grep . || echo unknown)"
     if tunnel_group > /dev/null; then
         log "$APP_NAME: already running"
         return
@@ -417,8 +428,8 @@ start() {
 }
 
 stop() {
-    # Rinkhals also calls this after a start that refused to do anything
-    [ "$KOBRA_MODEL_CODE" = K3M ] || return 0
+    # Rinkhals also calls this after a start that refused to do anything. But what runs has to end
+    is_supported || [ -e "$STATE_DIR" ] || return 0
     if group=$(tunnel_group); then
         log "$APP_NAME: stopping"
         end_group "$group"

@@ -25,14 +25,13 @@ import ssh
 from ssh import SetupError
 
 sys.path += "/usr/local/bin", "/opt/screen"
+import model        # noqa: E402
 import reconnect    # noqa: E402
 from boxes import temperature    # noqa: E402
 
 DATA = pathlib.Path("/opt/printer_data")
 SOCKET = DATA / "run/setup.sock"
-CONFIG = DATA / "config/printer.cfg"
 VERSIONS = DATA / "run/printer-app.json"    # as in screen/store.py
-DEFAULT_CONFIG = pathlib.Path("/opt/default-config/printer.cfg")
 # Not among the config files, which Mainsail shows. As in tunnel.sh and screen/link.py
 KEY = DATA / "run/tunnel.key"
 # As in settings.sh
@@ -40,8 +39,9 @@ SETTINGS = DATA / "config/printer-connection.conf"
 DEFAULTS = {"PRINTER_IP": "", "ACE_TUNNEL": "1", "SCREEN": "1"}
 APP = "90-lan-tunnel-k3m"
 APP_FILES = ssh.HERE / "app"
-MODEL = "K3M"
-TESTED = {"rinkhals": "20261214_01_test", "firmware": "2.5.3.4"}    # in emulation
+TESTED = {  # in emulation
+    "K3M": {"rinkhals": "20261214_01_test", "firmware": "2.5.3.4"},
+    "K3MV2": {"rinkhals": "20261214_01_test", "firmware": "1.0.5.2"}}
 NAME = re.compile(r"[A-Za-z0-9]([A-Za-z0-9.-]{0,250}[A-Za-z0-9])?")
 ADDRESS = re.compile(r"\d{1,3}(\.\d{1,3}){3}")
 HEATERS = "extruder", "heater_bed"
@@ -94,6 +94,14 @@ def renew_lines():
                 os.kill(int(process.name), 15)
 
 
+def config_text(which):
+    """The owner's config for this model, or the default if there was no such printer yet."""
+    for path in model.data(which) / "config", model.DEFAULT / model.folder(which):
+        if (path / "printer.cfg").exists():
+            return (path / "printer.cfg").read_text()
+    return ""
+
+
 def pid_values(text):
     """The K3M config has them in the part that Klipper writes itself."""
     found = {}
@@ -110,6 +118,12 @@ def with_pid_values(text, heater, values):
         return re.sub(r"^(#\*# pid_k([pid]) = ).*", lambda line: line[1] + values["pid".index(line[2])],
                       part[0], flags=re.M)
     return re.sub(r"^#\*# \[%s\]\n(?:#\*# (?!\[).*\n?)*" % heater, change, text, count=1, flags=re.M)
+
+
+def recognised():
+    """The name of the last printer that has said what it is. Not one that is only assumed."""
+    last, known = model.last()
+    return "" if known == "assumed" or model.problem() else "Anycubic " + model.NAMES[last]
 
 
 def klipper(method, **params):
@@ -154,8 +168,8 @@ def app_package():
 
 def problems(info):
     """What speaks against an installation, as codes with a detail."""
-    if info.get("model") != MODEL:
-        return [("model", info.get("model_name") or "?")]
+    if not info["model"]:
+        return [("model", info["model_name"])]
     found = [("missing", name) for name in info["missing"]]
     found += [("no_device", name) for name in info["no_device"]]
     found += [("port_user", name) for name in info["port_user"]]
@@ -221,14 +235,23 @@ class Job:
         many = "wired", "same_network", "missing", "no_device", "port_user"
         info = {name: values[0] for name, values in said.items() if name not in many}
         info.update({name: said.get(name, []) for name in many})
-        ours = pid_values(CONFIG.read_text()) if CONFIG.exists() else {}
+        # The printer decides, nobody has to choose
+        try:
+            info["model"] = model.identify(info.get("model_id", ""), info.get("device_type", ""))
+            info["model_name"] = "Anycubic " + model.NAMES[info["model"]]
+        except model.Unclear:
+            info["model"] = ""
+            info["model_name"] = " ".join([info.get("model_id") or "?", info.get("device_type", "")]).strip()
+        ours = pid_values(config_text(info["model"])) if info["model"] else {}
         info["pid"] = {heater: {"printer": info["pid_" + heater].split(), "server": ours[heater]}
                        for heater in HEATERS if "pid_" + heater in info and heater in ours}
         # The ones in the default config are someone else's. Others may be from a calibration here
-        info["pid_foreign"] = bool(ours) and ours == pid_values(DEFAULT_CONFIG.read_text())
+        info["pid_foreign"] = bool(ours) and ours == pid_values(
+            (model.DEFAULT / model.folder(info["model"]) / "printer.cfg").read_text())
         info["spools"] = json.loads(info.get("spools", "{}"))
         info["problems"] = problems(info)
-        info["untested"] = {name: version for name, version in TESTED.items() if info.get(name) != version}
+        info["untested"] = {name: version for name, version in TESTED.get(info["model"], {}).items()
+                            if info.get(name) != version}
         self.info = info
 
     # The three buttons
@@ -274,12 +297,16 @@ class Job:
         write_key(key)
         write_settings(PRINTER_IP=name, ACE_TUNNEL="01"[bool(self.options.get("ace"))],
                        SCREEN="01"[bool(self.options.get("screen", True))])
+        model.prepare(self.info["model"])
         if self.options.get("pid"):
             self.take_pid_values()
+        # Tells the loops below too, so that they need not find it out
+        restarted = model.use(self.info["model"])
         # At once, not only when the printer is asked the next time: the banner has to go
         VERSIONS.write_text(json.dumps({"printer": app_version(), "here": app_version()}))
         renew_lines()
-        await self.restart_klipper()
+        if not restarted:
+            await self.restart_klipper()
         if self.options.get("start"):
             self.step("klipper")
             await self.wait_for_klipper()
@@ -302,16 +329,18 @@ class Job:
         self.step("server")
         write_settings(PRINTER_IP="")
         KEY.unlink(missing_ok=True)
+        model.MESSAGE.unlink(missing_ok=True)       # it was about that printer
         renew_lines()
 
     def take_pid_values(self):
-        old = text = CONFIG.read_text()
+        path = model.data(self.info["model"]) / "config/printer.cfg"
+        old = text = path.read_text()
         for heater, values in self.info["pid"].items():
             text = with_pid_values(text, heater, values["printer"])
         if text != old:
             # The same name that Klipper gives to its copies
-            (CONFIG.with_name(time.strftime("printer-%Y%m%d_%H%M%S.cfg"))).write_text(old)
-            replace(CONFIG, text)
+            (path.with_name(time.strftime("printer-%Y%m%d_%H%M%S.cfg"))).write_text(old)
+            replace(path, text)
 
     def take_spools(self):
         """The ones that are stored here may be from another printer. The driver reads the
@@ -356,7 +385,8 @@ class Setup:
     async def answer(self, request):
         action = request.get("action")
         if not action:
-            return {"settings": read_settings(), "version": app_version(), "model": MODEL,
+            return {"settings": read_settings(), "version": app_version(), "model": recognised(),
+                    "problem": model.problem(),
                     "klipper": await asyncio.to_thread(klipper_state), "job": self.job and self.job.show()}
         if action not in ("check", "install", "remove", "forget"):
             raise SetupError("internal", "action")

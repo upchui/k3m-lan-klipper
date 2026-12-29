@@ -1,0 +1,18 @@
+Mainsail shows the name of the printer that is there.
+
+It takes the name of the computer that Klipper runs on, until its setting "Printer Name" says
+something else. Here that is a container, for two models. entrypoint.sh gives Klipper the name.
+
+Applies to Klipper3d/klipper, see versions.env for the commit.
+
+--- a/klippy/webhooks.py
++++ b/klippy/webhooks.py
+@@ -368,7 +368,7 @@
+         klipper_path = os.path.normpath(os.path.join(src_path, ".."))
+         response = {'state': state,
+                     'state_message': state_message,
+-                    'hostname': socket.gethostname(),
++                    'hostname': os.environ.get('K3M_PRINTER') or socket.gethostname(),
+                     'klipper_path': klipper_path,
+                     'python_path': sys.executable,
+                     'process_id': os.getpid(),

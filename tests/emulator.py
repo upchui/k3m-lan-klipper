@@ -16,6 +16,12 @@ from harness import API, ROOT, run
 
 # EMULATOR_SUFFIX: for a second one at the same time. Never the project of an emulator in use
 PROJECT = "k3mtest-emulator" + os.environ.get("EMULATOR_SUFFIX", "")
+
+
+def data():
+    """The server's folder with everything of the emulated printer, see docker/klipper/model.py."""
+    return "/opt/printer_data" + ("" if os.environ.get("PRINTER_MODEL", "K3M") == "K3M" else "/" + os.environ["PRINTER_MODEL"])
+
 # Runs in the container with the world file: what the hardware does right now
 WORLD = """
 import json, pathlib, sys, time
@@ -218,6 +224,11 @@ def boxes():
     return on, sum(s is not None and s < 5 for s in silent) if on else len(known)
 
 
+def prepared():
+    """For how many boxes the driver is prepared, whether they answer or not."""
+    return sum(name.startswith("ace_instance_") for name in klipper("objects/list")["objects"])
+
+
 def wait(what, condition, timeout):
     start = time.monotonic()
     while True:
@@ -242,8 +253,8 @@ def server():
                "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}").split()
 
 
-def install(**options):
-    """With the page "Setup"."""
+def install(new_key=False, **options):
+    """With the page "Setup". new_key: with the button for another printer at the same address."""
     def ask(**request):
         return json.loads(python("klipper", SETUP, json.dumps(request)))
 
@@ -254,7 +265,7 @@ def install(**options):
     # After power-on the printer needs a while until it has a network
     wait("the printer's SSH", lambda: python(
         "klipper", "import socket; print(socket.create_connection(('printer', 22), 5).recv(3))"), 120)
-    reply = ask(action="install", host="printer", user="root", password="rockchip",
+    reply = ask(action="install", host="printer", user="root", password="rockchip", new_key=new_key,
                 options=dict(options, screen=True))
     assert "error" not in reply, reply
     job = wait("the page \"Setup\"", done, 300)
@@ -312,7 +323,7 @@ def main():
     wait("Rinkhals' web page", lambda: python("viewer", SWITCH % True) == "", 180)
     wait("Klipper", ready, 60)
     version = re.search(r"Loaded MCU 'mcu' \d+ commands \((\S+)", run(
-        "docker", "exec", PROJECT + "-klipper-1", "cat", "/opt/printer_data/logs/klippy.log"))[1]
+        "docker", "exec", PROJECT + "-klipper-1", "cat", data() + "/logs/klippy.log"))[1]
     wait("the symbol of the bridge", lambda: bridge() == "green", 5)
     step("Klipper on the server has taken over, MCU firmware %s" % version, start)
 
@@ -323,7 +334,7 @@ def main():
     step("homed, and the motors have moved to where Klipper wants them", start)
 
     run("docker", "exec", "-i", PROJECT + "-klipper-1", "sh", "-c",
-        "cat > /opt/printer_data/gcodes/screen.gcode", input=PRINT)
+        "cat > %s/gcodes/screen.gcode" % data(), input=PRINT)
     # The red button that stops a print. Without a print, this is the bar with the pages
     assert not stop_button(), "the screen shows a print"
     gcode("SDCARD_PRINT_FILE FILENAME=screen.gcode")
@@ -371,7 +382,7 @@ def main():
     control("load", index=0)    # by hand, as from the spool holder
     gcode("G28\nM104 S210\nMOVE_HEAT_POS\nM109 S210", 300)
     run("docker", "exec", "-i", PROJECT + "-klipper-1", "sh", "-c",
-        "cat > /opt/printer_data/gcodes/runout.gcode", input="G90\nM83\nG1 X100 Y100 Z5 F6000\n" + "".join(
+        "cat > %s/gcodes/runout.gcode" % data(), input="G90\nM83\nG1 X100 Y100 Z5 F6000\n" + "".join(
             "G1 X%d E4 F1200\n" % x for x in (200, 100) * 6) + "M400\n")
     gcode("SDCARD_PRINT_FILE FILENAME=runout.gcode")
     time.sleep(12)
@@ -494,10 +505,12 @@ def main():
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
+    parser.add_argument("--model", choices=("K3M", "K3MV2"), default="K3M", help="which printer")
     parser.add_argument("--keep", action="store_true", help="do not remove the containers")
     args = parser.parse_args()
+    os.environ["PRINTER_MODEL"] = args.model
     clean = ["%s_%s" % (PROJECT, name) for name in
-             ("state", "hardware", "config", "gcodes", "logs", "run", "database")]
+             ("state", "state-k3mv2", "hardware", "config", "gcodes", "logs", "run", "database", "k3mv2")]
     compose("down")
     run("docker", "volume", "rm", "-f", *clean)  # the download stays
     try:
@@ -505,7 +518,7 @@ if __name__ == "__main__":
     except (RuntimeError, subprocess.SubprocessError, AssertionError):
         print(run("docker", "logs", "--tail", "20", PROJECT + "-printer-1", check=False))
         print(run("docker", "exec", PROJECT + "-klipper-1", "sh", "-c",
-                  "grep -v Stats /opt/printer_data/logs/klippy.log | tail -n 60", check=False))
+                  "grep -v Stats %s/logs/klippy.log | tail -n 60" % data(), check=False))
         raise
     finally:
         if not args.keep:

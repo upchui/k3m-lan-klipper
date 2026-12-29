@@ -152,6 +152,15 @@ print(json.dumps([problems(dict(info, model="K3M", wired=["192.0.2.10"], free_kb
             self.assertEqual((material, expected, 230), (lane["material"], lane["color"], lane["nozzle_temp"]))
             self.assertEqual(preset, lane.get("filament_id"))
         self.assertNotIn("lane sync unavailable", self.stack.klippy_log())
+        # One of the presets for the V2 is another one
+        self.assertEqual("OFIgbDHq OF5PtjTp OFmjN2bc", self.stack.exec("moonraker", "/opt/venv/bin/python", "-c", """
+import pathlib, sys
+sys.path.insert(0, "/opt/moonraker")
+from moonraker.components import k3m_lanes as lanes
+print(lanes.with_preset({"material": "PLA Glow"})["filament_id"], end=" ")
+lanes.MODEL = pathlib.Path("/tmp/printer-model")
+lanes.MODEL.write_text("K3MV2 said")
+print(*(lanes.with_preset({"material": name})["filament_id"] for name in ("PLA Glow", "PLA")))""").strip())
 
     def test_6b_a_reset_that_reaches_nobody_does_not_count(self):
         """Not while Klipper still connects, if the first MCU stops before the second is known.
@@ -403,6 +412,9 @@ class Restart(Recovery):
         """Klipper waits for the devices and connects when the printer is on.
         Unchanged, it would give up after 90 seconds."""
         self.stack.compose("stop", "-t", "1", "printer")
+        time.sleep(1)
+        # As it can be left over from before: now this is Klipper's own console
+        self.stack.exec("klipper", "ln", "-sfn", "/dev/pts/0", "/run/k3m/mcu")
         self.stack.restart_klipper()
         time.sleep(100)
         self.assertEqual("startup", self.stack.info()["state"])

@@ -1,6 +1,6 @@
 # LAN Tunnel K3M
 
-Rinkhals app for the **Anycubic Kobra 3 Max** and no other model. It stops
+Rinkhals app for the **Anycubic Kobra 3 Max** and the **Kobra 3 Max V2**, and no other model. It stops
 GoKlipper (`gklib`) and offers the printer's serial lines on the wired network,
 for a Klipper that runs on another computer. The printer's own screen shows and
 controls that Klipper.
@@ -146,7 +146,7 @@ connected, orange while it is not. Without the tunnel it is not there.
 
 ## It refuses to start when
 
-- the printer is not a Kobra 3 Max (`KOBRA_MODEL_CODE` is not `K3M`)
+- the printer is not a Kobra 3 Max or Kobra 3 Max V2 (`modelId` in `/userdata/app/gk/config/api.cfg` is not 20026 or 20032)
 - `allowed_client` is empty
 - `bind_address` is not an address of this printer, on Wi-Fi or loopback
 - `bind_address` is empty, and the printer has no wired address or more than one

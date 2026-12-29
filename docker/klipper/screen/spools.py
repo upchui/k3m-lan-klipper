@@ -7,13 +7,13 @@ or from the screen goes back into that file, where GoKlipper finds it when it st
 """
 import asyncio
 import json
-import pathlib
 
 import store
 from boxes import temperature
+from store import model
 
 # What both sides had when they were last the same, to see which one has changed since
-LAST = pathlib.Path("/opt/printer_data/run/printer-spools.json")
+LAST = "run/printer-spools.json"
 BOX = 0     # GoKlipper's file has the spools of one box only
 SECONDS = 1
 
@@ -59,7 +59,7 @@ class Spools:
 
     def last(self):
         try:
-            saved = json.loads(LAST.read_text())
+            saved = json.loads(model.own(LAST).read_text())
             if saved["printer"] == self.files.address:
                 return {int(number): (material, color) for number, (material, color) in saved["spools"].items()}
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
@@ -67,9 +67,10 @@ class Spools:
         return None
 
     def remember(self):
-        new = LAST.with_name(LAST.name + ".new")
+        last = model.own(LAST)
+        new = last.with_name(last.name + ".new")
         new.write_text(json.dumps({"printer": self.files.address, "spools": self.printer}))
-        new.replace(LAST)
+        new.replace(last)
 
     @staticmethod
     def slots(status):

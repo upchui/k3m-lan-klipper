@@ -78,7 +78,7 @@ G4 P4000
 """
 
 
-sys.path[:0] = [str(harness.ROOT / part) for part in ("docker/klipper/screen", "printer-app/90-lan-tunnel-k3m")]
+sys.path[:0] = [str(harness.ROOT / part) for part in ("docker/klipper/screen", "docker/klipper", "printer-app/90-lan-tunnel-k3m")]
 import gcode    # noqa: E402
 import spools   # noqa: E402
 import status   # noqa: E402
@@ -184,7 +184,7 @@ class Files(unittest.TestCase):
         """Sliced once more and sent with the same name: the screen showed the layers of the old one."""
         path = self.file(FILE)
         shown = program.Print()
-        with mock.patch.object(program.store, "GCODES", self.folder):
+        with mock.patch.object(program.store, "gcodes", lambda: self.folder):
             asyncio.run(shown.follow("a.gcode"))
             first = shown.file
             asyncio.run(shown.follow("a.gcode"))

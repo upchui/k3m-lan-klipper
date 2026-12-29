@@ -22,19 +22,28 @@ services:
         EMULATOR_QEMU_SHA256: ${EMULATOR_QEMU_SHA256}
         RINKHALS_APPS_REPO: ${RINKHALS_APPS_REPO}
         RINKHALS_APPS_COMMIT: ${RINKHALS_APPS_COMMIT}
-    entrypoint: ["tini", "--", "python3", "-u", "/emulator/firmware.py", "/firmware"]
+    entrypoint: ["tini", "--", "python3", "-u", "/emulator/firmware.py"]
     environment:
+      # K3M: Kobra 3 Max, K3MV2: Kobra 3 Max V2. Each is a printer of its own, with its own storage
+      PRINTER_MODEL: ${PRINTER_MODEL:-K3M}
       RINKHALS_REPO: ${RINKHALS_REPO}
       RINKHALS_COMMIT: ${RINKHALS_COMMIT}
       EMULATOR_FIRMWARE_URL: ${EMULATOR_FIRMWARE_URL}
       EMULATOR_FIRMWARE_SHA256: ${EMULATOR_FIRMWARE_SHA256}
       EMULATOR_RINKHALS_URL: ${EMULATOR_RINKHALS_URL}
       EMULATOR_RINKHALS_SHA256: ${EMULATOR_RINKHALS_SHA256}
+      EMULATOR_K3MV2_FIRMWARE_URL: ${EMULATOR_K3MV2_FIRMWARE_URL}
+      EMULATOR_K3MV2_FIRMWARE_SHA256: ${EMULATOR_K3MV2_FIRMWARE_SHA256}
+      EMULATOR_K3MV2_RINKHALS_REPO: ${EMULATOR_K3MV2_RINKHALS_REPO}
+      EMULATOR_K3MV2_RINKHALS_COMMIT: ${EMULATOR_K3MV2_RINKHALS_COMMIT}
     cpus: 1
     cpu_shares: 64
     mem_limit: 512m
     volumes:
       - firmware:/firmware
+      - firmware-k3mv2:/firmware-k3mv2
+      # For a package that you have already, see README.md
+      - ./firmware:/local:ro
 
   printer:
     image: ghcr.io/upchui/k3m-lan-klipper/emulator:${IMAGE_TAG:-latest}
@@ -47,9 +56,13 @@ services:
     # NET_ADMIN and tun: the printer gets its own network card
     cap_add: [NET_ADMIN]
     devices: [/dev/net/tun]
+    environment:
+      PRINTER_MODEL: ${PRINTER_MODEL:-K3M}
     volumes:
       - firmware:/firmware:ro
+      - firmware-k3mv2:/firmware-k3mv2:ro
       - state:/state
+      - state-k3mv2:/state-k3mv2
       - hardware:/run/k3m
     networks: [lan]
 
@@ -76,10 +89,12 @@ services:
     read_only: true
     cap_drop: [ALL]
     environment:
+      PRINTER_MODEL: ${PRINTER_MODEL:-K3M}
       MAINSAIL_PORT: ${WEB_PORT}
     volumes:
       - hardware:/run/k3m
       - firmware:/firmware:ro
+      - firmware-k3mv2:/firmware-k3mv2:ro
     networks: [default, lan]
 
 networks:
@@ -90,4 +105,6 @@ networks:
 volumes:
   firmware:
   state:
+  firmware-k3mv2:
+  state-k3mv2:
   hardware:

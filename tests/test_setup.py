@@ -111,7 +111,13 @@ class Setup(unittest.TestCase):
         self.stack.printer("rm /tmp/gklib.state; sed -i s/20026/20025/ /userdata/app/gk/config/api.cfg")
         self.assertEqual("model", self.do("check")["info"]["problems"][0][0])
         self.assertEqual("problems", self.do("install")["error"]["code"])
-        self.stack.printer("sed -i s/20025/20026/ /userdata/app/gk/config/api.cfg")
+        # A V2, also if this Rinkhals does not know it. Nobody chooses
+        self.stack.printer("sed -i s/20025/20032/ /userdata/app/gk/config/api.cfg")
+        info = self.do("check")["info"]
+        self.assertEqual(("K3MV2", "Anycubic Kobra 3 Max V2", [], {"firmware": "1.0.5.2"}, True),
+                         tuple(info[name] for name in ("model", "model_name", "problems", "untested", "pid_foreign")))
+        self.stack.printer("sed -i s/20032/20026/ /userdata/app/gk/config/api.cfg")
+        self.assertEqual("", self.ask()["model"])
         self.assertEqual(self.before, self.files())
         self.assertEqual("", self.ask()["settings"]["PRINTER_IP"])
 
@@ -135,6 +141,7 @@ class Setup(unittest.TestCase):
         self.assertDone(job, "connect", "copy", "files", "settings", "start", "server", "klipper")
         self.assertEqual("ready", self.stack.info()["state"])
         self.assertEqual(self.stack.printer_ip, self.ask()["settings"]["PRINTER_IP"])
+        self.assertEqual(("Anycubic Kobra 3 Max", ""), (self.ask()["model"], self.ask()["problem"]))
         self.assertEqual(dict(allowed_client=job["info"]["server"], bind_address=""),
                          json.loads(self.stack.printer("cat %s.config" % APP)))
         self.assertEqual(sorted(path.name for path in SOURCE.iterdir() if path.is_file()),
@@ -210,8 +217,8 @@ class Setup(unittest.TestCase):
         self.assertNotIn("socat", running)
         self.assertEqual(self.before, self.files())
         self.stack.wait_state("startup", stays=2)
-        # No lines to the printer. The number of boxes is kept for the driver
-        self.assertEqual("ace-count", self.server("ls /run/k3m").strip())
+        # No lines to the printer. The number of boxes is kept for the driver, and the model for the next start
+        self.assertEqual(["ace-count", "model", "model-seen", "model.lock"], self.server("ls /run/k3m").split())
 
 
 if __name__ == "__main__":

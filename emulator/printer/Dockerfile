@@ -45,7 +45,7 @@ FROM ${PYTHON_RUN_IMAGE}
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
     device-tree-compiler e2fsprogs iproute2 libfdt1 libglib2.0-0t64 libpixman-1-0 \
-    libunicorn2t64 libusbredirparser1t64 mtools tini unzip zlib1g \
+    libunicorn2t64 libusbredirparser1t64 mtools tini unzip zip zlib1g \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=qemu /qemu/build/qemu-system-arm /qemu/build/qemu-img /usr/local/bin/
 COPY --from=qemu /qemu/pc-bios/keymaps/en-us /usr/local/share/qemu/keymaps/

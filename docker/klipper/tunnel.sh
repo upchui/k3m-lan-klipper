@@ -23,6 +23,9 @@ while :; do
         message="no printer is set up"
     elif [ "${name#ace}" != "$name" ] && [ "$ACE_TUNNEL" != 1 ]; then
         message="switched off"
+    elif [ "${name%mcu}" != "$name" ] &&
+        ! message=$(/opt/venv/bin/python /usr/local/bin/model.py check "$PRINTER_IP" 2>&1); then
+        : # not there, or Klipper must not have it: a wrong config could break the printer
     elif [ -e "$key_file" ]; then
         # Proves that this is the server, and then runs the same socat
         message=$(/opt/venv/bin/python -IS /opt/setup/app/door.py "$PRINTER_IP" "$port" "$key_file" \

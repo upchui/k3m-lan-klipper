@@ -1,0 +1,4 @@
+# Anycubic's packages for the emulator may be put here, see ../README.md. They are not ours:
+# never commit them
+*
+!.gitignore

@@ -2,7 +2,7 @@
 # Used by harness.py, which gives every test its own project and subnet.
 services:
   printer:
-    image: k3m-lan-klipper/sim
+    image: k3m-lan-klipper/sim:${IMAGE_TAG:-latest}
     build:
       context: ..
       dockerfile: tests/sim/Dockerfile
@@ -39,7 +39,7 @@ services:
 
   # Sits in Klipper's network to disturb the traffic that leaves the server
   servernet:
-    image: k3m-lan-klipper/sim
+    image: k3m-lan-klipper/sim:${IMAGE_TAG:-latest}
     pull_policy: never
     entrypoint: ["sleep", "infinity"]
     init: true

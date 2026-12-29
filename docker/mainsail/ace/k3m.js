@@ -193,11 +193,12 @@ const methods = {
                 throw new Error(info.state_message);
             }
             const box = `ace_instance_${this.selectedInstance}`;
-            const { status } = await this.request(`/printer/objects/query?print_stats&ace&color_purge&${box}=dryer_status`);
+            const { status } = await this.request(`/printer/objects/query?print_stats&ace&color_purge&${box}=dryer_status,protocol`);
             this.printing = ['printing', 'paused'].includes(status.print_stats.state);
             this.aceEnabled = status.ace.ace_pro_enabled;
             this.backup = status.ace.endless_spool_enabled;
             this.purge = status.color_purge || {};
+            this.boxName = status[box]?.protocol === 'ace2_proto' ? 'ACE 2 Pro' : 'ACE Pro';
             this.dryerSeconds = status[box]?.dryer_status?.remain_time || 0;
             this.hint = this.aceEnabled ? '' : this.t('k3m.isOff');
         } catch (error) {
@@ -345,7 +346,7 @@ Vue.createApp = component => {
             values.translations.de = DE;
             values.materialOptions['PEBA 95A'] = 230;     // Anycubic has it, and a preset for it
             values.currentLanguage = navigator.language.startsWith('de') ? 'de' : 'en';
-            return { ...values, dryerPresets: PRESETS, aceEnabled: null, backup: false, purge: {}, purgeWish: null, dryerSeconds: 0, loadingSoon: null, printing: false, waiting: false, hint: '' };
+            return { ...values, dryerPresets: PRESETS, boxName: '', aceEnabled: null, backup: false, purge: {}, purgeWish: null, dryerSeconds: 0, loadingSoon: null, printing: false, waiting: false, hint: '' };
         },
         mounted() {
             mounted.call(this);

@@ -16,7 +16,8 @@
 
 # k3m-lan-klipper
 
-Run Klipper for the **Anycubic Kobra 3 Max** in Docker on your own server. A small
+Run Klipper for the **Anycubic Kobra 3 Max** in Docker on your own server, and for the **Kobra 3 Max V2**,
+which was [only tried in emulation](#what-is-tested) so far. A small
 [Rinkhals](https://github.com/rinkhals-community/Rinkhals) app on the printer passes the serial
 lines of its two MCUs, and of the ACE Pro or ACE 2 Pro, over wired LAN.
 
@@ -117,7 +118,7 @@ address counts. Install it again on the page "Setup" to get one.
 
 ## Try it without a printer
 
-[emulator/](emulator/README.md) is a whole Kobra 3 Max in Docker: Anycubic's own firmware
+[emulator/](emulator/README.md) is a whole Kobra 3 Max, or Kobra 3 Max V2, in Docker: Anycubic's own firmware
 on emulated hardware, with Rinkhals and the tunnel app installed from an emulated USB
 stick, and a 3D view of the printer, its touchscreen and the ACE Pro in the browser.
 
@@ -141,9 +142,13 @@ docker compose up -d     # then open http://localhost:8090
 also delay, loss and interruptions of the network. The emulator runs Anycubic's own firmware,
 also that of both MCUs.
 
-**Only in simulation and emulation, never on a real printer:** the ACE 2 Pro, one or two of them, and
-two ACE Pros. The emulated boxes are written after what is known about the real ones. Anycubic's own
-software finds and shows them, but that does not prove that a real box behaves the same.
+**Only in simulation and emulation, never on real hardware:**
+
+- **The Kobra 3 Max V2.** The emulated one runs Anycubic's firmware 1.0.5.2 for it. By that firmware it is nearly
+  the same printer, and the config has its values where they are different: [docs/k3m-v2.md](docs/k3m-v2.md).
+- **The ACE 2 Pro**, one or two of them, and two ACE Pros. The emulated boxes are written after what is
+  known about the real ones. Anycubic's own software finds and shows them, but that does not prove that a real box
+  behaves the same.
 
 **Do this one yourself, on your printer:** pull the network cable while it heats. In emulation, the
 heaters go off after 3 seconds. No test of it on a real printer is written down yet, see
@@ -170,7 +175,9 @@ answer is in [docs/open-questions.md](docs/open-questions.md).
 ## Requirements
 
 - Kobra 3 Max with Rinkhals. The app was tested against the scripts of
-  Rinkhals 20261214_01_test.
+  Rinkhals 20261214_01_test. No release of Rinkhals knows the **Kobra 3 Max V2** yet, see
+  [pull request #290](https://github.com/rinkhals-community/Rinkhals/pull/290) there. Until there is one, a V2 cannot
+  use this project.
 - **Wired LAN from printer to server**, both in the same network. No Wi-Fi, no
   VPN. The printer needs a USB network adapter, see
   [open questions](docs/open-questions.md#2-which-usb-network-adapters-work).
@@ -193,7 +200,7 @@ answer is in [docs/open-questions.md](docs/open-questions.md).
 
 ## Setup
 
-You need a Kobra 3 Max with [Rinkhals](https://github.com/rinkhals-community/Rinkhals) and a network
+You need a Kobra 3 Max or Kobra 3 Max V2 with [Rinkhals](https://github.com/rinkhals-community/Rinkhals) and a network
 cable, see [Requirements](#requirements). The printer has to be idle.
 
 ### 1. Start the server
@@ -216,7 +223,9 @@ Open `http://ADDRESS_OF_SERVER` in the browser and click **"Setup"** in the menu
 | User | `root` |
 | Password | `rockchip`, the default with Rinkhals |
 
-Then press **"Check the printer"**. This only looks and changes nothing.
+Then press **"Check the printer"**. This only looks and changes nothing. The page shows which model it is. You
+do not choose one anywhere: the server [finds it out](docs/architecture.md#which-printer-is-it) at every connection and takes the
+config for it.
 
 ![Address, user and password on the page "Setup"](docs/images/setup-1-connect.png)
 
@@ -237,8 +246,12 @@ Press **"Install"**. The page puts the app on the printer, stops GoKlipper, and 
 <br>
 
 - **Settings:** another port than 80 and a few more are in [.env.example](.env.example).
-- **Your data** is in `docker-data/`: config, G-code files, logs and print history. The files
-  belong to the user with the number 1000, usually the first one of the server.
+- **Your data** is in `docker-data/`: config, G-code files, logs and print history. For a Kobra 3 Max V2 all of
+  that is in `docker-data/K3MV2/`. The files belong to the user with the number 1000, usually the first one of
+  the server.
+- **Another printer at the same address:** nothing to choose. Put the app on it with "Install", and Klipper, Mainsail and
+  the page of the filament box are the ones for that model. Its config, calibrations, files, print history and
+  Mainsail's settings are its own, and the ones of the other model are there again when it is back.
 - **Everyone in your LAN can control the printer**, without a login. `TRUSTED_CLIENTS` in
   `.env` narrows that down.
 - **Later**, the same page changes the settings, puts a newer version of the app on the printer, and
@@ -303,21 +316,23 @@ These are the macros of the K3M config, see ACEPRO's README for their options.
 - **Quiet, Standard, Sport**: the three speeds of the printer's screen are also in Mainsail, below
   the slider for the speed in the panel "Toolhead". You can change them during a print, and both
   places show the same.
-- **The printer's name** at the top of Mainsail is "Kobra-3-Max" until you choose one: the cogs
+- **The printer's name** at the top of Mainsail is "Kobra-3-Max" or "Kobra-3-Max-V2" until you choose one: the cogs
   at the top right, "General", "Printer Name". It applies to every browser and to OrcaSlicer.
 - **The menu has no "Setup"?** Then you have a menu of your own in `.theme/navi.json`, which
   an update does not change. The page is at `/setup/index.html`.
-- **Your config** is in `docker-data/config/`, edit it in Mainsail. An update keeps your
+- **Your config** is in `docker-data/config/`, for a V2 in `docker-data/K3MV2/config/`. Edit it in Mainsail. An update keeps your
   changes and saved values and only puts its new parts in, when Klipper's container starts. The files from before are then in
   `config-before-update-…`. If you have changed the same lines yourself, it changes nothing, and a
   banner in Mainsail names them: copy these parts from the new default by hand, then
   `docker compose restart klipper`. This shows the differences:
-  `docker compose exec klipper diff /opt/printer_data/config/printer.cfg /opt/default-config/printer.cfg`
-- **Moonraker settings** go into `moonraker-custom.conf`.
+  `docker compose exec klipper diff /opt/printer_data/config/printer.cfg /opt/default-config/printer.cfg`,
+  for a V2 with `/K3MV2` after `printer_data` and after `default-config`.
+- **Moonraker settings** go into `moonraker-custom.conf`. They belong to the server, as the logins do: they are the same for
+  both models.
 - **A device is refused** ("Unauthorized") if its address is not in `TRUSTED_CLIENTS`. By default,
   that is everyone who is not in a private network. With rootless Docker or Docker Desktop,
   Docker hides the real address: everyone who reaches the port then counts as trusted.
-- **ACE Pro**: the entry "ACE Pro" in Mainsail's menu shows what is in the slots. There
+- **ACE Pro**: the entry "ACE Pro" in Mainsail's menu, or "ACE 2 Pro" with that box, shows what is in the slots. There
   you set material and color, load and unload, dry with presets of your own, choose how much is purged
   when the color changes, and switch the filament backup on or off: with it, a print goes on with another spool of the same material
   and color when one runs out. One or two ACE Pro, or one or two ACE 2 Pro, are found by themselves,
@@ -356,7 +371,7 @@ Needs Docker with Compose and Python 3.9 or newer, no printer. It checks all
 scripts with `shellcheck`, builds every image with `docker compose build` in the top folder
 as you do, and runs the complete stack against a simulated printer. `tests/network_limits.py` repeats the network
 measurement, and `tests/emulator.py` runs the [emulated printer](emulator/README.md)
-from the first start to a pulled cable, `tests/matrix.py` with every combination of filament boxes. GitHub runs `tests/run.sh` at every push to `main`, and
+from the first start to a pulled cable, `tests/matrix.py` with every combination of filament boxes, and with `--model K3MV2` for the V2. GitHub runs `tests/run.sh` at every push to `main`, and
 publishes the images only if it passes. To run your own changes: `docker compose up -d --build`.
 
 ## More

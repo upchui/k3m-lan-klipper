@@ -1,7 +1,8 @@
 # First start on the printer
 
 A checklist for the first time. The project prints on a real Kobra 3 Max, but yours
-may differ, so every step is a test. Do them in this order and **do not go on when a step
+may differ, so every step is a test. **Nobody has done this with a Kobra 3 Max V2 yet**, only with an
+emulated one. If yours is the first, the points with "V2" are for you. Do them in this order and **do not go on when a step
 fails**.
 
 > **Until step 6 is done, someone stands next to the printer with a hand on the
@@ -42,7 +43,7 @@ be exactly what has failed.
 
 | The report has to say | Otherwise |
 |---|---|
-| model id 20026 | stop, wrong printer |
+| model id 20026 for the Kobra 3 Max, or 20032 for the V2, and the same model under "device type" | stop, wrong printer |
 | `/dev/ttyS3` and `/dev/ttyS0` are open by `gklib`, both in its config with 576000 baud | set `main_device` and `nozzle_device` of the app |
 | the console is not `ttyS0` or `ttyS3` | stop and ask |
 | a wired interface with state up and carrier 1 | wrong adapter or cable, see question 2 |
@@ -59,7 +60,7 @@ be exactly what has failed.
       Mainsail shows that Klipper is waiting for the MCU.
 - [ ] In Mainsail, open "Setup", enter the address of the printer's **cable**, user and
       password, and press "Check the printer". It lists no problem, and the model, the
-      addresses and the versions are right.
+      addresses and the versions are right. **V2:** the model has to be "Anycubic Kobra 3 Max V2".
 - [ ] Settings on that page: "Start the tunnel now" **off**, "Start the tunnel whenever the
       printer is switched on" **off**, "Connect the ACE Pro too" **off**, the printer's own
       PID values **on**. Compare these with your `printer_mutable.cfg`. If the page does not
@@ -71,6 +72,9 @@ be exactly what has failed.
       Rinkhals menu. Not with the checkbox in the list, that also enables it.
 - [ ] Within a minute Klipper is "ready", without a click. If it is not, look at the
       message in Mainsail, then switch the printer off and on and start the app again.
+- [ ] The name at the top of Mainsail is the one of your model, "Kobra-3-Max" or "Kobra-3-Max-V2". **V2:** the line
+      `Args:` at the beginning of `klippy.log` names `/opt/printer_data/K3MV2/config/printer.cfg`. If it is the one
+      without `K3MV2`, stop.
 - [ ] On the touchscreen, a small green bridge is in the bar on top.
 - [ ] Nothing heats: both targets are 0 and the power drawn stays low.
 - [ ] The touchscreen shows the same temperatures as Mainsail. If it waits or shows an error,

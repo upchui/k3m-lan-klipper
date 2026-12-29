@@ -9,13 +9,16 @@ import contextlib
 import json
 import os
 import pathlib
+import sys
 import tempfile
 import time
 
 import gcode
 import link
 
-GCODES = pathlib.Path("/opt/printer_data/gcodes")
+sys.path.append("/usr/local/bin")
+import model    # noqa: E402
+
 FROM_PRINTER = "from-printer"
 # Where the printer's app shows the server's files, see app.sh
 ON_PRINTER = "/useremain/app/gk/gcodes/Mainsail/"
@@ -31,6 +34,10 @@ NO_ANSWER = "the printer does not answer"
 
 class PrinterError(Exception):
     pass
+
+
+def gcodes():
+    return model.own("gcodes")
 
 
 class Store:
@@ -50,6 +57,7 @@ class Store:
                 line = await reader.readline()
             if not line:
                 raise PrinterError(NO_ANSWER)
+            link.refuse_greeting(line)
             answer = json.loads(line)
             if "error" in answer:
                 raise PrinterError(answer["error"])
@@ -67,26 +75,40 @@ class Store:
             writer.close()
 
     def here(self):
-        found = {}
-        for place, folders, names in os.walk(GCODES):
+        found, own = {}, gcodes()
+        for place, folders, names in os.walk(own):
             folders[:] = [f for f in folders if not f.startswith(".") and f != FROM_PRINTER]
             for name in names:
                 path = pathlib.Path(place, name)
                 if name.endswith(".gcode") and not name.startswith("."):
                     with contextlib.suppress(OSError):  # a link to nowhere, or just deleted
-                        found[str(path.relative_to(GCODES))] = int(path.stat().st_mtime)
+                        found[str(path.relative_to(own))] = int(path.stat().st_mtime)
         newest = sorted(found, key=found.get, reverse=True)[:NEWEST]
         return {name: found[name] for name in newest}
 
     async def put(self, name, time):
-        content = await asyncio.to_thread(gcode.short_form, GCODES / name)
+        content = await asyncio.to_thread(gcode.short_form, gcodes() / name)
         if len(content) > LONGEST:
             return
         await self.ask({"do": "put", "name": name, "size": len(content), "time": time}, content)
 
+    async def refuse_another(self):
+        """After a swap of the printer, it takes some seconds until Klipper has the config for the new one.
+        Until then, the files here are the ones of the printer before."""
+        try:
+            said = str((await self.ask({"do": "version"})).get("model"))
+        except PrinterError as error:
+            if str(error) == NO_ANSWER:
+                raise
+            return      # before 0.7.0 it did not know this question
+        if model.IDS.get(said, model.active()) != model.active():
+            raise PrinterError("it is another printer")
+
     async def sync(self):
         """Makes the printer's folder look like the server's."""
         async with self.lock:
+            if self.there is None:
+                await self.refuse_another()
             here = await asyncio.to_thread(self.here)
             if self.there is None:
                 files = (await self.ask({"do": "list"}))["files"]
@@ -158,13 +180,13 @@ class Store:
         """Returns the server's name of the file that the screen wants to print."""
         spools = await self.spools(path) if with_box else {}
         name = path.removeprefix(ON_PRINTER)
-        source = GCODES / name if name != path else None
+        source = gcodes() / name if name != path else None
         if source:
             if not source.is_file():
                 raise PrinterError("%s is not on the server any more" % name)
             if all(tool == spool for tool, spool in spools.items()):
                 return name
-        folder = GCODES / FROM_PRINTER
+        folder = gcodes() / FROM_PRINTER
         folder.mkdir(exist_ok=True)
         target = folder / os.path.basename(path)
         with tempfile.TemporaryDirectory(dir=folder, prefix=".") as parts:
@@ -174,4 +196,4 @@ class Store:
                     await self.ask({"do": "get", "path": path}, target=file)
             await asyncio.to_thread(gcode.with_spools, source, pathlib.Path(parts, "new"), spools, path)
             pathlib.Path(parts, "new").replace(target)
-        return str(target.relative_to(GCODES))
+        return str(target.relative_to(gcodes()))

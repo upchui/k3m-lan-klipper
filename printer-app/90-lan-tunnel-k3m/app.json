@@ -1,8 +1,8 @@
 {
     "$version": "1",
     "name": "LAN Tunnel K3M",
-    "description": "Runs this Kobra 3 Max with Klipper on your server, over the LAN cable. The screen keeps working. Stop the app to go back to Anycubic's software.",
-    "version": "0.8.0",
+    "description": "Runs this Kobra 3 Max or Kobra 3 Max V2 with Klipper on your server, over the LAN cable. The screen keeps working. Stop the app to go back to Anycubic's software.",
+    "version": "0.9.0",
     "properties": {
         "bind_address": {
             "display": "Printer's wired IPv4 address (empty: automatic)",

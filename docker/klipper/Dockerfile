@@ -19,7 +19,8 @@ COPY ace/ /src/ace/
 COPY docker/klipper/print_first_tool.py docker/klipper/print_calibration.py docker/klipper/flow_calibration.py docker/klipper/color_purge.py \
      docker/klipper/wait-for-printer.patch \
      docker/klipper/cancel-while-preparing.patch docker/klipper/restart-after-stop.patch \
-     docker/klipper/no-flash-advice.patch docker/klipper/keep-changed-variables.patch /src/
+     docker/klipper/no-flash-advice.patch docker/klipper/keep-changed-variables.patch \
+     docker/klipper/printer-name.patch /src/
 RUN mkdir -p /opt/klipper \
  && cp -r /src/klipper/klippy /src/klipper/COPYING /opt/klipper/ \
  && echo "$KLIPPER_VERSION" > /opt/klipper/klippy/.version \
@@ -32,6 +33,7 @@ RUN mkdir -p /opt/klipper \
  && patch -d /opt/klipper -p1 < /src/restart-after-stop.patch \
  && patch -d /opt/klipper -p1 < /src/no-flash-advice.patch \
  && patch -d /opt/klipper -p1 < /src/keep-changed-variables.patch \
+ && patch -d /opt/klipper -p1 < /src/printer-name.patch \
  && /opt/venv/bin/python /opt/klipper/klippy/chelper/__init__.py \
  && /opt/venv/bin/python -m compileall -q /opt/klipper/klippy
 COPY config/ /src/config/
@@ -49,7 +51,7 @@ COPY --from=build /opt/default-config /opt/default-config
 # For config_update.py: where the config of a server from before 2026-12-29 comes from
 COPY config/earlier/ /opt/earlier-config/
 COPY docker/klipper/tunnel.sh docker/klipper/entrypoint.sh docker/klipper/settings.sh \
-     docker/klipper/healthcheck.py docker/klipper/reconnect.py docker/klipper/ace_watch.py docker/klipper/kobra_live.py docker/klipper/config_update.py /usr/local/bin/
+     docker/klipper/healthcheck.py docker/klipper/model.py docker/klipper/reconnect.py docker/klipper/ace_watch.py docker/klipper/kobra_live.py docker/klipper/config_update.py /usr/local/bin/
 COPY docker/klipper/screen/ /opt/screen/
 COPY docker/klipper/setup/ /opt/setup/
 COPY printer-app/90-lan-tunnel-k3m/ /opt/setup/app/
@@ -57,7 +59,7 @@ COPY printer-app/90-lan-tunnel-k3m/ /opt/setup/app/
 ENV HOME=/opt
 RUN useradd --uid 1000 --home-dir /opt --no-create-home klipper \
  && mkdir -p /run/k3m /opt/printer_data/config /opt/printer_data/gcodes \
-             /opt/printer_data/logs /opt/printer_data/run \
+             /opt/printer_data/logs /opt/printer_data/run /opt/printer_data/K3MV2 \
  && chown -R klipper: /run/k3m /opt/printer_data
 USER klipper
 HEALTHCHECK --interval=30s --timeout=10s --start-period=30s \

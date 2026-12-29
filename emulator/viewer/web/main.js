@@ -244,6 +244,10 @@ function showBox(id, box, ace) {
 function showState() {
   const { world, printer, ace } = state;
   $("status").textContent = status(state);
+  if (state.printer?.model && $("model").textContent !== state.printer.model) {
+    $("model").textContent = state.printer.model;
+    document.title = `${state.printer.model}, emulated`;
+  }
   const heater = (name, h) => [T[name], `${number(h.temp, 1)} °C, ${
     h.on || h.duty > 0.01 ? T.heating : h.off_for === null ? T.never
       : T.off_for(number(h.off_for, h.off_for < 10 ? 1 : 0))}`, h.on || h.duty > 0.01 ? "on" : ""];

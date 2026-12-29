@@ -4,6 +4,8 @@ MCUs without help.
 - Klipper gives up after 90 seconds and asks for a restart. Here the printer may
   be off for days, and /run/k3m/NAME exists only while the tunnel is up. So the
   90 seconds count from then on, and the message says what Klipper waits for.
+- The printer may be there, but not one that this Klipper may use. Then model.py writes the
+  reason into /run/k3m/message, and Klipper shows it instead.
 - When the line ends just after Klipper has opened it, Klipper stops with "Internal
   error during connect". Now it tries again.
 - An MCU that lost its host is in shutdown. Klipper asks for a "Firmware restart"
@@ -25,6 +27,18 @@ Applies to Klipper3d/klipper, see versions.env for the commit.
  """
  
  message_restart = """
+@@ -46,6 +45,11 @@
+         if self.state_message == message_ready:
+             category = "ready"
+         elif self.state_message == message_startup:
++            try:
++                with open("/run/k3m/message") as f:
++                    return f.read(), "startup"
++            except OSError:
++                pass
+             category = "startup"
+         elif self.in_shutdown_state:
+             category = "shutdown"
 --- a/klippy/mcu.py
 +++ b/klippy/mcu.py
 @@ -1041,6 +1041,8 @@
