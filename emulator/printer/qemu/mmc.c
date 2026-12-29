@@ -48,6 +48,7 @@ static void transfer(Mmc *s, uint32_t left, bool writing)
 {
     uint32_t address = s->r[DESCRIPTORS / 4];
     g_autofree uint8_t *data = g_malloc(0x2000);
+    int64_t took = g_get_monotonic_time();
 
     while (left) {
         uint32_t d[4], n;
@@ -74,6 +75,12 @@ static void transfer(Mmc *s, uint32_t left, bool writing)
         address = le32_to_cpu(d[0]) & 1 << 4 ? le32_to_cpu(d[3]) : address + 16;
     }
     s->r[DMA_STATUS / 4] |= 1 << 8 | (writing ? 1 : 2);
+    /* The whole printer waits for it, also the lines to the MCUs */
+    took = g_get_monotonic_time() - took;
+    if (took > 100000) {
+        fprintf(stderr, "emulator: %.2f s for %s the storage\n", took / 1e6,
+                writing ? "writing to" : "reading from");
+    }
 }
 
 static void data_over(Mmc *s)

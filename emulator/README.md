@@ -149,6 +149,10 @@ power-saving mode, then the whole printer runs in **slow motion** until it has c
 "Speed" in the 3D view shows it. Only while Klipper on the server has the printer, time
 always runs normally, because that Klipper has a clock of its own.
 
+The printer also waits when your disk is slow, and then all of it stands still for that moment. With Klipper on the
+server, a quarter of a second can be enough for "Timer too close". `docker compose logs printer` names such moments. That
+comes from the emulator and says nothing about a real printer. At GitHub the storage is therefore in memory, see `.github/workflows/ci.yml`.
+
 ## How it works
 
 ```
