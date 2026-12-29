@@ -4,8 +4,8 @@
 # Takes ACEPRO's K3M files as they are and applies patches/*.patch. The patches
 # are the complete list of changes: serial devices, file paths, the ACE
 # switch, the first tool of a print, the switches for its calibration, how much is purged and
-# how that is thrown off, no line before a print, a pause without filament, no light, and room
-# above a high part. The printer's PID, Z offset and skew stay at ACEPRO's values.
+# how that is thrown off, no line before a print, a pause without filament, no light, room
+# above a high part, and only X is homed for the filament. The printer's PID, Z offset and skew stay at ACEPRO's values.
 #
 # OUT_DIR/K3MV2 is the one for the Kobra 3 Max V2: the same with k3mv2/*.patch on top, and with
 # its own folder for the print files and for what Klipper and the driver store. See docs/k3m-v2.md.
