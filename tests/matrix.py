@@ -416,6 +416,10 @@ class Swap(Combination):
         self.model = os.environ["PRINTER_MODEL"]
 
     def becomes(self, model, boxes):
+        # The other printer loses its power now. While Rinkhals starts, it has a file for the case that this
+        # goes wrong. If it is still there at the next start, only Anycubic's software runs, without SSH
+        wait("the end of Rinkhals' start", lambda: "rinkhals=through" in self.on_the_printer(
+            "[ -e /useremain/rinkhals/.disable-rinkhals ] || { sync; echo rinkhals=through; }"), 300)
         os.environ["PRINTER_MODEL"] = model
         emu.compose("up", "-d", "--no-build", "--pull", "never")
         the_printer()
