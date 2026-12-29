@@ -9,6 +9,20 @@
 
 struct board;
 
+// What is not the same in the two printers, see devices.c
+struct model {
+    const char *name;
+    unsigned int world_size;
+    double gauge;                   // counts of the strain gauge for 1 mm that the nozzle is pressed into the bed
+    double flow_force;              // counts for a flow of 1 mm/s, see world.h
+    double nozzle_growth;           // mm that the nozzle gets longer with each C
+    double nozzle_heat, nozzle_loss, nozzle_fan, nozzle_delay;
+    double bed_heat, bed_loss, bed_delay;   // C/s, share of the difference to the room per s, s
+    double knife;                   // X where the filament is cut. 0: not emulated
+};
+extern const struct model *model;
+const struct model *model_named(const char *name);
+
 struct board *board_new(int is_nozzle, uint32_t clock_freq);
 void board_power_on(struct board *b);
 // The MCU drives a pin (out: 1) or only listens (out: 0, level: its pull-up)
