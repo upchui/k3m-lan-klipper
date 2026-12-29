@@ -155,6 +155,11 @@ beside Moonraker: prints do not depend on it, and Klipper cannot tell who has pr
   back to the server, marked by `/./` in its path, and is answered but not carried out.
   The page of the print opens at the state "leveling", so the server reports this first. It
   also locks the buttons of the page, until "heating". So this comes before "printing".
+- **A filament box that goes and comes back:** six seconds after the screen has seen a box come
+  back, it sends "resume" if the print is paused then, no matter who has paused it. So during a
+  print it sees no box go or come. The only exception is a pause that the ACE driver has made
+  because of a box. A box counts when it has answered in the last 5 seconds, not when the driver
+  calls it "connected": it says that as soon as there is a line.
 
 - **Leveling:** the screen sends the state of this button when the page of a file opens, and
   when it is pressed. At first it is always on, and that is nobody's wish: then the switch in
