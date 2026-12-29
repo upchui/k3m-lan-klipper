@@ -123,6 +123,131 @@
     white-space: nowrap;
 }
 
+.k3m-color {
+    display: flex;
+    align-items: stretch;
+    gap: 6px;
+    margin-top: 4px;
+}
+
+.k3m-color .spool-hex-input {
+    flex: 1;
+    min-width: 0;
+    margin-top: 0;
+}
+
+/* A rainbow around the color, as the sign for a choice of colors */
+.k3m-pick {
+    flex: none;
+    width: 34px;
+    border: none;
+    border-radius: 6px;
+    padding: 5px;
+    background: conic-gradient(#f33, #fe3, #3d4, #3df, #44f, #e3e, #f33);
+    cursor: pointer;
+}
+
+.k3m-pick:disabled {
+    cursor: not-allowed;
+}
+
+.k3m-pick i {
+    display: block;
+    height: 100%;
+    min-height: 18px;
+    border: 1px solid #0f1216;
+    border-radius: 3px;
+}
+
+.modal.k3m-picker {
+    width: 340px;
+    max-width: calc(100vw - 24px);
+    min-width: 0;
+    max-height: calc(100vh - 24px);
+    overflow: auto;
+    padding: 18px;
+    background: #1f242c;
+    border: 1px solid #2c323c;
+    outline: none;
+}
+
+.k3m-picker h3 {
+    margin-bottom: 14px;
+    color: #f0f2f5;
+}
+
+.k3m-shades {
+    position: relative;
+    height: 170px;
+    border-radius: 8px;
+    background-image: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, transparent);
+    cursor: crosshair;
+    touch-action: none;
+}
+
+.k3m-shades i {
+    position: absolute;
+    width: 18px;
+    height: 18px;
+    margin: -9px;
+    border: 2px solid #fff;
+    border-radius: 50%;
+    box-shadow: 0 0 0 1px #000;
+    pointer-events: none;
+}
+
+.k3m-hue {
+    display: block;
+    width: 100%;
+    height: 14px;
+    margin: 14px 0;
+    border-radius: 7px;
+    background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+    appearance: none;
+    cursor: pointer;
+}
+
+.k3m-hue::-webkit-slider-thumb {
+    width: 20px;
+    height: 20px;
+    border: 2px solid #1f242c;
+    border-radius: 50%;
+    background: #fff;
+    appearance: none;
+}
+
+.k3m-hue::-moz-range-thumb {
+    width: 16px;
+    height: 16px;
+    border: 2px solid #1f242c;
+    border-radius: 50%;
+    background: #fff;
+}
+
+.k3m-swatches {
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    gap: 6px;
+    margin-bottom: 14px;
+}
+
+.k3m-swatches button {
+    height: 28px;
+    border: 1px solid #4b5563;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.k3m-swatches .chosen {
+    outline: 2px solid #fff;
+}
+
+.k3m-picker .k3m-color i {
+    width: 44px;
+    border: 1px solid #4b5563;
+    border-radius: 6px;
+}
+
 /* Inside Mainsail there is less room */
 .slot-card {
     padding: 14px;

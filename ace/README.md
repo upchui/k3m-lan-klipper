@@ -86,10 +86,11 @@ first slot.
 With an ACE 2 Pro, the entry in the menu and the page are called "ACE 2 Pro". Nobody has to set that.
 
 It is ACEPRO's page, extended by [docker/mainsail/ace](../docker/mainsail/ace) with
-the dryer presets, the switches of the ACE and of the filament backup, German texts and a
-hint while Klipper is not ready. What is changed on the printer's screen shows here at once.
+the dryer presets, the switches of the ACE and of the filament backup, the dialog for colors, German
+texts and a hint while Klipper is not ready. What is changed on the printer's screen shows here at once.
 
-- **Material and color**: click the spool for the color, and choose the material below it.
+- **Material and color**: click the spool or the small rainbow button below it, and pick a color:
+  from the area, one of the usual filament colors, or by its hex code. Choose the material below that.
   A spool with an RFID tag keeps the values of the tag, unless you untick the box above
   the slots.
 - **Dryer**: one click on a preset starts it. "+ Preset" keeps the temperature and duration

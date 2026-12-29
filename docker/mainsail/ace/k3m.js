@@ -1,5 +1,5 @@
 // Additions to ACEPRO's page: dryer presets, the switches of the ACE and of the filament
-// backup, German texts and a hint while Klipper is not ready. Loaded before ace-dashboard.js, whose
+// backup, a dialog for the color of a spool, German texts and a hint while Klipper is not ready. Loaded before ace-dashboard.js, whose
 // component it extends on its way into Vue.createApp. ace.html.patch has the HTML.
 
 const EN = {
@@ -21,6 +21,13 @@ const EN = {
     purgeTable: 'mm of filament per change',
     otherMaterial: 'Other…',
     materialName: 'Name of the material:',
+    pickColor: 'Pick a color',
+    lockedColor: 'This color comes from the spool\'s tag. Untick the box above the slots to change it.',
+    colorOf: 'Color of slot {slot}',
+    hue: 'Hue',
+    colorBefore: 'Color until now',
+    colorNew: 'New color',
+    applyColor: 'Apply',
     presetStart: 'Dry with these values now',
     presetSave: '+ Preset',
     presetSaveHint: 'Keep the temperature and duration below as a preset',
@@ -147,6 +154,13 @@ const DE = {
         purgeTable: 'mm Filament pro Wechsel',
         otherMaterial: 'Anderes …',
         materialName: 'Name des Materials:',
+        pickColor: 'Farbe aussuchen',
+        lockedColor: 'Diese Farbe kommt vom Chip der Spule. Ohne den Haken über den Fächern lässt sie sich ändern.',
+        colorOf: 'Farbe von Fach {slot}',
+        hue: 'Farbton',
+        colorBefore: 'Bisherige Farbe',
+        colorNew: 'Neue Farbe',
+        applyColor: 'Übernehmen',
         presetStart: 'Jetzt mit diesen Werten trocknen',
         presetSave: '+ Preset',
         presetSaveHint: 'Temperatur und Dauer von unten als Preset behalten',
@@ -162,6 +176,11 @@ const PRESETS = [
     { name: 'TPU', temp: 50, minutes: 360 },
     { name: 'ABS / ASA', temp: 55, minutes: 240 },
     { name: 'PA', temp: 55, minutes: 720 }
+];
+// One click for what most spools have, roughly from light to dark and along the rainbow
+const FILAMENT_COLORS = [
+    '#ffffff', '#c8c8c8', '#7d7d7d', '#101010', '#e8d3b0', '#8b5a2b', '#d32027', '#f37021',
+    '#f9d616', '#8cc63f', '#00843d', '#00a3b4', '#5bc2e7', '#0057b8', '#6a3fa0', '#f49ac1'
 ];
 // Moonraker keeps them, so that every browser shows the same
 const PRESETS_ITEM = { namespace: 'k3m_ace', key: 'dryer_presets' };
@@ -243,6 +262,61 @@ const methods = {
     colorOfTool(tool) {
         const slots = this.instancesPanels.flatMap(panel => panel.slots);
         return this.getColorHex(slots.find(slot => slot.tool === Number(tool))?.color);
+    },
+
+    // The dialog works with hue, saturation and value, and shows the hex code of it
+    showColor(text, typing = false) {
+        const rgb = this.hexToRgb(text);
+        if (!rgb) {
+            return;         // not yet typed to the end
+        }
+        const [r, g, b] = rgb.map(part => part / 255);
+        const value = Math.max(r, g, b);
+        const span = value - Math.min(r, g, b);
+        if (span) {         // a gray has no hue, the last one stays
+            const sixth = value === r ? (g - b) / span : value === g ? 2 + (b - r) / span : 4 + (r - g) / span;
+            this.picker.hue = Math.round(sixth * 60 + 360) % 360;
+        }
+        this.picker.saturation = value && span / value;
+        this.picker.value = value;
+        this.picker.hex = `#${text.trim().replace('#', '').toLowerCase()}`;
+        if (!typing) {
+            this.picker.text = this.picker.hex;
+        }
+    },
+
+    mixColor() {
+        const { hue, saturation, value } = this.picker;
+        const part = n => {
+            const k = (n + hue / 60) % 6;
+            return Math.round(255 * value * (1 - saturation * Math.max(0, Math.min(k, 4 - k, 1))));
+        };
+        this.picker.hex = this.picker.text = this.getColorHex([part(5), part(3), part(1)]);
+    },
+
+    pickShade(event) {
+        if (!(event.buttons & 1)) {
+            return;
+        }
+        const area = event.currentTarget;
+        const { left, top, width, height } = area.getBoundingClientRect();
+        const within = part => Math.max(0, Math.min(1, part));
+        area.setPointerCapture(event.pointerId);        // goes on outside of the area
+        this.picker.saturation = within((event.clientX - left) / width);
+        this.picker.value = 1 - within((event.clientY - top) / height);
+        this.mixColor();
+    },
+
+    async applyColor() {
+        const { unit, index, hex } = this.picker;
+        // What the slot is now: the dialog may have been open for long
+        const slot = this.instancesPanels.find(panel => panel.index === unit)?.slots.find(one => one.index === index);
+        this.picker = null;
+        if (slot) {
+            slot.hex = hex;
+            await this.setSlotColor(index, unit, hex, slot.tool, slot.material || slot.type || '', slot.temp);
+            this.loadStatus();
+        }
     },
 
     async loadPresets() {
@@ -330,6 +404,16 @@ Vue.createApp = component => {
             const panel = this.instancesPanels.find(p => p.index === unit.index);
             return !!(panel && panel.rfidSyncEnabled && this.isRfidIdentified(slot.rfid));
         },
+        // Instead of the browser's own dialog, which is another one everywhere
+        openColorPicker(unit, index, color, tool, material, temp, slot) {
+            if (this.isSlotLocked({ index: unit }, slot)) {
+                return;
+            }
+            const before = this.getColorHex(color);
+            this.picker = { unit, index, before, hue: 0, saturation: 0, value: 0, hex: before, text: before };
+            this.showColor(before);
+            this.$nextTick(() => this.$refs.pickerText.select());
+        },
         async setSlotMaterial(slot, unit, tool, material, ...rest) {
             const name = material === '?' ? (window.prompt(this.t('k3m.materialName')) || '').trim() : material;
             if (name) {
@@ -346,7 +430,7 @@ Vue.createApp = component => {
             values.translations.de = DE;
             values.materialOptions['PEBA 95A'] = 230;     // Anycubic has it, and a preset for it
             values.currentLanguage = navigator.language.startsWith('de') ? 'de' : 'en';
-            return { ...values, dryerPresets: PRESETS, boxName: '', aceEnabled: null, backup: false, purge: {}, purgeWish: null, dryerSeconds: 0, loadingSoon: null, printing: false, waiting: false, hint: '' };
+            return { ...values, dryerPresets: PRESETS, filamentColors: FILAMENT_COLORS, picker: null, boxName: '', aceEnabled: null, backup: false, purge: {}, purgeWish: null, dryerSeconds: 0, loadingSoon: null, printing: false, waiting: false, hint: '' };
         },
         mounted() {
             mounted.call(this);
