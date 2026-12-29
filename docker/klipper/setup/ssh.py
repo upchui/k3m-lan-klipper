@@ -34,8 +34,8 @@ class Printer:
         self.host, self.port, self.user = host, port, user
         self.password, self.default = password or DEFAULT_PASSWORD, not password
 
-    async def run(self, command, data, heard=lambda name, value: None, timeout=300):
-        """Gives data to the command, and each line NAME=VALUE that comes back to heard()."""
+    async def run(self, command, data, heard=lambda name, value: None, timeout=300, progress=lambda percent: None):
+        """Gives data to the command, or a file if it is a path, and each line NAME=VALUE that comes back to heard()."""
         process = await asyncio.create_subprocess_exec(
             "ssh", *OPTIONS, "-p", str(self.port), "-l", self.user, "--", self.host, command,
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
@@ -44,8 +44,17 @@ class Printer:
 
         async def send():
             with contextlib.suppress(ConnectionError):  # the command has ended before
-                process.stdin.write(data)
-                await process.stdin.drain()
+                if isinstance(data, pathlib.Path):
+                    size, done = data.stat().st_size, 0
+                    with data.open("rb") as file:
+                        while part := await asyncio.to_thread(file.read, 1 << 17):
+                            process.stdin.write(part)
+                            await process.stdin.drain()
+                            done += len(part)
+                            progress(done * 100 // size)
+                else:
+                    process.stdin.write(data)
+                    await process.stdin.drain()
             process.stdin.close()
 
         async def listen():

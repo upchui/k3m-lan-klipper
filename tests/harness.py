@@ -3,12 +3,17 @@
 Every Stack is its own Compose project with its own subnet, so several can run
 at the same time. Nothing here talks to a real printer.
 """
+import hashlib
+import io
 import json
 import os
 import pathlib
+import struct
 import subprocess
+import tarfile
 import tempfile
 import time
+import zlib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 # First two numbers of the subnets that the tests use
@@ -40,6 +45,55 @@ def run(*args, check=True, **kwargs):
         raise RuntimeError("%s\nexit code %d\n%s" % (
             " ".join(args)[:300], result.returncode, result.stdout[-3000:]))
     return result.stdout
+
+
+def tar(files):
+    """{name: content} as a .tar.gz"""
+    data = io.BytesIO()
+    with tarfile.open(fileobj=data, mode="w:gz") as archive:
+        for name, content in files.items():
+            info = tarfile.TarInfo(name)
+            info.size, info.mode = len(content), 0o755
+            archive.addfile(info, io.BytesIO(content))
+    return data.getvalue()
+
+
+# The password for the packages of the Kobra 3 Max, from Rinkhals' tools.sh
+SWU_PASSWORD = b"4DKXtEGStWHpPgZm8Xna9qluzAI8VJzpOsEIgd8brTLiXs8fLSu3vRx8o7fMf4h6"
+
+
+def swu(files):
+    """A package as the printer knows it: a .tar.gz in a ZIP file with the old kind of encryption, which
+    Python can read but not write."""
+    keys, table = [0x12345678, 0x23456789, 0x34567890], [_crc_entry(i) for i in range(256)]
+
+    def update(byte):
+        keys[0] = keys[0] >> 8 ^ table[(keys[0] ^ byte) & 255]
+        keys[1] = ((keys[1] + (keys[0] & 255)) * 134775813 + 1) & 0xffffffff
+        keys[2] = keys[2] >> 8 ^ table[(keys[2] ^ keys[1] >> 24) & 255]
+
+    def encrypt(data):
+        out = bytearray()
+        for byte in data:
+            k = keys[2] | 2
+            out.append(byte ^ (k * (k ^ 1) >> 8 & 255))
+            update(byte)
+        return bytes(out)
+    for byte in SWU_PASSWORD:
+        update(byte)
+    name, content = b"update_swu/setup.tar.gz", tar(files)
+    crc = zlib.crc32(content)
+    data = encrypt(bytes(11) + bytes([crc >> 24])) + encrypt(content)
+    fields = struct.pack("<HHHHHIIIHH", 20, 1, 0, 0, 0x21, crc, len(data), len(content), len(name), 0)
+    local = b"PK\3\4" + fields + name + data
+    central = b"PK\1\2" + struct.pack("<H", 20) + fields + struct.pack("<HHHII", 0, 0, 0, 0, 0) + name
+    return local + central + b"PK\5\6" + struct.pack("<HHHHIIH", 0, 0, 1, 1, len(central), len(local), 0)
+
+
+def _crc_entry(value):
+    for _ in range(8):
+        value = value >> 1 ^ (0xedb88320 if value & 1 else 0)
+    return value
 
 
 class Printer:
@@ -111,6 +165,32 @@ class Stack:
 
     def down(self):
         self.compose("down", "-v", "-t", "1")
+
+    def lists(self, firmwares, releases):
+        """What Anycubic and Rinkhals have released, in this test: {version: package}, {version: (firmwares, package)}.
+        For docker/klipper/setup/versions.py and packages.py, from a web server in the container."""
+        host = "raw.githubusercontent.com/rinkhals-community/"
+        files = {host + "Rinkhals.Firmwares/refs/heads/main/manifests-anycubic/manifest-k3m.json": {"firmwares": [
+            {"version": version, "changes": "better", "md5": hashlib.md5(package).hexdigest(), "supported_models": ["K3M"],
+             "url": "https://cdn.cloud-universe.anycubic.com/%s.swu" % version} for version, package in firmwares.items()]}}
+        files["api.github.com/repos/rinkhals-community/Rinkhals/releases"] = [
+            {"tag_name": tag, "draft": False, "prerelease": tag.endswith("test"), "body": "new", "assets": [
+                {"name": "update-k3m.swu", "size": len(package), "digest": "sha256:" + hashlib.sha256(package).hexdigest(),
+                 "browser_download_url": "https://github.com/%s.swu" % tag}]} for tag, (_, package) in releases.items()]
+        for tag, (supported, package) in releases.items():
+            files[host + "Rinkhals/%s/files/3-rinkhals/manifest.json" % tag] = {"supported_models": {"K3M": supported}}
+            files["github.com/%s.swu" % tag] = package
+        for version, package in firmwares.items():
+            files["cdn.cloud-universe.anycubic.com/%s.swu" % version] = package
+        self.put_files("klipper", "/tmp/lists", {name: content if isinstance(content, bytes) else json.dumps(
+            content).encode() for name, content in files.items()})
+        self.exec("klipper", "sh", "-c", "pgrep -f 'http.server.* 18099' > /dev/null 2>&1 ||"
+                                         " python -m http.server -b 127.0.0.1 -d /tmp/lists 18099 > /dev/null 2>&1 &")
+
+    def put_files(self, service, folder, files):
+        """{name: content} into a container"""
+        subprocess.run(["docker", "exec", "-i", "%s-%s-1" % (self.project, service), "sh", "-c",
+                        "mkdir -p %s && tar -xzf - -C %s" % (folder, folder)], input=tar(files), check=True)
 
     def restart_klipper(self):
         """The container. servernet lives in its network, so it has to follow."""

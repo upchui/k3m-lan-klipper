@@ -1,0 +1,18 @@
+No print starts while an update of the printer is running.
+
+docker/klipper/setup makes the file at its beginning and removes it at its end. Here is the one place that every
+start goes through: Mainsail, a slicer, and the printer's touchscreen.
+
+Applies to Klipper3d/klipper, see versions.env for the commit.
+
+--- a/klippy/extras/virtual_sdcard.py
++++ b/klippy/extras/virtual_sdcard.py
+@@ -126,6 +126,8 @@
+             while self.work_timer is not None and not self.cmd_from_sd:
+                 self.reactor.pause(self.reactor.monotonic() + .001)
+     def do_resume(self):
++        if os.path.exists("/run/k3m/updating"):
++            raise self.gcode.error("The printer gets an update. No print until that is done")
+         if self.work_timer is not None:
+             raise self.gcode.error("SD busy")
+         self.must_pause_work = False

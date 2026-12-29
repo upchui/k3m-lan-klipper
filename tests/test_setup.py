@@ -75,6 +75,20 @@ class Setup(unittest.TestCase):
     def server(self, script):
         return self.stack.exec("klipper", "sh", "-c", script)
 
+    def lists(self):
+        self.stack.lists(
+            {"2.5.3.4": b"", "2.5.4.0": b""},
+            {"20270101_01_test": (["2.5.3.4", "2.5.4.0"], b""), "20261214_01_test": (["2.5.3.4"], b"")})
+
+    def updates(self):
+        """What the server knows, once it does not look any more."""
+        for _ in range(200):
+            state = self.ask()
+            if not state["updates"]["looking"]:
+                return state["updates"]
+            time.sleep(0.3)
+        self.fail("it does not stop looking")
+
     def test_1_nothing_is_set_up(self):
         state = self.ask()
         self.assertEqual("", state["settings"]["PRINTER_IP"])
@@ -105,6 +119,63 @@ class Setup(unittest.TestCase):
             self.assertDone(self.do("check", password="my-own"), "connect")
         finally:
             change(PASSWORD)
+
+    def test_2b_a_saved_login(self):
+        own = "my-own-7"
+
+        def change(password):
+            self.stack.exec("printer", "sh", "-c", "echo root:%s | PATH=/usr/sbin:/usr/bin:/sbin:/bin chpasswd" % password)
+
+        def found():
+            return self.server("grep -rl %s /opt/printer_data /tmp || true" % own).split()
+        self.lists()
+        self.assertIsNone(self.ask()["login"])
+        self.assertEqual("no_login", self.do("look")["error"]["code"])
+        change(own)
+        try:
+            # Only one that works
+            self.assertEqual("password", self.do("save", password="wrong")["error"]["code"])
+            self.assertIsNone(self.ask()["login"])
+            self.assertDone(self.do("save", password=own), "connect", "save")
+            self.assertEqual(dict(host=self.stack.printer_ip, port=22, user="root"), self.ask()["login"])
+            self.assertEqual(["/opt/printer_data/run/printer-login.json"], found())
+            self.assertEqual("600", self.server("stat -c %a /opt/printer_data/run/printer-login.json").strip())
+            self.assertDone(self.do("check", password=""), "connect")
+            # The password is not for another login
+            self.assertEqual("default_password", self.do("check", password="", user="other")["error"]["code"])
+
+            # The new firmware needs a test release, so it is no reason to ask
+            self.ask(action="look")
+            updates = self.updates()
+            self.assertEqual((None, None), (updates["error"], updates["lists_error"]), self.stack.compose("logs", "klipper"))
+            self.assertEqual(["2.5.3.4", "20261214_01_test", ""],
+                             [updates["installed"][name] for name in ("firmware", "rinkhals", "app")])
+            self.assertIsNone(updates["offers"]["stable"])
+            self.assertIsNone(updates["offers"]["blocked"])
+            self.assertEqual(["2.5.4.0", "20270101_01_test"],
+                             [updates["offers"]["test"][name]["version"] for name in ("firmware", "rinkhals")])
+            with urllib.request.urlopen(self.url + "/server/k3m/updates", timeout=60) as reply:
+                self.assertEqual(updates["offers"], json.load(reply)["result"]["printer"]["offers"])
+
+            # A new password: it says so and does not try again
+            change(own + "-new")
+            self.ask(action="look")
+            self.assertEqual("password", self.updates()["error"]["code"])
+            change(own)
+            self.assertDone(self.do("save", password=own), "connect", "save")
+            self.assertIsNone(self.updates()["error"])
+
+            # Nobody else learns the password
+            for text in (json.dumps(self.ask()), self.stack.compose("logs"),
+                         self.stack.exec("moonraker", "sh", "-c", "cat /opt/printer_data/logs/*")):
+                self.assertNotIn(own, text)
+            self.assertEqual(["/opt/printer_data/run/printer-login.json"], found())
+            self.assertDone(self.do("forget"), "server")
+            self.assertEqual([], found())
+            self.assertEqual((None, None), (self.ask()["login"], self.updates()["installed"]))
+        finally:
+            change(PASSWORD)
+        self.assertEqual(self.before, self.files())
 
     def test_3_what_cannot_work_changes_nothing(self):
         for code, changes in (("password", dict(password="wrong")), ("refused", dict(port=23)),
@@ -185,7 +256,7 @@ class Setup(unittest.TestCase):
     def test_5_not_while_the_server_prints(self):
         self.server("yes 'G4 P500' | head -n 200 > /opt/printer_data/gcodes/wait.gcode")
         self.stack.gcode("SDCARD_PRINT_FILE FILENAME=wait.gcode")
-        for action in "check", "install", "remove", "forget":
+        for action in "check", "save", "install", "remove", "forget", "look":
             self.assertEqual("printing", self.do(action)["error"]["code"])
         self.assertEqual("printing", self.stack.query("print_stats")["state"])
         self.stack.gcode("CANCEL_PRINT")
@@ -236,6 +307,68 @@ class Setup(unittest.TestCase):
                              json.loads(self.stack.printer("cat %s.config" % APP))["bind_address"])
         finally:
             self.stack.exec("printer", "ip", "link", "del", "eth9")
+
+    def test_6b_update_the_app(self):
+        """One click, with the saved login. Everything stays as it is, with the tunnel on or off."""
+        def settings():
+            printer = self.stack.printer("cat %s.config; ls %s.enabled 2> /dev/null || true" % (APP, APP))
+            return json.loads(printer.split("}")[0] + "}"), self.enabled(), self.ask()["settings"], self.server(
+                "md5sum %sprinter.cfg" % CONFIG)
+
+        def outdated():
+            self.stack.printer("""cd %s; sed -i 's/"version": *"[^"]*"/"version": "0.1.0"/' app.json""" % APP)
+            self.ask(action="look")
+            updates = self.updates()
+            self.assertEqual("0.1.0", updates["app"]["now"], updates)
+            with urllib.request.urlopen(self.url + "/server/k3m/updates", timeout=60) as reply:
+                self.assertTrue(json.load(reply)["result"]["app"]["update"])
+
+        def update(**changes):
+            return self.do("update", options=dict(parts=["app"]), **changes)
+        self.assertEqual("no_login", update()["error"]["code"])
+        self.assertDone(self.do("save"), "connect", "save")
+        # Things that only this printer has
+        self.stack.printer(". /useremain/rinkhals/.current/tools.sh;"
+                           " set_app_property %s main_device /dev/ttyS3" % SOURCE.name)
+        before = settings()
+        key = self.server("cat /opt/printer_data/run/tunnel.key")
+        outdated()
+        job = update()
+        self.assertDone(job, "connect", "copy", "stop", "files", "settings", "start", "server", "klipper")
+        self.assertEqual(before, settings())
+        self.assertNotIn(key.strip(), json.dumps(job))
+        self.assertEqual("ready", self.stack.info()["state"])
+        self.assertEqual(self.ask()["version"], self.updates()["app"]["now"])
+
+        # The tunnel is off: it is found all the same, and stays off
+        self.assertDone(self.do("install", options=dict(screen=False, ace=True, autostart=True)),
+                        "connect", "copy", "stop", "files", "settings", "server")
+        before = settings()
+        outdated()
+        # Not while GoKlipper prints or heats
+        self.stack.printer("echo printing > /tmp/gklib.state")
+        self.assertEqual("printing", update()["error"]["code"])
+        self.stack.printer("rm /tmp/gklib.state; echo 60 > /tmp/gklib.target")
+        self.assertEqual("heating", update()["error"]["code"])
+        self.stack.printer("rm /tmp/gklib.target")
+        self.assertDone(update(), "connect", "copy", "files", "settings", "server")
+        self.assertEqual(before, settings())
+        self.assertIn("gklib", self.stack.printer("ps"))
+
+        # A version that nobody wants to hear of
+        self.ask(action="skip", versions={"app": "0.9.9", "other": 1})
+        self.assertEqual({"app": "0.9.9"}, self.ask()["updates"]["skipped"])
+        self.assertDone(self.do("install", options=dict(start=True, autostart=True, screen=False, ace=True)),
+                        "connect", "copy", "files", "settings", "start", "server", "klipper")
+
+    def test_6c_nothing_prints_during_an_update(self):
+        self.server("touch /run/k3m/updating")
+        with self.assertRaisesRegex(RuntimeError, "gets an update"):
+            self.stack.gcode("SDCARD_PRINT_FILE FILENAME=wait.gcode")
+        self.server("rm /run/k3m/updating")
+        self.stack.gcode("SDCARD_PRINT_FILE FILENAME=wait.gcode")
+        self.assertEqual("printing", self.do("update", options=dict(parts=["app"]))["error"]["code"])
+        self.stack.gcode("CANCEL_PRINT")
 
     def test_7_another_key(self):
         """As after a new installation of Rinkhals, or because another device has the address."""

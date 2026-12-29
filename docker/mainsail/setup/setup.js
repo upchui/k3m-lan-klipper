@@ -10,10 +10,33 @@ const EN = {
     user: 'User',
     password: 'Password',
     port: 'SSH port',
-    passwordNote: 'Leave the password empty to try "rockchip", the default with Rinkhals. If you have changed it, enter yours. It is used for this and then forgotten.',
+    passwordNote: 'Leave the password empty to use the saved one, or without one "rockchip", the default with Rinkhals. If you have changed it, enter yours. It is only kept if you press "Save".',
+    saved: 'saved',
+    save: 'Save',
+    saveNote: '"Save" tries this login once and then keeps it on the server, the password in plain text. The server then looks every 6 hours whether there are updates for the printer.',
+    savedNote: 'Saved: {}. The password is in plain text on the server and is never shown. "Forget" deletes it.',
     check: 'Check the printer',
     forget: 'Forget the printer here',
-    forgetAsk: 'The server will no longer connect to this printer. The app stays on the printer. Go on?',
+    forgetAsk: 'The server deletes the saved login and will no longer connect to this printer. The app stays on the printer. Go on?',
+    updates: 'Updates',
+    look: 'Check now',
+    looking: 'Checking …',
+    lookNote: 'Nothing is installed by itself. While something prints, the server does not log in.',
+    checkedAt: 'Last seen: {}.',
+    upToDate: 'Everything is up to date.',
+    halted: 'The server does not log in any more, until you save the login again.',
+    later: 'The last check did not work, the server tries again later.',
+    noLists: 'The lists of the newest versions cannot be read right now. Is the server connected to the internet?',
+    noV2: 'There is no release of Rinkhals for the Kobra 3 Max V2 yet, so there are no updates for it here.',
+    blocked: 'There is a new firmware, {}. Do not update yet: no release of Rinkhals fits both your firmware and the new one. Without Rinkhals the printer would have no SSH and no tunnel.',
+    offerFirmware: 'Firmware {}', offerRinkhals: 'Rinkhals {}', offerApp: 'Tunnel app {}',
+    offerFrom: 'Installed: {}',
+    offerBoth: 'Rinkhals {} goes first, because yours does not know the new firmware.',
+    offerTest: 'This only works with a test release of Rinkhals, which may have faults.',
+    offerSettings: 'All settings stay.',
+    skipped: 'You have skipped this version, so Mainsail does not ask.',
+    updateNow: 'Update now', updateTest: 'Install the test',
+    changes: 'What is new in {}',
     found: 'Your printer',
     settings: 'Settings',
     address: 'Address of the cable',
@@ -46,14 +69,15 @@ const EN = {
     heaters: { extruder: 'Nozzle', heater_bed: 'Bed' },
     pidLine: '{name}: {printer} instead of {server}',
     versions: { rinkhals: 'This was tested with Rinkhals {}. Yours is another version.', firmware: 'This was tested with firmware {}. Yours is another version.' },
-    actions: { check: 'Checking', install: 'Installation', remove: 'Uninstalling', forget: 'Forgetting' },
+    actions: { check: 'Checking', save: 'Saving', update: 'Update', install: 'Installation', remove: 'Uninstalling', forget: 'Forgetting' },
     steps: {
-        connect: 'Connect and look around', rinkhals: 'Wait until Rinkhals has started', cable: 'Connect through the cable', copy: 'Copy the app', stop: 'Close the tunnel, GoKlipper takes over',
+        connect: 'Connect and look around', save: 'Save the login', rinkhals: 'Wait until Rinkhals has started', cable: 'Connect through the cable', copy: 'Copy the app', stop: 'Close the tunnel, GoKlipper takes over',
         files: 'Put the app in place', settings: 'Set the app', start: 'Stop GoKlipper and open the tunnel', server: 'Set the server',
         klipper: 'Klipper connects to the printer', spools: 'Set the spools', goklipper: 'Check GoKlipper', delete: 'Remove the app'
     },
     finished: {
         install: 'Done. The first time, go on with step 2 of docs/first-start.md before you heat or move anything.',
+        save: 'Done. The login is saved.',
         remove: 'Done. The printer is as it was before the installation.',
         forget: 'Done. The server does not connect to a printer any more.'
     },
@@ -73,6 +97,7 @@ const EN = {
         server_address: 'The printer does not say which address this server has. ({})', copy: 'The files do not get onto the printer.', stop: 'The tunnel cannot be closed.',
         start: 'The tunnel did not start.\n{}', delete: 'The app cannot be deleted.', script: 'The printer stopped in the middle of it ({}).',
         klipper: 'The tunnel is open, but Klipper is not ready: {}\nLook at the message in Mainsail. If it does not change, switch the printer off and on, then install again.',
+        print_unknown: 'The printer does not say whether it is printing. "Check now" logs in anyway.', no_login: 'No login is saved.',
         printing: 'A print is running. Wait until it is done.', busy: 'Something else is still running.', host: 'This is not an address: enter the one of the printer.',
         user: 'This is not a user name.', port: 'The port has to be between 1 and 65535.', internal: 'Something unexpected happened: {}'
     }
@@ -87,10 +112,33 @@ const DE = {
     user: 'Benutzer',
     password: 'Passwort',
     port: 'SSH-Port',
-    passwordNote: 'Lass das Passwort leer, dann wird „rockchip“ probiert, der Standard von Rinkhals. Hast du es geändert, trag deins ein. Es wird nur hierfür benutzt und dann vergessen.',
+    passwordNote: 'Lass das Passwort leer, dann wird das gespeicherte benutzt, und ohne ein gespeichertes „rockchip“, der Standard von Rinkhals. Hast du es geändert, trag deins ein. Behalten wird es nur, wenn du auf „Speichern“ klickst.',
+    saved: 'gespeichert',
+    save: 'Speichern',
+    saveNote: '„Speichern“ probiert diesen Zugang einmal aus und legt ihn dann auf dem Server ab, das Passwort im Klartext. Der Server sieht dann alle 6 Stunden nach, ob es Updates für den Drucker gibt.',
+    savedNote: 'Gespeichert: {}. Das Passwort liegt im Klartext auf dem Server und wird nie angezeigt. „Vergessen“ löscht es.',
     check: 'Drucker prüfen',
     forget: 'Drucker hier vergessen',
-    forgetAsk: 'Der Server verbindet sich dann nicht mehr mit diesem Drucker. Die App bleibt auf dem Drucker. Weiter?',
+    forgetAsk: 'Der Server löscht den gespeicherten Zugang und verbindet sich nicht mehr mit diesem Drucker. Die App bleibt auf dem Drucker. Weiter?',
+    updates: 'Updates',
+    look: 'Jetzt prüfen',
+    looking: 'Prüft …',
+    lookNote: 'Von selbst wird nichts installiert. Solange etwas druckt, meldet sich der Server nicht am Drucker an.',
+    checkedAt: 'Zuletzt nachgesehen: {}.',
+    upToDate: 'Alles ist aktuell.',
+    halted: 'Der Server meldet sich nicht mehr an, bis du den Zugang neu speicherst.',
+    later: 'Die letzte Prüfung ging nicht, der Server versucht es später noch einmal.',
+    noLists: 'Die Listen der neuesten Versionen sind gerade nicht lesbar. Hat der Server Internet?',
+    noV2: 'Für den Kobra 3 Max V2 gibt es noch kein Release von Rinkhals, deshalb gibt es hier keine Updates für ihn.',
+    blocked: 'Es gibt eine neue Firmware, {}. Aktualisiere noch nicht: Kein Release von Rinkhals passt zu deiner und zur neuen Firmware. Ohne Rinkhals hätte der Drucker kein SSH und keinen Tunnel.',
+    offerFirmware: 'Firmware {}', offerRinkhals: 'Rinkhals {}', offerApp: 'Tunnel-App {}',
+    offerFrom: 'Installiert: {}',
+    offerBoth: 'Rinkhals {} kommt zuerst dran, weil deins die neue Firmware nicht kennt.',
+    offerTest: 'Das geht nur mit einem Test-Release von Rinkhals, das Fehler haben kann.',
+    offerSettings: 'Alle Einstellungen bleiben.',
+    skipped: 'Du hast diese Version übersprungen, deshalb fragt Mainsail nicht danach.',
+    updateNow: 'Jetzt aktualisieren', updateTest: 'Test installieren',
+    changes: 'Was ist neu in {}',
     found: 'Dein Drucker',
     settings: 'Einstellungen',
     address: 'Adresse des Kabels',
@@ -123,14 +171,15 @@ const DE = {
     heaters: { extruder: 'Düse', heater_bed: 'Bett' },
     pidLine: '{name}: {printer} statt {server}',
     versions: { rinkhals: 'Getestet wurde mit Rinkhals {}. Deins hat eine andere Version.', firmware: 'Getestet wurde mit Firmware {}. Deine hat eine andere Version.' },
-    actions: { check: 'Prüfung', install: 'Installation', remove: 'Deinstallation', forget: 'Vergessen' },
+    actions: { check: 'Prüfung', save: 'Speichern', update: 'Update', install: 'Installation', remove: 'Deinstallation', forget: 'Vergessen' },
     steps: {
-        connect: 'Verbinden und umsehen', rinkhals: 'Warten, bis Rinkhals gestartet ist', cable: 'Über das Kabel verbinden', copy: 'App kopieren', stop: 'Tunnel schließen, GoKlipper übernimmt',
+        connect: 'Verbinden und umsehen', save: 'Zugang speichern', rinkhals: 'Warten, bis Rinkhals gestartet ist', cable: 'Über das Kabel verbinden', copy: 'App kopieren', stop: 'Tunnel schließen, GoKlipper übernimmt',
         files: 'App einsetzen', settings: 'App einstellen', start: 'GoKlipper anhalten und Tunnel öffnen', server: 'Server einstellen',
         klipper: 'Klipper verbindet sich mit dem Drucker', spools: 'Spulen eintragen', goklipper: 'GoKlipper prüfen', delete: 'App entfernen'
     },
     finished: {
         install: 'Fertig. Mach beim ersten Mal mit Schritt 2 aus docs/first-start.md weiter, bevor du etwas heizt oder bewegst.',
+        save: 'Fertig. Der Zugang ist gespeichert.',
         remove: 'Fertig. Der Drucker ist wieder wie vor der Installation.',
         forget: 'Fertig. Der Server verbindet sich mit keinem Drucker mehr.'
     },
@@ -150,6 +199,7 @@ const DE = {
         server_address: 'Der Drucker sagt nicht, welche Adresse dieser Server hat. ({})', copy: 'Die Dateien kommen nicht auf den Drucker.', stop: 'Der Tunnel lässt sich nicht schließen.',
         start: 'Der Tunnel ist nicht gestartet.\n{}', delete: 'Die App lässt sich nicht löschen.', script: 'Der Drucker hat mittendrin aufgehört ({}).',
         klipper: 'Der Tunnel ist offen, aber Klipper ist nicht bereit: {}\nSieh dir die Meldung in Mainsail an. Bleibt sie, schalte den Drucker aus und ein und installiere noch einmal.',
+        print_unknown: 'Der Drucker sagt nicht, ob er gerade druckt. „Jetzt prüfen“ meldet sich trotzdem an.', no_login: 'Es ist kein Zugang gespeichert.',
         printing: 'Es läuft ein Druck. Warte, bis er fertig ist.', busy: 'Es läuft noch etwas anderes.', host: 'Das ist keine Adresse: Trag die des Druckers ein.',
         user: 'Das ist kein Benutzername.', port: 'Der Port muss zwischen 1 und 65535 liegen.', internal: 'Etwas Unerwartetes ist passiert: {}'
     }
@@ -160,6 +210,7 @@ Vue.createApp({
         t: navigator.language.startsWith('de') ? DE : EN,
         host: '', user: 'root', password: '', port: 22,
         settings: {}, version: '', model: '', problem: '', klipper: {}, job: null, info: null, failure: '', sending: false,
+        login: null, updates: {},
         options: { address: '', start: true, autostart: false, screen: true, ace: false, spools: false, pid: false }
     }),
 
@@ -183,6 +234,58 @@ Vue.createApp({
                 app: app.replace('{}', info.app || this.version), print_state: state
             };
             return Object.entries(t.facts).map(([name, title]) => [title, values[name]]).filter(([, value]) => value);
+        },
+        isSaved() {
+            const { login, host, user, port } = this;
+            return Boolean(login) && login.host === host && login.user === user && login.port === port;
+        },
+        halted() { return ['password', 'default_password', 'hostkey'].includes(this.updates.error?.code); },
+        checkedAt() {
+            return this.updates.checked ? this.t.checkedAt.replace('{}', new Date(this.updates.checked * 1000).toLocaleString()) : '';
+        },
+        installed() {
+            const { model_name: model, firmware, rinkhals, app } = this.updates.installed, { t } = this;
+            const values = { model, firmware, rinkhals, app: app || t.appStates.none.replace('{}', this.version) };
+            return Object.entries(values).map(([name, value]) => [t.facts[name], value]).filter(([, value]) => value);
+        },
+        appIsOld() {
+            const { now, newest } = this.updates.app;
+            return Boolean(now) && now.localeCompare(newest, undefined, { numeric: true }) < 0;
+        },
+        upToDate() {
+            const { stable, test, blocked } = this.updates.offers;
+            return !stable && !test && !blocked && !this.appIsOld && !this.updates.lists_error
+                && this.updates.installed.model === 'K3M';
+        },
+        // In the order in which they would be installed
+        offers() {
+            const { t, updates: { installed, offers, app } } = this;
+            const list = [];
+            if (this.appIsOld) {
+                list.push({
+                    title: t.offerApp.replace('{}', app.newest), lines: [t.offerFrom.replace('{}', app.now), t.offerSettings],
+                    skipped: this.updates.skipped.app === app.newest, parts: { app }
+                });
+            }
+            for (const [kind, offer] of Object.entries({ stable: offers.stable, test: offers.test })) {
+                if (!offer) continue;
+                const { firmware, rinkhals } = offer, parts = [];
+                if (firmware) parts.push([t.offerFirmware, 'firmware', firmware]);
+                if (rinkhals) parts.push([t.offerRinkhals, 'rinkhals', rinkhals]);
+                const lines = [t.offerFrom.replace('{}', parts.map(([title, name]) => title.replace('{}', installed[name])).join(', '))];
+                if (kind === 'test') lines.push(t.offerTest);
+                if (firmware && rinkhals) lines.push(t.offerBoth.replace('{}', rinkhals.version));
+                const names = parts.map(([, name]) => name);
+                list.push({
+                    skipped: this.updates.skipped.printer === parts.map(([, , { version }]) => version).reverse().join(' '),
+                    parts: names.every((name) => this.updates.parts.includes(name))
+                        && Object.fromEntries(names.map((name) => [name, window.k3mUpdate.part(name, offer, installed)])),
+                    title: parts.map(([title, , { version }]) => title.replace('{}', version)).join(' + '), test: kind === 'test', lines,
+                    changes: parts.filter(([, , { changes }]) => changes).map(([title, , { version, changes }]) =>
+                        [t.changes.replace('{}', title.replace('{}', version)), changes])
+                });
+            }
+            return list;
         },
         pid() {
             return Object.entries(this.info.pid).filter(([, { printer, server }]) => `${printer}` !== `${server}`)
@@ -222,6 +325,9 @@ Vue.createApp({
             const state = await this.request();
             const before = this.job;
             Object.assign(this, state);
+            if (!before && state.login && !this.host) {
+                Object.assign(this, state.login);
+            }
             this.host ||= state.settings.PRINTER_IP;
             if (this.job?.info && !this.job.running && (before?.running || !this.info)) {
                 this.show(this.job);
@@ -252,12 +358,15 @@ Vue.createApp({
             }
             try {
                 const { host, user, password, port, options } = this;
-                Object.assign(this, await this.request(action === 'forget' ? { action }
+                Object.assign(this, await this.request(['forget', 'look'].includes(action) ? { action }
                     : { action, host, user, password, port, options, new_key: newKey }));
             } catch (error) {
                 this.failure = error.message;
             }
             this.sending = false;
+        },
+        update({ parts, test }) {
+            window.k3mUpdate.open({ parts, test, saved: true });
         },
         install() {
             if (!this.options.start || confirm(this.t.installAsk)) {
@@ -276,7 +385,7 @@ Vue.createApp({
         },
 
         async keepLoading() {
-            for (let lost = false; ; await new Promise((done) => setTimeout(done, this.job?.running ? 700 : 4000))) {
+            for (let lost = false; ; await new Promise((done) => setTimeout(done, this.job?.running || this.updates.looking ? 700 : 4000))) {
                 try {
                     await this.load();
                     if (lost) {
@@ -295,5 +404,6 @@ Vue.createApp({
         document.documentElement.lang = this.t === DE ? 'de' : 'en';
         document.title = this.t.title;
         this.keepLoading();
+        window.k3mUpdate.resume();
     }
 }).mount('#app');

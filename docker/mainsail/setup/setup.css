@@ -151,3 +151,25 @@
     border-radius: 50%;
     border: 1px solid #8888;
 }
+
+.offer {
+    border: 1px solid #2f3641;
+    border-radius: 12px;
+    padding: 12px 20px;
+    margin: 12px 0;
+}
+
+.offer pre {
+    white-space: pre-wrap;
+    font: inherit;
+    font-size: 13px;
+    max-height: 300px;
+    overflow: auto;
+}
+
+.test {
+    background: #a66a1f;
+    border-radius: 6px;
+    padding: 1px 8px;
+    font-size: 13px;
+}

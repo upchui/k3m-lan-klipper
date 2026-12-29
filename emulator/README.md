@@ -56,6 +56,16 @@ one with the same address: press "Accept the new key" there, and install once mo
   browser and put it into the folder `emulator/firmware`, with any name that ends with `.swu`. It is taken if its SHA256 is the one in
   `versions.env`. The same works for the Kobra 3 Max and for Rinkhals.
 
+## A printer with an earlier firmware
+
+```sh
+PRINTER_START=old docker compose up -d
+```
+
+This Kobra 3 Max starts with firmware 2.5.2.8 and Rinkhals 20261203_01, to try updates. It has a storage of its own as well, and keeps
+what was updated. Like the real one it has two halves for the system, and starts from the one that the update has chosen.
+The package comes from the mirror of the Rinkhals project, because Anycubic does not give this version out any more.
+
 ## Try
 
 - **Touch the printer's screen**: "View: Screen", then click. It is the real user
