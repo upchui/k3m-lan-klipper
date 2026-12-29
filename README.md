@@ -187,7 +187,7 @@ answer is in [docs/open-questions.md](docs/open-questions.md).
   a real MCU and the printer's slow CPU can only make it worse. All values:
   [docs/network-limits.md](docs/network-limits.md).
 - **A power socket for the printer that you can switch remotely**, best with a
-  power reading. There is no known way to reset the MCUs by software, so some
+  power reading. The MCUs have no known reset line, and a command cannot help when one does not listen, so some
   errors need a power cycle. Do not run this without one.
 - A server that is always on, with Docker and Compose 2.20 or newer. The images are
   for x86-64 and 64-bit ARM (aarch64), Docker takes the right ones by itself. On ARM they are
