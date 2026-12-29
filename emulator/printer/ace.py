@@ -20,6 +20,10 @@ import struct
 HEAD = 1600
 HUB = HEAD - 80
 GEARS = HEAD + 10
+NOZZLE = HEAD + 60
+# Only the Kobra 3 Max V2 has a knife here, see mcu/devices.c. Below it is the least that Anycubic's software
+# flushes for a new colour, flush_volume_min: 107 mm3 are 44.5 mm of filament
+KNIFE = NOZZLE - 44.5
 SPOOL = 330000
 
 IDLE_LIMIT = 3.0      # without a complete request it leaves the USB bus
@@ -65,6 +69,8 @@ class Box:
         self.dryer = None       # [target, minutes, end]
         self.extruder = world.axis[4].pos
         self.last = self.clock.now()
+        self.cuts = getattr(world, "cuts", None)    # None: this printer has no knife here
+        self.uncut = 0          # how often filament was pulled off the nozzle in one piece
 
     # Filament
 
@@ -74,9 +80,13 @@ class Box:
             blocked = any(s is not slot and s.tip > HUB >= s.tail for s in self.all_slots())
             mm = min(mm, max(0, HUB - slot.tip) if blocked else mm)
             if self.world.nozzle.temp < 170:  # cannot leave through a cold nozzle
-                mm = min(mm, max(0, HEAD + 60 - slot.tip))
+                mm = min(mm, max(0, NOZZLE - slot.tip))
         else:
             mm = max(mm, -slot.tip)
+            if self.cuts is not None and slot.tip > KNIFE:
+                if self.world.nozzle.temp < 170:    # it is solid down to the nozzle and holds on there
+                    mm = 0
+                self.uncut += slot.tip + mm <= KNIFE
         slot.tip += mm
         slot.left -= mm
         if slot.left < 0:       # the end comes off the spool and follows
@@ -103,12 +113,16 @@ class Box:
         """By hand: pull everything out, then push one filament (or none) to the nozzle."""
         chosen = None if index is None else self.slots[index]
         for slot in self.all_slots():
-            slot.tip = HEAD + 60 if slot is chosen and not slot.empty else 0.0
+            slot.tip = NOZZLE if slot is chosen and not slot.empty else 0.0
 
     def tick(self):
         now, extruder = self.clock.now(), self.world.axis[4].pos
         dt, pulled = now - self.last, extruder - self.extruder
         self.last, self.extruder = now, extruder
+        if self.cuts is not None and self.cuts != self.world.cuts:
+            self.cuts = self.world.cuts
+            for slot in self.slots:     # what is below stays in the hotend, until the next filament pushes it out
+                slot.tip = min(slot.tip, KNIFE)
         # The extruder moves what is between its gears. When it pulls, the box can help.
         for i, slot in enumerate(self.slots):
             if slot.tip >= GEARS or i == self.assist and slot.tip >= HEAD and pulled > 0:
@@ -122,7 +136,7 @@ class Box:
                 self.move = None
         for slot in self.slots:
             # What went through the nozzle is gone
-            slot.tip = min(slot.tip, HEAD + 60)
+            slot.tip = min(slot.tip, NOZZLE)
             slot.empty = slot.empty or slot.left <= 0
             if slot.tail >= GEARS:  # nothing holds the last piece any more
                 slot.tip = slot.tail = 0.0
@@ -231,7 +245,8 @@ class Box:
     def view(self):
         """For the 3D view."""
         return dict(self.status(), generation=self.generation, plugged=self.plugged, on_bus=self.on_bus,
-                    assist=self.assist, head=HEAD, hub=HUB, slots=[
+                    assist=self.assist, head=HEAD, hub=HUB,
+                    **({} if self.cuts is None else dict(knife=KNIFE, uncut=self.uncut)), slots=[
             dict(type=s.kind, color=s.color, empty=s.empty, chip=s.chip, tip=round(s.tip, 1),
                  tail=round(s.tail, 1), left=round(s.left / SPOOL, 4)) for s in self.slots])
 

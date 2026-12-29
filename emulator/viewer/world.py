@@ -37,10 +37,17 @@ class World(c.Structure):
                 ("path", c.c_float * 4 * PATH_POINTS)]
 
 
+class WorldV2(World):
+    """The Kobra 3 Max V2 has more, behind the same."""
+    _fields_ = [("cuts", c.c_uint32), ("knife", c.c_int32)]
+
+
 def attach(path):
     with open(path, "r+b") as f:
-        world = World.from_buffer(mmap.mmap(f.fileno(), c.sizeof(World)))
-    if world.magic != MAGIC or world.size != c.sizeof(World):
+        size = f.seek(0, 2)
+        kind = WorldV2 if size == c.sizeof(WorldV2) else World
+        world = kind.from_buffer(mmap.mmap(f.fileno(), c.sizeof(kind)))
+    if world.magic != MAGIC or world.size != size:
         raise RuntimeError("%s has another layout or is not ready" % path)
     return world
 
@@ -48,7 +55,8 @@ def attach(path):
 def plain(value):
     """Structures and arrays as what JSON can take."""
     if isinstance(value, c.Structure):
-        return {name: plain(getattr(value, name)) for name, _ in value._fields_
+        fields = [name for kind in reversed(type(value).__mro__) for name, _ in vars(kind).get("_fields_", ())]
+        return {name: plain(getattr(value, name)) for name in fields
                 if name not in ("pad", "path", "magic", "size")}
     if isinstance(value, c.Array):
         return [plain(v) for v in value]
