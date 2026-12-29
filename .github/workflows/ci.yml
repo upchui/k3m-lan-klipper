@@ -178,7 +178,17 @@ jobs:
             echo "::endgroup::"
           done
           docker cp k3mtest-emulator-klipper-1:/opt/printer_data - | tar x -C "$RUNNER_TEMP" --wildcards '*/klippy.log'
-          find "$RUNNER_TEMP/printer_data" -name klippy.log -exec tail -n 300 {} +
+          # Around the first shutdowns too: how late the MCUs were, and what Klipper had sent them
+          find "$RUNNER_TEMP/printer_data" -name klippy.log | while read -r log; do
+            for line in $(grep -nE "^MCU '.*' shutdown: |^Transition to shutdown state" "$log" | head -n 3 | cut -d: -f1); do
+              echo "::group::$log, line $line"
+              tail -n "+$((line > 60 ? line - 60 : 1))" "$log" | head -n 260 | cut -c 1-1000
+              echo "::endgroup::"
+            done
+            echo "::group::The end of $log"
+            tail -n 300 "$log"
+            echo "::endgroup::"
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:

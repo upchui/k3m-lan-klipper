@@ -628,9 +628,10 @@ class Screen(unittest.TestCase):
         # the page when it reads "leveling", so this comes first, also while the bed heats up
         self.stack.gcode('M140 S60\nSDCARD_PRINT_FILE FILENAME="Box/Haus.gcode"')
         self.screen.wait("the print", lambda s: s["virtual_sdcard"]["current_layer"] == 2, 90)
-        self.assertEqual([({}, "cancelled")], self.screen.shown)
-        self.assertEqual(["cancelled", "leveling", "heating"],
-                         self.screen.states[self.screen.states.index("cancelled"):][:3])
+        # Klipper forgets the last print when it opens a file. The screen may read this "standby" before
+        self.assertIn(self.screen.shown, ([({}, "cancelled")], [({}, "standby")]))
+        states = self.screen.states[self.screen.states.index("cancelled"):]
+        self.assertEqual(["cancelled", "leveling", "heating"], [s for s in states if s != "standby"][:3])
         # "leveling" locks the button for a pause, and "heating" frees it
         self.assertEqual(["heating", "printing"], self.screen.states[-2:])
         self.assertEqual(short, self.screen.status["print_stats"]["filename"])
