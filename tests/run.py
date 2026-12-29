@@ -12,6 +12,7 @@ import unittest
 import test_app
 import test_config
 import test_live
+import test_log
 import test_model
 import test_probe
 import test_screen
@@ -34,6 +35,7 @@ PARALLEL = [(test_stack.EndToEnd.__name__, load(test_stack.EndToEnd)),
             (test_model.Model.__name__, load(test_model.Model)),
             (test_model.Mainsail.__name__, load(test_model.Mainsail)),
             (test_live.Live.__name__, load(test_live.Live)),
+            (test_log.Log.__name__, load(test_log.Log)),
             (test_config.Busy.__name__, load(test_config.Busy)),
             (test_config.Flow.__name__, load(test_config.Flow)),
             (test_config.Config.__name__, load(test_config.Config))]
