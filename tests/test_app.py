@@ -24,11 +24,13 @@ class App(unittest.TestCase):
         self.addCleanup(self.box.remove)
         self.address = self.box.sh(
             "ifconfig eth0 | sed -n 's/.*inet addr:\\([0-9.]*\\).*/\\1/p'").strip()
+        # While a script starts a program, there are two processes of its name for a moment
+        self.wait(lambda: len(self.pids("gklib")) == 1)
         self.gklib = self.pids("gklib")
-        self.assertEqual(1, len(self.gklib))
 
     env["test_start_returns_in_time_when_gklib_is_slow"] = dict(GKLIB_STOP_SECONDS=8)
     env["test_kills_a_hanging_gklib"] = dict(GKLIB_STOP_SECONDS=60)
+    env["test_opens_when_the_address_is_back"] = dict(GKLIB_STOP_SECONDS=4)
     env["test_start_and_stop_while_goklipper_comes_back"] = dict(GKLIB_WITHOUT_SOCKET=1)
 
     # Helpers
@@ -192,6 +194,10 @@ class App(unittest.TestCase):
     def test_tcp_port_in_use(self):
         self.box.background("exec socat TCP4-LISTEN:7005 STDOUT")
         self.set(bind_address=self.address)
+        self.assertRefuses("TCP port 7005 is in use")
+        # The same on a kernel without IPv6, as the printer's
+        self.box.sh("sed -i s,/proc/net/tcp6,/proc/net/none, %s/app.sh" % APP)
+        self.assertIn("/proc/net/none", self.box.sh("cat %s/app.sh" % APP))
         self.assertRefuses("TCP port 7005 is in use")
 
     def test_missing_device(self):
@@ -362,6 +368,27 @@ echo 'sleep 4; touch /tmp/moonraker' > /tmp/moonraker.sh""" % (app, app))
         self.box.sh("kill -9 $(ps | grep '[T]CP4-LISTEN:7005' | awk '{print $1}')")
         self.wait(lambda: "Status: stopped" in self.app("status")[1])
         self.assertEqual([], self.listeners())
+
+    def test_opens_when_the_address_is_back(self):
+        """After its cable was plugged in, the printer has none for a moment. This may be when the
+        listeners open."""
+        for settings in dict(allowed_client="192.0.2.50"), dict(bind_address=self.address):
+            self.set(**settings)
+            self.assertEqual(0, self.app("start")[0])
+            harness.run("docker", "exec", self.box.name, "ip", "addr", "flush", "dev", "eth0")
+            log = lambda: self.box.sh("cat /tmp/90-lan-tunnel-k3m/tunnel.log")
+            self.wait(lambda: "the tunnel did not open, trying again" in log(), 15)
+            self.assertNotIn("tunnel is open", log())
+            time.sleep(2)
+            self.assertIn("Status: started", self.app("status")[1])
+            harness.run("docker", "exec", self.box.name, "ip", "addr", "add",
+                        self.address + "/16", "dev", "eth0")
+            self.wait(lambda: "tunnel is open on " + self.address in log(), 15)
+            self.assertEqual(["%s:%d" % (self.address, p) for p in PORTS], self.listeners())
+            self.assertIn("Status: started", self.app("status")[1])
+            self.app("stop")
+            self.wait(lambda: len(self.pids("gklib")) == 1)
+            self.assertEqual([], self.listeners())
 
     def test_stop_leaves_gklib_off_when_a_port_is_in_use(self):
         """Another Klipper has the MCUs: do not start a second one."""

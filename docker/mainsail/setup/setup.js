@@ -48,7 +48,7 @@ const EN = {
     versions: { rinkhals: 'This was tested with Rinkhals {}. Yours is another version.', firmware: 'This was tested with firmware {}. Yours is another version.' },
     actions: { check: 'Checking', install: 'Installation', remove: 'Uninstalling', forget: 'Forgetting' },
     steps: {
-        connect: 'Connect and look around', cable: 'Connect through the cable', copy: 'Copy the app', stop: 'Close the tunnel, GoKlipper takes over',
+        connect: 'Connect and look around', rinkhals: 'Wait until Rinkhals has started', cable: 'Connect through the cable', copy: 'Copy the app', stop: 'Close the tunnel, GoKlipper takes over',
         files: 'Put the app in place', settings: 'Set the app', start: 'Stop GoKlipper and open the tunnel', server: 'Set the server',
         klipper: 'Klipper connects to the printer', spools: 'Set the spools', goklipper: 'Check GoKlipper', delete: 'Remove the app'
     },
@@ -125,7 +125,7 @@ const DE = {
     versions: { rinkhals: 'Getestet wurde mit Rinkhals {}. Deins hat eine andere Version.', firmware: 'Getestet wurde mit Firmware {}. Deine hat eine andere Version.' },
     actions: { check: 'Prüfung', install: 'Installation', remove: 'Deinstallation', forget: 'Vergessen' },
     steps: {
-        connect: 'Verbinden und umsehen', cable: 'Über das Kabel verbinden', copy: 'App kopieren', stop: 'Tunnel schließen, GoKlipper übernimmt',
+        connect: 'Verbinden und umsehen', rinkhals: 'Warten, bis Rinkhals gestartet ist', cable: 'Über das Kabel verbinden', copy: 'App kopieren', stop: 'Tunnel schließen, GoKlipper übernimmt',
         files: 'App einsetzen', settings: 'App einstellen', start: 'GoKlipper anhalten und Tunnel öffnen', server: 'Server einstellen',
         klipper: 'Klipper verbindet sich mit dem Drucker', spools: 'Spulen eintragen', goklipper: 'GoKlipper prüfen', delete: 'App entfernen'
     },

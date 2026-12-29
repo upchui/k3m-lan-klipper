@@ -111,10 +111,10 @@ serial_users() {
     done
 }
 
+# The printer's kernel has no IPv6. BusyBox' awk ends without an answer if a file is missing
 tcp_port_in_use() {
-    awk -v port="$(printf ':%04X' "$1")" \
-        '$4 == "0A" && substr($2, length($2) - 4) == port { found = 1 } END { exit !found }' \
-        /proc/net/tcp /proc/net/tcp6 2> /dev/null
+    cat /proc/net/tcp /proc/net/tcp6 2> /dev/null | awk -v port="$(printf ':%04X' "$1")" \
+        '$4 == "0A" && substr($2, length($2) - 4) == port { found = 1 } END { exit !found }'
 }
 
 interface_of_address() {
@@ -359,19 +359,32 @@ run() {
         exit 1
     fi
     touch "$USED"
-    while serve; do
-        log "$APP_NAME: the printer's address is now $BIND_ADDRESS"
+    tries=0
+    while :; do
+        serve
+        case $? in
+            0) log "$APP_NAME: the printer's address is now $BIND_ADDRESS" ;;
+            2)
+                tries=$((tries + 1))
+                [ $tries -lt 5 ] || break
+                log "$APP_NAME: the tunnel did not open, trying again"
+                ;;
+            *) break ;;
+        esac
         # Ends everything but this script
         trap : TERM
         kill 0
         wait
         trap - TERM
+        [ -n "$(interface_of_address "$BIND_ADDRESS")" ] || wait_for_network
     done
     log "/!\\ $APP_NAME: a listener has died, closing the tunnel"
     kill 0
 }
 
-# Succeeds when the printer has another address, fails when a listener has died
+# Returns 0 when the printer has another address, 1 when a listener has died, and 2 when one
+# could not even open its port. The address may have been gone at that moment: the screen's
+# program asks the router anew when it notices the cable, and drops the address until then
 serve() {
     listeners=
     serial=rawer,b576000,clocal,crtscts=0
@@ -391,6 +404,14 @@ serve() {
     # Not one of the listeners: the tunnel works without it. After them, but before the
     # screen's program: it needs little time, but at once, or the symbol flickers
     nice -n -10 "$APP_ROOT/icon.py" &
+    for port in 7003 7005 7010 7011 7012 7020 7021; do
+        until tcp_port_in_use $port; do
+            # shellcheck disable=SC2086
+            kill -0 $listeners 2> /dev/null || return 2
+            sleep 1
+        done
+    done
+    tries=0
     log "$APP_NAME: tunnel is open on $BIND_ADDRESS"
     if [ -e "$KEY_FILE" ]; then
         log "$APP_NAME: only for $ALLOWED_CLIENT with the key"
