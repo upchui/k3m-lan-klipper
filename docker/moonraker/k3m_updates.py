@@ -94,7 +94,7 @@ class K3mUpdates:
             config = {}
         try:
             found = json.loads(await asyncio.to_thread(PRINTER.read_text))
-            printer = {name: found[name] for name in ("installed", "checked", "error", "offers", "skipped", "saved")}
+            printer = {name: found[name] for name in ("installed", "checked", "error", "offers", "skipped", "saved", "parts")}
         except (OSError, ValueError, KeyError, TypeError):
             printer = None
         return {

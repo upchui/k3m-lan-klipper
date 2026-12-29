@@ -56,8 +56,10 @@ def own_software_prints(host):
 
 
 class Watch:
-    def __init__(self, app, klipper_state, read_versions):
-        """app: the version of the tunnel app in this image. The others are functions of __main__.py."""
+    def __init__(self, app, klipper_state, read_versions, parts=("app",)):
+        """app: the version of the tunnel app in this image. parts: as in update.py. The others are functions of
+        __main__.py."""
+        self.parts = parts
         self.app, self.klipper_state, self.read_versions = app, klipper_state, read_versions
         self.lock = asyncio.Lock()      # one connection to the printer at a time, also for the jobs
         self.looking = False
@@ -73,13 +75,14 @@ class Watch:
         installed = self.state["installed"] or {}
         self.state["here"] = self.app
         self.state["app"] = {"now": installed.get("app", ""), "newest": self.app}
+        self.state["parts"] = self.parts        # what the dialog may start
         self.state["saved"] = bool(access.load())
         self.state["offers"] = versions.decide(installed, self.state["firmwares"], self.state["releases"])
         access.replace(STATE, json.dumps(self.state))
 
     def show(self):
         names = "installed", "checked", "error", "lists_error", "app", "offers", "skipped", "saved"
-        return dict({name: self.state[name] for name in names}, looking=self.looking)
+        return dict({name: self.state[name] for name in names}, looking=self.looking, parts=self.parts)
 
     def forget(self):
         self.state.update(installed=None, checked=None, error=None)

@@ -94,12 +94,19 @@
         const parts = {}, skipped = printer?.skipped || {};
         // A newer server brings a newer app, so that one goes first
         if (app.update && !server.update && skipped.app !== app.newest) parts.app = app;
+        const offer = printer?.offers.stable, news = offer && ['rinkhals', 'firmware'].filter((name) => offer[name]);
+        const version = news?.map((name) => offer[name].version).join(' ');
+        if (offer && skipped.printer !== version && news.every((name) => printer.parts.includes(name))) {
+            for (const name of news) parts[name] = window.k3mUpdate.part(name, offer, printer.installed);
+        }
         if (!Object.keys(parts).length || Date.now() < Number(localStorage.getItem(LATER))
             || window.k3mUpdate.isOpen() || await prints()) return;
         window.k3mUpdate.open({
             parts, saved: Boolean(printer?.saved),
             later: () => localStorage.setItem(LATER, Date.now() + HOURS * 3600 * 1000),
-            skip: () => window.k3mUpdate.ask({ action: 'skip', versions: { app: parts.app?.newest } })
+            skip: () => window.k3mUpdate.ask({ action: 'skip', versions: {
+                ...parts.app && { app: app.newest }, ...(parts.rinkhals || parts.firmware) && { printer: version }
+            } })
         });
     }
     window.k3mUpdate.resume().then(look);
