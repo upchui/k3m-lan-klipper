@@ -52,7 +52,7 @@ services:
       firmware:
         condition: service_completed_successfully
     cpus: 3
-    mem_limit: 1280m
+    mem_limit: ${PRINTER_MEMORY:-1280m}
     # NET_ADMIN and tun: the printer gets its own network card
     cap_add: [NET_ADMIN]
     devices: [/dev/net/tun]

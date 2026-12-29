@@ -168,7 +168,21 @@ jobs:
             done
             exit 1
           done
+      # QEMU writes to the printer's storage in the thread of the printer's processor. When the disk here was busy,
+      # the whole printer stood still for a quarter of a second, and an MCU stopped with "Timer too close"
+      - name: Put the printer's storage into memory
+        run: |
+          for name in state state-k3mv2; do
+            docker volume rm -f "k3mtest-emulator_$name"
+            docker volume create --opt type=tmpfs --opt device=tmpfs --label com.docker.compose.project=k3mtest-emulator \
+              --label "com.docker.compose.volume=$name" "k3mtest-emulator_$name"
+          done
+          # It is gone when no container has it. The printer gets a new one in between
+          docker run -d --name storage -v k3mtest-emulator_state:/1 -v k3mtest-emulator_state-k3mv2:/2 \
+            --entrypoint sleep "$IMAGES/emulator" infinity
       - run: python3 -B -u tests/matrix.py --model "$PRINTER_MODEL" "$BOXES"
+        env:
+          PRINTER_MEMORY: 5g
       - name: Logs
         if: failure()
         run: |
