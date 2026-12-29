@@ -619,7 +619,7 @@ def tables(files):
         for model, results in json.loads(file.read_text()).items():
             everything.setdefault(model, {}).update(results)
     for model, results in sorted(everything.items()):
-        print("## %s\n\n%s\n" % (MODELS[model][1], table(results)))
+        print("## %s\n\n%s\n" % (MODELS[model][-1], table(results)))
         for name, steps in results.items():
             for step, cell in steps.items():
                 if cell["result"] != "ok":
