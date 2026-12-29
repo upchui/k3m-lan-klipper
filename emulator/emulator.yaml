@@ -26,12 +26,18 @@ services:
     environment:
       # K3M: Kobra 3 Max, K3MV2: Kobra 3 Max V2. Each is a printer of its own, with its own storage
       PRINTER_MODEL: ${PRINTER_MODEL:-K3M}
+      # "old": a Kobra 3 Max with an earlier firmware and Rinkhals, to try updates. Also a printer of its own
+      PRINTER_START: ${PRINTER_START:-}
       RINKHALS_REPO: ${RINKHALS_REPO}
       RINKHALS_COMMIT: ${RINKHALS_COMMIT}
       EMULATOR_FIRMWARE_URL: ${EMULATOR_FIRMWARE_URL}
       EMULATOR_FIRMWARE_SHA256: ${EMULATOR_FIRMWARE_SHA256}
       EMULATOR_RINKHALS_URL: ${EMULATOR_RINKHALS_URL}
       EMULATOR_RINKHALS_SHA256: ${EMULATOR_RINKHALS_SHA256}
+      EMULATOR_OLD_FIRMWARE_URL: ${EMULATOR_OLD_FIRMWARE_URL}
+      EMULATOR_OLD_FIRMWARE_SHA256: ${EMULATOR_OLD_FIRMWARE_SHA256}
+      EMULATOR_OLD_RINKHALS_URL: ${EMULATOR_OLD_RINKHALS_URL}
+      EMULATOR_OLD_RINKHALS_SHA256: ${EMULATOR_OLD_RINKHALS_SHA256}
       EMULATOR_K3MV2_FIRMWARE_URL: ${EMULATOR_K3MV2_FIRMWARE_URL}
       EMULATOR_K3MV2_FIRMWARE_SHA256: ${EMULATOR_K3MV2_FIRMWARE_SHA256}
       EMULATOR_K3MV2_RINKHALS_REPO: ${EMULATOR_K3MV2_RINKHALS_REPO}
@@ -58,6 +64,7 @@ services:
     devices: [/dev/net/tun]
     environment:
       PRINTER_MODEL: ${PRINTER_MODEL:-K3M}
+      PRINTER_START: ${PRINTER_START:-}
     volumes:
       - firmware:/firmware:ro
       - firmware-k3mv2:/firmware-k3mv2:ro
@@ -90,6 +97,7 @@ services:
     cap_drop: [ALL]
     environment:
       PRINTER_MODEL: ${PRINTER_MODEL:-K3M}
+      PRINTER_START: ${PRINTER_START:-}
       MAINSAIL_PORT: ${WEB_PORT}
     volumes:
       - hardware:/run/k3m
