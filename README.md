@@ -256,10 +256,15 @@ Press **"Install"**. The page puts the app on the printer, stops GoKlipper, and 
   `.env` narrows that down.
 - **Later**, the same page changes the settings, puts a newer version of the app on the printer, and
   uninstalls it. While the server prints, it is locked.
+- **Updates for the printer:** with a saved login, the server looks every six hours which firmware, Rinkhals and
+  tunnel app the printer has, and whether there is something newer. The section "Updates" shows it. While something
+  prints, the server does not log in. After a wrong password or another key of the printer it stops, until you save
+  the login again.
 - **The server starts by itself** again after a restart of the computer.
 - **The password** goes from your browser to the server without encryption, like everything in
-  Mainsail. The server uses it for this one job and does not store it. The connection from
-  there to the printer is encrypted. At the first connection, the server cannot know whether
+  Mainsail. The server uses it for this one job, and only keeps it if you press **"Save"**. Then it is on the server
+  in plain text, in `docker-data/`, and whoever can read that folder can read it. No page and no log shows it.
+  "Forget" deletes it. The connection from there to the printer is encrypted. At the first connection, the server cannot know whether
   it is really your printer. Later it notices if another device answers.
 - **Without the page**, for example if SSH is switched off: build the package with
   `./printer-app/build-swu.sh`, install and configure it as described in the
@@ -348,10 +353,16 @@ These are the macros of the K3M config, see ACEPRO's README for their options.
 - **"Unauthorized" under a name of your own**: Mainsail answers under the address of the
   server and under the usual names of a home network, like `printer.lan` or `printer`. Put any
   other name into `WEB_NAMES` in `.env`, then `docker compose up -d`.
-- **A banner in Mainsail** says when there is a newer version, or when the app on the printer is
-  older than the one of the server. For the second, install it again on the page "Setup". For the first the server asks
-  GitHub every six hours at most, while Mainsail is open. `check_for_updates: False` below
-  `[k3m_updates]` in `moonraker-custom.conf` turns that off.
+- **A banner in Mainsail** says when there is a newer version of this project. For that the server asks
+  GitHub every six hours at most, while Mainsail is open.
+- **Mainsail asks for an update of the printer** in a dialog: when its tunnel app is older than the one of the server, and
+  when there is a new firmware or a new stable Rinkhals that fit together. The updates of firmware and Rinkhals have
+  **only been tried in the emulated printer**, read [docs/printer-updates.md](docs/printer-updates.md) and have
+  [the way back](docs/rollback.md#after-an-update-of-rinkhals-or-the-firmware) ready. What needs a test release of Rinkhals is only on
+  the page "Setup", below "Updates". "Update now" does it, with all settings as they are. It needs the login that you have saved on the page "Setup", and only
+  begins when nothing prints and the heaters are off. Until it is done, no print starts. Nothing is ever updated without that click.
+  "Skip this version" ends the question for that version, and the section "Updates" on the page "Setup" still has it.
+- `check_for_updates: False` below `[k3m_updates]` in `moonraker-custom.conf` turns all this looking for updates off.
 - **Update**: `git pull`, then `docker compose up -d`, while nothing is printing. It gets the
   finished images from GitHub, nothing is built on your server. Any later `docker compose up -d` does
   the same, also after a change in `.env`. To stay on one version, set `IMAGE_TAG` there. Your
@@ -390,6 +401,7 @@ emulated printer and never stored at GitHub.
 - [docs/first-start.md](docs/first-start.md): checklist for the first time
 - [docs/rollback.md](docs/rollback.md): back to GoKlipper
 - [docs/open-questions.md](docs/open-questions.md): what is not known yet
+- [docs/printer-updates.md](docs/printer-updates.md): what an update of the firmware or of Rinkhals changes on the printer
 - [docs/network-limits.md](docs/network-limits.md): the measured limits
 
 ## Credits

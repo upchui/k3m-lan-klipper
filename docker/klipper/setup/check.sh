@@ -30,6 +30,10 @@ ifconfig 2> /dev/null | awk '
 if [ -e "$app_dir/app.json" ]; then
     say app "$(jq -r .version "$app_dir/app.json")"
     say enabled "$(is_app_enabled $APP)"
+    address=$(get_app_property $APP bind_address 2> /dev/null)
+    [ "$address" = null ] || say bind_address "$address"
+    # Not the key itself. It is random and long, so nobody can guess it from this
+    [ ! -r "$app_dir.key" ] || say key_sum "$(tr -d '\n' < "$app_dir.key" | md5sum | cut -d ' ' -f 1)"
 fi
 tunnel=$(get_app_status $APP)
 say tunnel "$tunnel"
@@ -70,11 +74,13 @@ def printing():
         line.settimeout(5)
         line.connect("/tmp/unix_uds1")
         line.sendall(json.dumps({"id": 1, "method": "objects/query", "params": {
-            "objects": {"print_stats": None}}}).encode() + b"\3")
+            "objects": {"print_stats": None, "extruder": ["target"], "heater_bed": ["target"]}}}).encode() + b"\3")
         data = b""
         while b"\3" not in data:
             data += line.recv(65536) or b"\3"
-    return json.loads(data.split(b"\3")[0])["result"]["status"]["print_stats"]["state"]
+    status = json.loads(data.split(b"\3")[0])["result"]["status"]
+    print("heating=%d" % any((status.get(name) or {}).get("target") for name in ("extruder", "heater_bed")))
+    return status["print_stats"]["state"]
 
 # While the tunnel is on, this socket leads to the server
 if sys.argv[1] != "started":
