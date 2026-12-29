@@ -745,6 +745,9 @@ class Screen(unittest.TestCase):
                 if self.stack.query("print_stats")["state"] != "printing":
                     break
                 time.sleep(.1)
+            # The screen's program looks a few times a second. When it sees the end, the buttons are as at
+            # first again, so what is pressed before that would be forgotten
+            time.sleep(1)
             text = self.stack.klippy_log()[before:]
             return [measure in text for measure in measures]
 

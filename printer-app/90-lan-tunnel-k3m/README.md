@@ -11,6 +11,7 @@ controls that Klipper.
 | 7005 | nozzle MCU, `/dev/ttyS0` |
 | 7010 | ACE Pro, found by its USB id `28e9:018a` |
 | 7011 | a second ACE Pro, plugged into the first one |
+| 7012 | one or two ACE 2 Pro behind Anycubic's cable, found by its USB id `1a86:55d3` |
 | 7020 | the printer's screen: what it says to GoKlipper, `/tmp/unix_uds1` |
 | 7021 | print files for the screen and the spools of the filament box, see `files.py` |
 

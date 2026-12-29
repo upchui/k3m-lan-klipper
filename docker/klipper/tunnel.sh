@@ -21,7 +21,7 @@ while :; do
     started=$(date +%s)
     if [ -z "$PRINTER_IP" ]; then
         message="no printer is set up"
-    elif [ "${name%2}" = ace ] && [ "$ACE_TUNNEL" != 1 ]; then
+    elif [ "${name#ace}" != "$name" ] && [ "$ACE_TUNNEL" != 1 ]; then
         message="switched off"
     elif [ -e "$key_file" ]; then
         # Proves that this is the server, and then runs the same socat
@@ -48,6 +48,11 @@ while :; do
     else
         short=$((short + 1))
     fi
-    case $name in ace*) [ $short -lt 5 ] || sleep 5 ;; esac
+    # And even less for the generation that is not in use: "2" or "2 ace2", see ace_watch.py
+    pause=5
+    case $name:$(cat /run/k3m/ace-count 2> /dev/null) in
+        ace-bus:[0-9] | ace:*ace2 | ace2:*ace2) pause=15 ;;
+    esac
+    case $name in ace*) [ $short -lt 5 ] || sleep $pause ;; esac
     sleep 1
 done

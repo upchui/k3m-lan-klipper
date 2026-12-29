@@ -155,7 +155,7 @@ const DE = {
     }
 };
 
-// A start to work with, they can be changed on the page. The ACE Pro dries with 55 °C at most.
+// A start to work with, they can be changed on the page. ACEPRO's page takes 55 °C at most.
 const PRESETS = [
     { name: 'PLA', temp: 45, minutes: 240 },
     { name: 'PETG', temp: 55, minutes: 360 },

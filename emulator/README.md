@@ -64,6 +64,8 @@ Both pages have no login and are only reachable from this computer.
   stick, and the stick is plugged in. On the printer's screen: "Print", then the USB symbol.
   Leave "Leveling" on for the first print of a new printer. An update package (`.swu`) goes
   into the folder where the printer looks for updates, and the printer installs it.
+- **Change to ACE 2 Pro** and back: both boxes are then of the other generation. Klipper and
+  Anycubic's software find that out by themselves.
 - **Clear the bed**, and give an empty slot of the filament box a **new spool**.
 
 ## Stop, continue, reset
@@ -102,7 +104,7 @@ Three things are as on a real printer, and also apply to "Power cycle":
 | Printer's processor and chips (RV1106) | emulated in QEMU, see `printer/qemu/` |
 | Motor drivers, sensors, strain gauge, accelerometer | emulated at their pins |
 | Motion, heat, bed, filament | simple models with made-up numbers |
-| Filament box (ACE Pro) | answers the known USB commands. Not the original firmware |
+| Filament box (ACE Pro, ACE 2 Pro) | answers the known commands. Not the original firmware. Two ACE Pros have different USB serial numbers here: that is assumed, as GoKlipper only sees one of two with the same number |
 | Wired network | a USB adapter with ASIX' name for its maker, but a simpler protocol |
 | Wi-Fi, Bluetooth, camera, video encoder, AI | missing. The printer finds none |
 | Anycubic's cloud | not reachable: the printer has no way to the internet |
@@ -141,7 +143,8 @@ browser ── viewer ──┬── printer: QEMU ── serial lines ── M
 | `printer/start.py` | power, USB stick, network cable; starts QEMU as the boot loader would |
 | `printer/qemu/` | the printer's chip as a QEMU machine |
 | `printer/stick.py` | the USB sticks |
-| `printer/ace.py` | the filament box |
+| `printer/ace.py` | the filament box, as an ACE Pro |
+| `printer/ace2.py` | what is different in an ACE 2 Pro: its cable, addresses, messages, preloading |
 | `printer/clock.py` | the clock they all share, and why it can be slow: `printer/qemu/clock.h` |
 | `mcu/` | both MCU boards and the mechanics behind them |
 | `viewer/` | the 3D view |

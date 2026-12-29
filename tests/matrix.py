@@ -1,0 +1,387 @@
+#!/usr/bin/env python3
+"""Runs the emulated printer with every combination of filament boxes: none, one or two ACE Pro,
+one or two ACE 2 Pro. And what happens in between: "switch" goes from the ACE Pro to the ACE 2 Pro on a
+running installation, "both" connects them at the same time. Nothing here is a real printer or a real box.
+
+Not part of tests/run.sh: each combination takes 15 to 25 minutes. It uses the project of
+emulator.py, so not both at the same time.
+
+  tests/matrix.py                     everything
+  tests/matrix.py none ace-1 ace2-2   only these
+
+The results are added to a JSON file (--results), and printed as a table for a pull request.
+"""
+import argparse
+import json
+import pathlib
+import subprocess
+import time
+
+import emulator as emu
+from emulator import control, gcode, hardware, klipper, query, ready, wait
+
+BOXES = {"none": (0, 1), "ace-1": (1, 1), "ace-2": (2, 1), "ace2-1": (1, 2), "ace2-2": (2, 2)}
+NAMES = {1: "ACE Pro", 2: "ACE 2 Pro"}
+# What the printer's own software says about the boxes, over its own Moonraker
+HUBS = """
+import json, urllib.request
+with urllib.request.urlopen("http://printer:7125/printer/objects/query?filament_hub", timeout=20) as reply:
+    print(json.dumps(json.load(reply)["result"]["status"]["filament_hub"]))
+"""
+
+MESSAGE = """
+import json, urllib.request
+with urllib.request.urlopen("http://printer:7125/printer/info", timeout=20) as reply:
+    print(json.load(reply)["result"]["state_message"])
+"""
+
+
+def tips():
+    first = emu.box()
+    return [slot["tip"] for one in (first, first["second"]) for slot in one["slots"]]
+
+
+def printing(name, lines, start="G90\nM83\n"):
+    emu.run("docker", "exec", "-i", emu.PROJECT + "-klipper-1", "sh", "-c",
+            "cat > /opt/printer_data/gcodes/%s.gcode" % name, input=start + "\n".join(lines) + "\n")
+    gcode("SDCARD_PRINT_FILE FILENAME=%s.gcode" % name)
+
+
+def state(wanted, timeout):
+    wait("the print to be " + wanted, lambda: query("print_stats")["state"] == wanted, timeout)
+
+
+def lines(count, extrude=2, speed=1200):
+    return ["G1 X%d Y150 E%g F%d" % (200 if i % 2 else 100, extrude, speed) for i in range(count)]
+
+
+class Combination:
+    def __init__(self, name):
+        self.count, self.generation = BOXES[name]
+
+    def boxes(self):
+        """What the driver should have."""
+        return (1, self.count) if self.count else (0, 1)
+
+    def set_up(self):
+        control("ace", box=0, plugged=False)
+        control("ace", box=1, plugged=False)
+        for box in 0, 1:
+            control("generation", box=box, value=self.generation)
+            for index in range(4):
+                control("slot", box=box, index=index, empty=False, left=330000, tail=0)
+        # The filament backup wants the same material and colour. Two boxes have the same four spools,
+        # in a single one the second spool becomes the same as the first
+        control("slot", index=1, color=[30, 30, 34] if self.count == 1 else [236, 236, 230])
+        control("load", index=None)
+        control("clear_bed")
+        for box in range(self.count):
+            control("ace", box=box, plugged=True)
+
+    def install(self):
+        emu.install(start=True, autostart=False, ace=True)
+
+    def takeover(self):
+        wait("Klipper", ready, 90)
+        # Its other programs are still starting, on one core. Homing would often end with a timeout
+        time.sleep(45)
+        assert not hardware()["bed"]["on"] and not hardware()["nozzle"]["on"]
+
+    def detection(self):
+        wait("the boxes", lambda: emu.boxes() == self.boxes() and ready(), 240)
+        for i in range(self.count):
+            box = query("ace_instance_%d" % i)
+            assert box["protocol"] == {1: "ace1_json", 2: "ace2_proto"}[self.generation], box["protocol"]
+            wait("the chips", lambda i=i: [slot["material"] for slot in query("ace_instance_%d" % i)["slots"]]
+                 == ["PLA", "PLA", "PLA", "PETG"], 60)
+
+    def homing(self):
+        gcode("G28", 200)
+        assert query("toolhead")["homed_axes"] == "xyz"
+
+    def bed_mesh(self):
+        gcode("BED_MESH_CALIBRATE", 900)
+        assert len(query("bed_mesh")["probed_matrix"]) >= 3
+
+    def heating(self):
+        gcode("M140 S50\nM104 S210\nMOVE_HEAT_POS\nM109 S210", 300)
+        wait("the bed", lambda: hardware()["bed"]["temp"] > 30, 120)     # the nozzle may have been hot
+        now = hardware()
+        assert now["nozzle"]["temp"] > 200 and now["bed"]["temp"] > 30, now
+
+    def small_print(self):
+        if self.count:
+            gcode("T0", 400)
+        else:
+            control("load", index=0)    # by hand, as from the spool holder
+        before = hardware()["printed"]
+        printing("small", ["G1 X100 Y150 Z0.3 F6000", *lines(12), "M400"])
+        state("complete", 120)
+        assert hardware()["printed"] > before
+
+    def tool_change(self):
+        for tool in (2, 5, 1) if self.count == 2 else (2, 1):
+            gcode("T%d" % tool, 400)
+            now, head = tips(), emu.box()["head"]
+            assert now[tool] >= head and sum(tip >= head for tip in now) == 1, now
+
+    def multi_colour(self):
+        tools = (0, 6, 3) if self.count == 2 else (0, 3)
+        printing("colours", ["G1 X100 Y150 Z0.3 F6000", *(line for tool in tools for line in ("T%d" % tool, *lines(4))),
+                             "M400"])
+        state("complete", 900)
+        assert tips()[tools[-1]] >= emu.box()["head"], tips()
+
+    def dryer(self):
+        last = self.count - 1
+        gcode("ACE_START_DRYING INSTANCE=%d TEMP=45 DURATION=30" % last)
+
+        def drying():
+            box = emu.box()
+            return (box["second"] if last else box)["dryer_status"]["status"]
+        wait("the dryer", lambda: drying() == "drying" and
+             query("ace_instance_%d" % last)["dryer_status"]["status"] == "drying", 20)
+        gcode("ACE_STOP_DRYING INSTANCE=%d" % last)
+        wait("the dryer's end", lambda: drying() == "stop", 20)
+
+    def empty_spool(self):
+        """The filament backup goes on with the spool that is the same: with two boxes, in the other one."""
+        gcode("ACE_ENABLE_ENDLESS_SPOOL")
+        gcode("T0", 400)
+        printing("runout", ["G1 X100 Y150 Z0.3 F6000", *lines(100, 4), "M400"])
+        time.sleep(3)
+        # The end is right behind the box, so it does not take the whole tube to notice it
+        control("slot", index=0, left=0, tail=emu.box()["head"] - 60)
+        twin = 4 if self.count == 2 else 1
+        wait("the other spool", lambda: tips()[twin] >= emu.box()["head"], 600)
+        state("complete", 600)
+        control("new_spool", index=0)
+
+    def unplugged_idle(self):
+        gcode("TURN_OFF_HEATERS")
+        control("ace", box=0, plugged=False)
+        time.sleep(15)
+        assert ready()
+        control("ace", box=0, plugged=True)
+        wait("the box again", lambda: emu.boxes() == self.boxes() and ready(), 90)
+
+    def unplugged_printing(self):
+        gcode("G28\nM104 S210\nMOVE_HEAT_POS\nM109 S210", 400)
+        gcode("T1", 400)
+        printing("unplugged", ["G1 X100 Y150 Z0.3 F6000", *lines(40), "M400"])     # 200 s
+        time.sleep(5)
+        control("ace", box=0, plugged=False)
+        state("paused", 90)
+        assert ready()
+        control("ace", box=0, plugged=True)
+        wait("the box again", lambda: emu.boxes() == self.boxes(), 90)
+        wait("the end of the pause's moves", lambda: query("idle_timeout")["state"] != "Printing", 90)
+        gcode("M109 S210", 200)
+        gcode("RESUME", 200)
+        state("complete", 400)
+
+    def without_filament(self):
+        """Without a box: the print waits for new filament."""
+        printing("runout", ["G1 X100 Y150 Z5 F6000", *lines(12, 4), "M400"])
+        time.sleep(8)
+        control("load", index=None)
+        state("paused", 40)
+        control("load", index=1)
+        wait("the new filament to be pulled in", lambda: query("idle_timeout")["state"] == "Ready" and
+             not query("gcode_macro _FILAMENT_INSERTED")["waiting"], 120)
+        gcode("INSERT_RESUME_PRINT", 200)
+        state("complete", 120)
+
+    def cable_while_heating(self):
+        # Well above what the step before has left, so that both are fully on
+        warm = hardware()
+        gcode("M140 S%d\nM104 S%d" % (min(warm["bed"]["temp"] + 30, 100), min(warm["nozzle"]["temp"] + 60, 280)))
+        time.sleep(4)
+        assert hardware()["bed"]["on"] and hardware()["nozzle"]["on"], "not both are heating"
+        control("cable", on=False)
+        pulled = hardware()["now"]
+        time.sleep(12)
+        after = hardware()
+        self.off = {name: round(after[name]["last_on"] - pulled, 1) for name in ("bed", "nozzle")}
+        assert all(seconds < 5 for seconds in self.off.values()), self.off
+        assert not after["bed"]["on"] and not after["nozzle"]["on"]
+        control("cable", on=True)
+        wait("Klipper after the cable is back", ready, 90)
+        time.sleep(5)
+        assert not hardware()["bed"]["on"] and not hardware()["nozzle"]["on"], "it heats by itself"
+        return "off after %s s (bed), %s s (nozzle)" % tuple(self.off.values())
+
+    def own_software(self):
+        """The tunnel is switched off: Anycubic's software takes over, and finds the boxes too."""
+        wait("the tunnel's end", lambda: emu.python("viewer", emu.SWITCH % False) == "", 120)
+        wait("GoKlipper", lambda: emu.python("viewer", emu.GOKLIPPER).strip() == "ready", 180)
+
+        def models():
+            hubs = json.loads(emu.python("viewer", HUBS)).get("filament_hubs") or []
+            return [hub.get("filament_model", "") for hub in hubs]
+        wait("the boxes in Anycubic's software", lambda: len(models()) == self.count, 120)
+        assert all(("2.0" in model) == (self.generation == 2) for model in models()), models()
+
+    def names(self):
+        names = ["install", "takeover", "detection", "homing", "bed_mesh", "heating", "small_print"]
+        names += ["tool_change", "multi_colour", "dryer", "empty_spool", "unplugged_idle",
+                  "unplugged_printing"] if self.count else ["without_filament"]
+        return names + ["cable_while_heating", "own_software"]
+
+    def run(self, note):
+        names = self.names()
+        self.set_up()
+        for name in names:
+            begun = time.monotonic()
+            try:
+                said = getattr(self, name)()
+                result = "ok"
+            except (RuntimeError, AssertionError, SystemExit, subprocess.SubprocessError) as error:
+                said, result = " ".join(str(error).split())[:300] or type(error).__name__, "FAILED"
+            seconds = round(time.monotonic() - begun)
+            note(name, dict(result=result, seconds=seconds, note=said))
+            print("%-6s %-20s %4d s  %s" % (result, name, seconds, said or ""), flush=True)
+            if result != "ok" and name in ("install", "takeover", "detection", "homing"):
+                break       # the rest would only fail too
+            if result != "ok":
+                recover()
+
+
+class Switch(Combination):
+    """From one ACE Pro to one ACE 2 Pro and back. Nobody sets or installs anything."""
+
+    def __init__(self):
+        super().__init__("ace-1")
+
+    def names(self):
+        return ["install", "takeover", "detection", "homing", "heating", "change_tool",
+                "to_the_ace_2_pro", "change_tool_again", "back_to_the_ace_pro"]
+
+    def change(self, generation):
+        gcode("TURN_OFF_HEATERS")
+        control("ace", box=0, plugged=False)
+        control("load", index=None)
+        time.sleep(5)
+        self.generation = generation
+        control("generation", box=0, value=generation)
+        control("ace", box=0, plugged=True)
+        self.detection()
+
+    def change_tool(self):
+        gcode("T0", 400)
+        assert tips()[0] >= emu.box()["head"], tips()
+
+    def to_the_ace_2_pro(self):
+        self.change(2)
+
+    def change_tool_again(self):
+        gcode("G28\nM104 S210\nMOVE_HEAT_POS\nM109 S210", 400)
+        gcode("T2", 400)
+        now, head = tips(), emu.box()["head"]
+        assert now[2] >= head and sum(tip >= head for tip in now) == 1, now
+
+    def back_to_the_ace_pro(self):
+        self.change(1)
+
+
+class Both(Combination):
+    """An ACE Pro in use, and then an ACE 2 Pro beside it."""
+
+    def __init__(self):
+        super().__init__("ace-1")
+
+    def names(self):
+        return ["install", "takeover", "detection", "homing", "heating", "the_other_one_too", "still_works",
+                "one_is_taken_away", "own_software_with_both"]
+
+    def the_other_one_too(self):
+        control("generation", box=1, value=2)
+        control("ace", box=1, plugged=True)
+
+        def told():
+            lines = emu.run(
+                "docker", "exec", emu.PROJECT + "-moonraker-1", "/opt/venv/bin/python", "-c",
+                "import urllib.request as r; print(r.urlopen('http://127.0.0.1:7125/server/gcode_store').read().decode())",
+                check=False)
+            return "They do not work together" in lines
+        wait("the message for the owner", told, 120)
+        time.sleep(20)
+        assert ready() and emu.boxes() == (1, 1), emu.boxes()
+        assert query("ace_instance_0")["protocol"] == "ace1_json"
+
+    def still_works(self):
+        gcode("T1", 400)
+        now, head = tips(), emu.box()["head"]
+        assert now[1] >= head and sum(tip >= head for tip in now) == 1, now
+
+    def one_is_taken_away(self):
+        control("ace", box=1, plugged=False)
+        time.sleep(30)
+        assert ready() and emu.boxes() == (1, 1), emu.boxes()
+
+    def own_software_with_both(self):
+        """Anycubic's software stops with a message then. With one of them gone, it is Klipper's turn again."""
+        control("ace", box=1, plugged=True)
+        wait("the tunnel's end", lambda: emu.python("viewer", emu.SWITCH % False) == "", 120)
+        wait("GoKlipper's message", lambda: "Mixed ACE1 and ACE2" in emu.python("viewer", MESSAGE), 180)
+        control("ace", box=1, plugged=False)
+        wait("the tunnel", lambda: emu.python("viewer", emu.SWITCH % True) == "", 120)
+        wait("Klipper", ready, 120)
+        return "Mixed ACE1 and ACE2 connection detected"
+
+
+MORE = {"switch": Switch, "both": Both}
+
+
+def recover():
+    """After a failed step, the next ones start from an idle printer."""
+    try:
+        try:
+            wait("Klipper", ready, 60)      # after most faults it is back by itself, see reconnect.py
+        except SystemExit:
+            klipper("gcode/firmware_restart")
+            wait("Klipper", ready, 60)
+        if query("print_stats")["state"] in ("printing", "paused"):
+            gcode("CANCEL_PRINT", 200)
+        gcode("G28\nM104 S210\nMOVE_HEAT_POS\nM109 S210", 400)
+    except (RuntimeError, SystemExit) as error:
+        print("       cannot recover: %s" % str(error)[:200], flush=True)
+
+
+def table(results):
+    columns = [name for name in [*BOXES, *MORE] if results.get(name)]
+    if set(columns) & set(MORE) and set(columns) - set(MORE):
+        return "\n\n".join(table({name: results[name] for name in columns if (name in MORE) == more})
+                           for more in (False, True))
+    steps = list(dict.fromkeys(step for name in columns for step in results[name]))
+    rows = ["| | %s |" % " | ".join(columns), "|---|%s" % ("---|" * len(columns))]
+    for step in steps:
+        cells = [results[name].get(step) for name in columns]
+        rows.append("| %s | %s |" % (step.replace("_", " "), " | ".join(
+            "–" if not cell else cell["result"] for cell in cells)))
+    return "\n".join(rows)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("combination", nargs="*", help=", ".join([*BOXES, *MORE]))
+    parser.add_argument("--results", type=pathlib.Path, default=emu.ROOT / "tests/output/matrix.json")
+    args = parser.parse_args()
+    args.results.parent.mkdir(exist_ok=True)
+    emu.compose("up", "-d", "--no-build", "--pull", "never")
+    wait("the printer", lambda: emu.printer()["booted"] and len(emu.printer()["installed"]) == 2, 600)
+    results = json.loads(args.results.read_text()) if args.results.exists() else {}
+    for name in args.combination or [*BOXES, *MORE]:
+        print("== K3M,", name, flush=True)
+        results[name] = {}
+
+        def note(step, result, name=name):
+            results[name][step] = result
+            args.results.write_text(json.dumps(results, indent=1))
+        (MORE[name]() if name in MORE else Combination(name)).run(note)
+    print(table(results))
+    raise SystemExit(any(cell["result"] != "ok" for one in results.values() for cell in one.values()))
+
+
+if __name__ == "__main__":
+    main()

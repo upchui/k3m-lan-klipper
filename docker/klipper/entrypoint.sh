@@ -28,11 +28,12 @@ tunnel.sh mcu 7003 &
 tunnel.sh nozzle_mcu 7005 &
 tunnel.sh ace 7010 &
 tunnel.sh ace2 7011 & # a second one that is plugged into the first
+tunnel.sh ace-bus 7012 & # one or two ACE 2 Pro
 while :; do
     /opt/venv/bin/python /usr/local/bin/reconnect.py || true
     sleep 5
 done &
-# How many ACEs there were last, so that Klipper need not restart for a second one each time
+# Which ACEs there were last, so that Klipper need not restart for them each time
 ln -sfn "$data/run/ace-count" /run/k3m/ace-count
 while :; do
     /opt/venv/bin/python /usr/local/bin/ace_watch.py || true

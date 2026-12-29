@@ -39,7 +39,8 @@ def filament(status, instances):
                              "duration": dryer.get("duration") or 0,
                              "remain_time": dryer.get("remain_time") or 0},
             "temp": round(box.get("temp") or 0), "slots": [slot(s) for s in box["slots"]],
-            "humidity": 0, "filament_model": box.get("model") or "Anycubic Color Engine Pro"})
+            # Only an ACE 2 Pro measures it
+            "humidity": round(box.get("humidity") or 0), "filament_model": box.get("model") or "Anycubic Color Engine Pro"})
     loaded = ace.get("current_index", -1)
     if loaded // 4 not in [box["id"] for box in boxes]:     # the driver remembers it without its box
         loaded = -1

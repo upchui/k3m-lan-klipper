@@ -212,3 +212,17 @@ nozzle MCU, Y on the main MCU) send values without a pause.
   with more than one wired address.
 - **How to find out:** step 2. "Check the printer" changes nothing.
 - **Until then:** the way by hand is in the [app's README](../printer-app/90-lan-tunnel-k3m/README.md).
+
+### 16. Does a real ACE 2 Pro behave like the emulated one?
+
+Everything about the ACE 2 Pro was built and tested without one. Known from sources, see
+[ace/README.md](../ace/README.md#ace-2-pro): the messages, the addresses and when a box forgets its own, what a
+new spool does. Anycubic's own software 2.5.3.4 accepts one and two emulated boxes, and shows them.
+
+- **Not known on a Kobra 3 Max:** whether the cable shows up as `1a86:55d3` and `ttyACM*`, whether the
+  RS-485 adapter needs something of `socat` that a plain serial port does not, how far the driver's
+  speeds and lengths for the K3M fit, and how the box takes the delay of a network. Its answers take up to 45 ms,
+  so some milliseconds more should not matter. Also not known: whether a real box goes on feeding along when Klipper
+  has died, as the emulated one does, and then ends it on command.
+- **How to find out:** step 7 of [first-start.md](first-start.md).
+- **Until then:** stay next to the printer when the ACE 2 Pro changes filament.

@@ -14,7 +14,8 @@ import time
 
 from harness import API, ROOT, run
 
-PROJECT = "k3mtest-emulator"
+# EMULATOR_SUFFIX: for a second one at the same time. Never the project of an emulator in use
+PROJECT = "k3mtest-emulator" + os.environ.get("EMULATOR_SUFFIX", "")
 # Runs in the container with the world file: what the hardware does right now
 WORLD = """
 import json, pathlib, sys, time
@@ -164,7 +165,7 @@ def compose(*args):
     # Port 0: any free one
     return run("docker", "compose", "--progress", "quiet", "-p", PROJECT,
                "-f", str(ROOT / "emulator/compose.yaml"), *args,
-               env=dict(os.environ, EMULATOR_PORT="0", WEB_PORT="0"))
+               env={"EMULATOR_PORT": "0", "WEB_PORT": "0", **os.environ})
 
 
 def python(service, code, *args):
@@ -249,6 +250,7 @@ def install(**options):
     def done():
         job = ask()["job"]
         return not job["running"] and job
+    wait("the page \"Setup\"", ask, 60)
     # After power-on the printer needs a while until it has a network
     wait("the printer's SSH", lambda: python(
         "klipper", "import socket; print(socket.create_connection(('printer', 22), 5).recv(3))"), 120)
@@ -261,7 +263,7 @@ def install(**options):
 
 def stranger(network, port):
     return run("docker", "run", "--rm", "--network", network, "--entrypoint", "python",
-               "ghcr.io/upchui/k3m-lan-klipper/klipper", "-c", STRANGER, printer()["address"], str(port)).strip()
+               "ghcr.io/upchui/k3m-lan-klipper/klipper:" + os.environ.get("IMAGE_TAG", "latest"), "-c", STRANGER, printer()["address"], str(port)).strip()
 
 
 def stop_button():

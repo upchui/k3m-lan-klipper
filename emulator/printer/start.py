@@ -23,6 +23,7 @@ import threading
 import time
 
 import ace
+import ace2
 import clock
 import dhcp
 import firmware
@@ -34,6 +35,7 @@ STATE = pathlib.Path("/state")           # what this printer has stored
 USB = STATE / "usb.img"                 # a stick, see stick.py
 RUN = pathlib.Path("/run/k3m")
 HERE = pathlib.Path(__file__).parent
+ACE_SOCKETS = "ace.sock", "ace2.sock", "ace-bus.sock"     # for QEMU
 MAC = "00:0e:c6:4b:33:4d"                # of the network adapter
 
 
@@ -170,18 +172,17 @@ class Printer:
 
     async def show_ace(self):
         """Tells the viewer, and passes on what goes wrong in the boxes."""
-        run = asyncio.gather(*(one.run() for one in self.aces))
+        run = asyncio.gather(*(device.run() for device in self.usb_devices))
         part = RUN / "ace.json.part"
         while not run.done():
-            first, second = (dict(one.box.view(), plugged=one.plugged, on_bus=one.on_bus)
-                             for one in self.aces)
+            first, second = (box.view() for box in self.boxes)
             part.write_text(json.dumps(dict(first, second=second)))
             part.rename(RUN / "ace.json")
             await asyncio.sleep(0.2)
         run.result()
 
     async def power_on(self):
-        for name in "main.sock", "nozzle.sock", "screen.sock", "qmp.sock", "ace.sock", "ace2.sock":
+        for name in "main.sock", "nozzle.sock", "screen.sock", "qmp.sock", *ACE_SOCKETS:
             (RUN / name).unlink(missing_ok=True)
         disk = STATE / "emmc.qcow2"
         if not disk.exists():
@@ -214,6 +215,9 @@ class Printer:
             # The second one is plugged into the first, so it is deeper in the USB tree
             "-chardev", "socket,id=ace2,server=on,wait=off,path=%s" % (RUN / "ace2.sock"),
             "-device", "usb-hub,port=3", "-device", "usb-redir,chardev=ace2,port=3.1",
+            # The adapter of the ACE 2 Pro
+            "-chardev", "socket,id=ace-bus,server=on,wait=off,path=%s" % (RUN / "ace-bus.sock"),
+            "-device", "usb-redir,chardev=ace-bus,port=3.2",
             *os.environ.get("EMULATOR_QEMU_ARGS", "").split(),  # for a look inside
             stdin=subprocess.DEVNULL)
         self.qmp = Qmp(self.on_event)
@@ -406,16 +410,19 @@ class Printer:
         log("everything is installed")
 
     def new_boxes(self):
-        """The second one is there, but its cable is not plugged in."""
-        boxes = []
-        for number, one in enumerate(self.aces):
-            one.box, one.plugged = ace.Box(self.world, self.clock, boxes), number == 0
+        """The second one is there, but its cable is not plugged in. In the first generation each
+        box has a USB port of its own, in the second both are behind the adapter."""
+        self.boxes = []
+        for number, device in enumerate(self.usb_devices[:2]):
+            device.box = ace.Box(self.world, self.clock, self.boxes)
+            device.box.plugged = number == 0
+        self.usb_devices[2].connect(self.boxes)
 
     # Commands from the viewer and the tests
 
     async def command(self, name, /, box=0, **arguments):
         """box: 0 or 1, for the commands about the filament box."""
-        one = self.aces[box]
+        one = self.boxes[box]
         if name == "power_cycle":
             await self.power_cycle()
         elif name == "reset":
@@ -434,14 +441,23 @@ class Printer:
                     await self.change_usb(remove=arguments["name"])
         elif name == "ace":
             one.plugged = bool(arguments["plugged"])
+        elif name == "generation":
+            if arguments["value"] not in (1, 2):
+                raise ValueError("there are two generations")
+            if arguments["value"] != one.generation:    # another box, it does not go on with anything
+                one.stop_move()
+                one.set_assist(None)
+            one.generation = arguments["value"]
+        elif name == "adapter":     # the USB adapter of the second generation without a box
+            self.usb_devices[2].alone = bool(arguments["plugged"])
         elif name == "softness":
             self.world.softness = float(arguments["seconds"])
         elif name == "load":
-            one.box.load(arguments["index"])
+            one.load(arguments["index"])
         elif name == "new_spool":
-            one.box.new_spool(int(arguments["index"]))
+            one.new_spool(int(arguments["index"]))
         elif name == "slot":
-            slot = one.box.slots[int(arguments["index"])]
+            slot = one.slots[int(arguments["index"])]
             slot.empty = bool(arguments.get("empty", slot.empty))
             slot.left = float(arguments.get("left", slot.left))
             slot.tail = float(arguments.get("tail", slot.tail))
@@ -477,12 +493,13 @@ class Printer:
         self.clock = clock.Clock(RUN / "clock")
         self.tunnel = dhcp.Counter("tap0", 7003)
         await self.start_boards()
-        self.aces = [ace.UsbDevice(None, RUN / name, log) for name in ("ace.sock", "ace2.sock")]
+        first, second, bus = (RUN / name for name in ACE_SOCKETS)
+        self.usb_devices = [ace.AcePro(self.clock, first, log), ace.AcePro(self.clock, second, log, serial="2"),
+                            ace2.Adapter(self.clock, bus, log)]
         self.new_boxes()
-        for one, view in zip(self.aces, (box, box.get("second"))):
+        for one, view in zip(self.boxes, (box, box.get("second"))):
             if view:
-                one.box.restore(view)
-                one.plugged = view["plugged"]
+                one.restore(view)
         (RUN / "control.sock").unlink(missing_ok=True)
         await asyncio.start_unix_server(self.serve, RUN / "control.sock")
         await self.power_on()

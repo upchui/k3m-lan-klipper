@@ -1,4 +1,4 @@
-# ACE Pro
+# ACE Pro and ACE 2 Pro
 
 One or two ACE Pros, the second one plugged into the first, work without any setting. It has
 printed with several colors on a real printer. Two of them have only been tried in emulation.
@@ -10,6 +10,44 @@ printed with several colors on a real printer. Two of them have only been tried 
 
 All of that waits until the printer is idle and its heaters are off. So nothing changes during a print. The first ACE has
 the tools T0 to T3, the second one T4 to T7.
+
+## ACE 2 Pro
+
+One or two of them work in place of the ACE Pro, also without any setting. **This has only been
+tried in simulation and emulation, never with a real ACE 2 Pro.** Please report how it goes.
+
+- It needs firmware 2.5.2.5 or newer on the printer, as with Anycubic's own software, and version
+  0.8.0 of the tunnel app: install it again on the page "Setup" after an update.
+- Connect it with Anycubic's cable, which has a USB plug and an RS-485 adapter in it. The second box goes
+  into the first one. Both share this one cable.
+- **An ACE Pro and an ACE 2 Pro do not work together.** Anycubic's software refuses that as well: it stops
+  with "Mixed ACE1 and ACE2 connection detected". If
+  both are connected, the one that was in use stays in use, and a message asks to unplug one.
+- To change from one to the other, plug in the new one in place of the old one. After about a minute,
+  Klipper restarts once and has it.
+- Each box is known by the serial number of its chip, so it keeps its tools T0 to T3 or T4 to T7, no matter
+  which is plugged into which. If one of two is gone for longer than a minute, the other one gets T0 to T3 until it
+  is back. A box that is new takes the place of one that is missing, and a message says so: then check
+  what is set for spools without a chip.
+- An ACE 2 Pro also measures the humidity, which the page and the printer's screen show. A new spool
+  is pulled in by the box itself.
+
+What is different inside: it does not speak JSON but protobuf, with 230400 instead of 115200 baud, and
+every message has the address of a box. The driver can do that already, in `ace2_bus.py` and
+`protocol_ace2.py` of ACEPRO. The tunnel has a line of its own for it, port 7012. The chip in the
+cable, `1a86:55d3`, is a common one that other devices have too. So only an answer to the question for
+the serial number counts as an ACE 2 Pro. A box forgets its address when it is not asked anything for
+3.5 seconds, and is then found again, while the other one goes on.
+
+As long as it feeds along with the extruder, an ACE 2 Pro is "busy", other than an ACE Pro. When Klipper dies in a
+print, the driver forgets that it asked for this, and would wait in vain for the box at each tool change. So
+the patch ends it when a box is found busy right after the connection.
+
+Sources: ACEPRO, Anycubic's own software 2.5.3.4 running in the emulator,
+[ace2-pro-firmware-research](https://github.com/Simon-CR/ace2-pro-firmware-research), and
+[multiACE](https://github.com/decay71/multiACE), where the addresses were measured with several boxes.
+
+## Two ways to connect it
 
 There are two ways to connect the ACE Pro (gen 1) to a Klipper on the server:
 
@@ -28,8 +66,8 @@ appears there. The patch adds the paths of both ACEs to that list, described lik
 ACE, while they exist. How many there are finds
 [ace_watch.py](../docker/klipper/ace_watch.py): it asks each line, and only an ACE answers. Everything else in the driver stays as it is, except for a fault that has
 nothing to do with the connection: [keep-changed-variables.patch](keep-changed-variables.patch). As
-there is no USB description to detect the generation from, `ace_K3M.cfg` names
-the protocol: `ace1_json`.
+there is no USB description to detect the generation from, `ace_watch.py` also tells the driver
+which one it is. The `protocol` in `ace_K3M.cfg` does not count then.
 
 The ACE runs its motors by itself and is asked for its state about once a second,
 so network delay matters much less than for the MCUs. The ACE leaves the USB bus by itself when it
@@ -75,7 +113,7 @@ entry there, not the file, to get rid of it: a missing file is written again.
 
 Click "Switch the ACE off" on the page, or switch the output pin "ACE Pro" on the dashboard off.
 Then it stays off, also with an ACE connected, until you switch it on again. To never look for one,
-switch "Look for ACE Pros" off on the page "Setup" and install again, or set `ACE_TUNNEL=0` in
+switch "Look for an ACE Pro or ACE 2 Pro" off on the page "Setup" and install again, or set `ACE_TUNNEL=0` in
 `.env` if the printer was not set up there.
 
 With the ACE off, nobody talks to it, so it keeps leaving and rejoining the

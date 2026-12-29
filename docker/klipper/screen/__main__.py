@@ -29,7 +29,7 @@ OBJECTS = ("webhooks", "print_stats", "virtual_sdcard", "gcode_move", "toolhead"
            "heater_bed", "fan", "exclude_object")
 # Klipper would otherwise only report the fields that are there at the time of the question,
 # and the driver has most of these when a box has answered for the first time
-BOX = ["connection_state", "dryer_status", "firmware", "model", "slots", "status", "temp"]
+BOX = ["connection_state", "dryer_status", "firmware", "humidity", "model", "slots", "status", "temp"]
 FIELDS = {status.SENSOR: ["filament_detected"]}     # it also counts pulses
 EVERY = .25         # seconds between two reports, as GoKlipper does it
 # The three steps of "Auto-leveling", with the macros and temperatures of G9111 in the

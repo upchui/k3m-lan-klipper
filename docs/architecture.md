@@ -7,6 +7,7 @@ Printer                                   Server (Docker)
  nozzle MCU -ttyS0- socat :7005 ---LAN------ tunnel.sh -- /run/k3m/nozzle_mcu -+- Klipper
  ACE Pro --ttyACM*- ace-relay :7010 -LAN---- tunnel.sh -- /run/k3m/ace --------+     |
  second ACE --------- ace-relay :7011 -LAN-- tunnel.sh -- /run/k3m/ace2 -------+     |
+ ACE 2 Pro (1 or 2) - ace-relay :7012 -LAN-- tunnel.sh -- /run/k3m/ace-bus ----+     |
  screen --- gkapi - socat :7020 ---LAN------ screen ---- Klipper's API socket -+     |
  print files --- files.py :7021 ---LAN------ screen ---- G-code folder               |
                                           +--------------------------|-------------+
@@ -234,6 +235,12 @@ See [ace/README.md](../ace/README.md) for the two ways and why this one.
 **How many boxes** there are finds [ace_watch.py](../docker/klipper/ace_watch.py). A line exists for a moment also when no box is
 behind it, so only an answer counts. On the printer, the box closer to it is the first one, and its
 place in the USB tree is kept, so that the second does not take over its line while the first is away.
+
+**ACE 2 Pro:** both generations have their own lines, so that nobody ever sends one the language of the
+other. `ace_watch.py` writes `2 ace2` instead of `2` to `/run/k3m/ace-count`, and Klipper restarts with
+the driver's other protocol. One or two boxes share the line. The driver's own handling of it waits until all boxes that it
+expects are there, and starts over with all of them when one is missing.
+[virtual-port.patch](../ace/virtual-port.patch) lets it go on with one, and looks for the other every 10 seconds.
 
 ## Pinned versions
 
