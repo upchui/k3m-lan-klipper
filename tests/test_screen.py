@@ -209,6 +209,27 @@ class Files(unittest.TestCase):
         self.assertEqual(["1-0", "", "0-3", "", ""], [
             loaded(4, [0, 1]), loaded(4, [0]), loaded(3, [0]), loaded(-1, [0]), loaded(2, [])])
 
+    def test_a_box_that_is_gone_for_a_moment(self):
+        """When it is back, the screen's program continues the print. Not one that a person has paused."""
+        def seen(*steps):
+            klipper = mock.Mock(instances=[0, 1], nozzle=.4)
+            screen = program.Screen(klipper, None, mock.Mock())
+            for state, *boxes in steps:
+                klipper.status = {
+                    "print_stats": {"state": state}, "ace": {"ace_pro_enabled": True, "current_index": 1},
+                    **{"ace_instance_%d" % i: {"connection_state": "connected", "slots": []} for i in boxes}}
+                hub = screen.now()["filament_hub"]
+            return [box["id"] for box in hub["filament_hubs"] or ()], hub["current_filament"], hub["ext_spool"]
+        for case, steps, expected in (
+                ("paused by a person", [("printing", 0), ("paused", 0), ("paused",)], ([0], "0-1", 0)),
+                ("one of two", [("printing", 0, 1), ("paused", 0, 1), ("paused", 1)], ([0, 1], "0-1", 0)),
+                ("the other one", [("printing", 0, 1), ("paused", 0, 1), ("paused", 0)], ([0, 1], "0-1", 0)),
+                ("paused because of the box", [("printing", 0), ("printing",), ("paused",)], ([], "", 1)),
+                ("not during a print", [("standby", 0), ("standby",)], ([], "", 1)),
+                ("the print goes on without it", [("paused", 0), ("paused",), ("printing",)], ([], "", 1)),
+                ("a new one", [("paused",), ("paused", 0)], ([0], "0-1", 0))):
+            self.assertEqual(expected, seen(*steps), case)
+
 
 class Klipper:
     """Notes what it shall do."""

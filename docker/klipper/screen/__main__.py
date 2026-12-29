@@ -181,6 +181,7 @@ class Screen:
         self.requests = {name: method.__get__(self) for name, method in self.methods.items()}
         self.requests.update(boxes.Boxes(klipper).methods)
         self.wanted, self.sent = {}, {}
+        self.box = None     # the filament boxes as the screen has seen them last
         self.active = self.known = False    # there is a print, the screen knows its file
         self.named = asyncio.Event()        # the screen has the name of a print from Mainsail
         self.over = None        # how the last print ended, if that was before a new connection
@@ -422,6 +423,9 @@ class Screen:
             self.over = None
         else:       # or the screen would open the window of its end again
             now["print_stats"]["state"] = "standby"
+        if self.box and now["print_stats"]["state"] == "paused":
+            now["filament_hub"] = status.keep_boxes(now["filament_hub"], self.box)
+        self.box = now["filament_hub"]
         return now
 
     async def report(self):

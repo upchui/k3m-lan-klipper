@@ -236,6 +236,16 @@ class Combination:
         control("ace", box=0, plugged=True)
         wait("the box again", lambda: emu.boxes() == self.boxes(), 90)
         state("printing", 120)
+        # But not when a person has paused it, who may have a hand in the printer
+        gcode("PAUSE", 200)
+        control("ace", box=0, plugged=False)
+        time.sleep(15)
+        control("ace", box=0, plugged=True)
+        wait("the box again", lambda: emu.boxes() == self.boxes(), 90)
+        time.sleep(30)
+        assert query("print_stats")["state"] == "paused", "it goes on by itself"
+        gcode("M109 S210", 200)
+        gcode("RESUME", 200)
         state("complete", 400)
 
     def without_filament(self):
