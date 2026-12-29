@@ -1,0 +1,27 @@
+Klipper keeps the PID values at the end of printer.cfg, so they cannot be in printer_profile.cfg. The ones
+there are from someone's Kobra 3 Max. For the V2 these are the ones of Anycubic's firmware 1.0.5.2.
+
+--- a/config/printer.cfg
++++ b/config/printer.cfg
+@@ -1061,15 +1061,15 @@
+ #*#
+ #*# [extruder]
+ #*# control = pid
+-#*# pid_kp = 25.370
+-#*# pid_ki = 2.728
+-#*# pid_kd = 58.986
++#*# pid_kp = 19.792
++#*# pid_ki = 1.807
++#*# pid_kd = 54.179
+ #*#
+ #*# [heater_bed]
+ #*# control = pid
+-#*# pid_kp = 62.407
+-#*# pid_ki = 0.752
+-#*# pid_kd = 1294.166
++#*# pid_kp = 53.444
++#*# pid_ki = 0.563
++#*# pid_kd = 1268.631
+ #*#
+ #*# [probe_ks1]
+ #*# z_offset = 0.035
