@@ -294,8 +294,12 @@ class Recovery(unittest.TestCase):
         self.assertEqual("ready", self.stack.info()["state"])
         # Mainsail has shown no error on the way
         for line in self.reconnects():
-            self.assertRegex(line, NO_ANSWER + "|^MCU '.*' shutdown: |^ready again"
-                                   "|^The connection ended while Klipper was connecting")
+            if not re.search(NO_ANSWER + "|^MCU '.*' shutdown: |^ready again"
+                             "|^The connection ended while Klipper was connecting", line):
+                # Once on GitHub ("config as it is shutdown"), cause not found: so what Klipper has done before
+                self.fail("%s\n%s" % (line, "\n".join(re.findall(
+                    "^(?:Start printer|Attempting|Unable to|MCU '|Transition|Configured|Can not|Loaded MCU).*",
+                    self.stack.klippy_log(), re.M)[-80:])))
 
 
 class Interruption(Recovery):
