@@ -47,7 +47,7 @@ SECONDS = {"Screen": 650, "Ace2": 410, "Ace": 315, "Interruption": 260, "Model":
 
 # A class that is missing above would never run, and nobody would notice
 FOUND = sum(unittest.defaultTestLoader.loadTestsFromModule(module).countTestCases() for module in (
-    test_app, test_config, test_live, test_model, test_probe, test_screen, test_setup, test_stack))
+    test_app, test_config, test_live, test_log, test_model, test_probe, test_screen, test_setup, test_stack))
 LISTED = sum(suite.countTestCases() for _, suite in PARALLEL + ALONE)
 if FOUND != LISTED:
     sys.exit("tests/run.py: %d tests, but only %d of them are listed" % (FOUND, LISTED))
