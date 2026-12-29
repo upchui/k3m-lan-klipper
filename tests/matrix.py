@@ -230,7 +230,8 @@ class Combination:
         for _ in range(30):
             held.append(query("extruder")["temperature"])
             time.sleep(1)
-        assert 209 < min(held) and max(held) < 211, held
+        # A real one holds it within 0.4 degrees, but not yet right after it has got there
+        assert 208.5 < min(held) and max(held) < 211.5, held
         return "nozzle: " + ", ".join("%s %s, Anycubic %s" % (name, found[name], right) for name, right in PID_V2.items())
 
     def knife_of_the_v2(self):

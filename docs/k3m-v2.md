@@ -101,15 +101,17 @@ firmware. The numbers are in one table, `models` in [devices.c](../emulator/mcu/
 from the length of such a swing (T) and its height (h) follow Kp, Ki and Kd. The other way round, both heaters' values in Anycubic's
 `printer.cfg` fit to one swing each, which nobody gets by choosing numbers: the nozzle T = 21.9 s and h = 19.7 °C, the bed
 T = 190 s and h = 7.3 °C. That says how long the heat takes to the sensor, all in all. How this is shared between a delay and a sensor that follows
-slowly is from the log of a real Kobra 3 Max, which ran with just these PID values. The right column is reckoned with the emulator's model
-and Klipper's control, not run:
+slowly is from the log of a real Kobra 3 Max, which ran with just these PID values:
 
 | | Real Kobra 3 Max | Emulated V2, same PID values |
 |---|---|---|
-| Nozzle from 138 °C to 220 °C: too hot by | 3.3 to 3.7 °C | 3.1 °C |
-| Then it holds the temperature, in its calmest minute, within | -0.8 to +0.4 °C | 0.1 °C |
-| Bed from 25 °C to 65 °C: takes | 171 s | 172 s |
-| Bed: too hot by | 1.7 to 1.8 °C | 1.7 °C |
+| Nozzle from 138 °C to 220 °C: too hot by | 3.3 to 3.7 °C | 3.1 °C, reckoned |
+| It holds its temperature, in the calmest minute | within 0.4 °C | within 0.4 °C, run |
+| Half of all minutes swing by at least, most of them in a print | 3.7 °C | 1.8 °C, run |
+| Bed from 25 °C to 65 °C: takes | 171 s | 172 s, reckoned |
+| Bed: too hot by | 1.7 to 1.8 °C | 1.7 °C, reckoned |
+
+"Reckoned" is with the emulator's model and Klipper's control, "run" is from Klipper's log in the emulator.
 
 And Klipper's PID calibration finds about what Anycubic has in its config, Kp and Ki within 8 %, Kd within 17 %. This was
 run in the emulator for the nozzle:
