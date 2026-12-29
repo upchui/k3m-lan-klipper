@@ -88,10 +88,11 @@ firmware. The numbers are in one table, `models` in [devices.c](../emulator/mcu/
 | Knife: filament below it | 44.5 mm | – | **Firmware**, `flush_volume_min` (107 mm³, the least for a change of the color). That this is the filament below the knife is **assumed** |
 | Uncut filament | cannot be pulled out of a cold nozzle, and is counted as "uncut" out of a hot one | no difference | **Assumed** |
 | End of the X axis | X480 | X480 | **Firmware**: up to X478 is allowed, and GoKlipper goes up to 2 mm beyond the cutter's position if its switch says nothing. Where it hits something is not known |
-| **Nozzle heater:** delay until the sensor feels it, loss of heat | 2.2 s, 0.62 % of the difference to the room per second | 0 s, 1.2 % | **Firmware**, its PID values, see below |
-| Nozzle heater: speed without losses | 5.43 °C/s | 5 °C/s | **V1**. No source gives the power of the V2's heater |
+| **Nozzle heater:** delay until the sensor feels it | 1.2 s, and then it follows with a time constant of 2 s | none | **Firmware**, its PID values, and **V1**, see below |
+| Nozzle heater: speed without losses, loss of heat | 5.43 °C/s, 0.69 % of the difference to the room per second | 5 °C/s, 1.2 % | **V1**. No source gives the power of the V2's heater |
 | Nozzle heater: more loss by the part fan | half as much again | half as much again | **Assumed** |
-| **Bed heater:** delay, loss of heat | 6.3 s, 0.13 % per second | 0 s, 0.35 % | **Firmware**, its PID values, see below |
+| **Bed heater:** delay until the sensor feels it | 3.5 s, and then it follows with a time constant of 4 s | none | **Firmware**, its PID values, and **V1**, see below |
+| Bed heater: loss of heat | 0.13 % per second | 0.35 % | **V1** |
 | Bed heater: speed without losses | 0.319 °C/s | 0.6 °C/s | **Anycubic**: "from 25 °C to 60 °C" in 125 seconds, with 800 W ([shop](https://store.anycubic.com/products/kobra-3-max-v2-3d-printer)) |
 | Thermistors | the same tables | | **Firmware**, `sensor_type` |
 | Motors, drivers, distances, encoder, accelerometers, fans | the same | | **Firmware** |
@@ -99,18 +100,26 @@ firmware. The numbers are in one table, `models` in [devices.c](../emulator/mcu/
 **The PID values tell how a heater behaves.** Klipper and GoKlipper find them by switching the heater on and off around a temperature:
 from the length of such a swing (T) and its height (h) follow Kp, Ki and Kd. The other way round, both heaters' values in Anycubic's
 `printer.cfg` fit to one swing each, which nobody gets by choosing numbers: the nozzle T = 21.9 s and h = 19.7 °C, the bed
-T = 190 s and h = 7.3 °C. The emulated V2 has the delay and the loss that lead to them, without the about 0.5 seconds of
-delay that Klipper adds itself. Klipper's PID calibration finds there what Anycubic has in its config, within 4 %:
+T = 190 s and h = 7.3 °C. That says how long the heat takes to the sensor, all in all. How this is shared between a delay and a sensor that follows
+slowly is from the log of a real Kobra 3 Max, which ran with just these PID values. The right column is reckoned with the emulator's model
+and Klipper's control, not run:
 
-| Nozzle, 210 °C | Kp | Ki | Kd |
+| | Real Kobra 3 Max | Emulated V2, same PID values |
+|---|---|---|
+| Nozzle from 138 °C to 220 °C: too hot by | 3.3 to 3.7 °C | 3.1 °C |
+| Then it holds the temperature, in its calmest minute, within | -0.8 to +0.4 °C | 0.1 °C |
+| Bed from 25 °C to 65 °C: takes | 171 s | 172 s |
+| Bed: too hot by | 1.7 to 1.8 °C | 1.7 °C |
+
+And Klipper's PID calibration finds about what Anycubic has in its config, Kp and Ki within 8 %, Kd within 17 %. This was
+run in the emulator for the nozzle:
+
+| | Kp | Ki | Kd |
 |---|---|---|---|
-| Anycubic's `printer.cfg` | 19.79 | 1.81 | 54.2 |
-| Emulated V2 | 19.12 | 1.75 | 52.3 |
-
-For the bed this was only reckoned, not run: 54.8 / 0.57 / 1307, and Anycubic has 53.4 / 0.56 / 1269.
-
-Two things speak for this model. A real Kobra 3 Max cools down as fast as it says: its nozzle loses 0.67 to 0.71 % per second
-between 220 °C and 177 °C, its bed 0.12 to 0.15 %. And its nozzle also begins to get warm after 2 to 3 seconds.
+| Nozzle, Anycubic's `printer.cfg` | 19.79 | 1.81 | 54.2 |
+| Nozzle, emulated V2 at 210 °C | 21.36 | 1.80 | 63.3 |
+| Bed, Anycubic's `printer.cfg` | 53.4 | 0.56 | 1269 |
+| Bed, emulated V2, only reckoned | 55.5 | 0.55 | 1396 |
 
 One thing limits it: **the PID values are the same in both firmware packages, to the last digit.** So Anycubic has measured at most one of the two
 printers, and it is not known which one. By Anycubic's shop the hotends are not interchangeable. So these are the
