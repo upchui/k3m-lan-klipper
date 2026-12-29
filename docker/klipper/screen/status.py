@@ -53,6 +53,19 @@ def filament(status, instances):
             "filament_hubs": boxes or None, "filament_present": int(present)}
 
 
+def keep_boxes(hub, last):
+    """For a paused print: hub, with the boxes of last that are gone since. When a box comes back,
+    the program on the screen continues the print, also one that a person has paused, who may have
+    a hand in the printer. A box that is gone before the pause is not in last: then the pause is
+    because of it, and the print may go on by itself."""
+    here = hub["filament_hubs"] or []
+    gone = [box for box in last["filament_hubs"] or () if box["id"] not in [box["id"] for box in here]]
+    if not gone:
+        return hub
+    return dict(hub, filament_hubs=sorted(here + gone, key=lambda box: box["id"]), ext_spool=0,
+                ext_spool_status="ready", current_filament=hub["current_filament"] or last["current_filament"])
+
+
 def preparing(status):
     """The part of a print before anything is extruded."""
     for name in "extruder", "heater_bed":

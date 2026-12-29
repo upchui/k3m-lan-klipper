@@ -341,6 +341,10 @@ These are the macros of the K3M config, see ACEPRO's README for their options.
 - **Out of filament**: the print is paused, and a dialog says what to do. New filament is pulled in
   by itself. With an ACE the filament backup goes first. A print that starts without filament is
   paused before its first layer.
+- **A filament box is unplugged** during a print: the print is paused, and goes on by itself some
+  seconds after the box is back. **Keep your hands out of the printer then.** That comes from Anycubic's
+  program on the printer's screen. A print that you have paused yourself stays paused, whatever
+  happens to the box.
 - **"Unauthorized" under a name of your own**: Mainsail answers under the address of the
   server and under the usual names of a home network, like `printer.lan` or `printer`. Put any
   other name into `WEB_NAMES` in `.env`, then `docker compose up -d`.
