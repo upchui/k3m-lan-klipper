@@ -33,6 +33,8 @@ services:
   klipper:
     environment:
       PRINTER_IP: ${KNOWN_PRINTER-${PRINTER_IP}}
+      # Instead of the real lists of updates. test_setup.py starts a server there
+      K3M_TEST_LISTS: http://127.0.0.1:18099
     networks:
       default:
         ipv4_address: ${SERVER_IP}

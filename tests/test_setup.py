@@ -75,6 +75,37 @@ class Setup(unittest.TestCase):
     def server(self, script):
         return self.stack.exec("klipper", "sh", "-c", script)
 
+    def lists(self):
+        """What Anycubic and Rinkhals have released, in this test."""
+        files = {
+            "raw.githubusercontent.com/rinkhals-community/Rinkhals.Firmwares/refs/heads/main/manifests-anycubic/"
+            "manifest-k3m.json": {"firmwares": [
+                {"version": version, "changes": "better", "md5": "0" * 32, "url": "https://example.org/a.swu",
+                 "supported_models": ["K3M"]} for version in ("2.5.3.4", "2.5.4.0")]},
+            "api.github.com/repos/rinkhals-community/Rinkhals/releases": [
+                {"tag_name": tag, "draft": False, "prerelease": tag.endswith("test"), "body": "new",
+                 "assets": [{"name": "update-k3m.swu", "size": 9, "digest": "sha256:" + "1" * 64,
+                             "browser_download_url": "https://example.org/r.swu"}]}
+                for tag in ("20270101_01_test", "20261214_01_test")]}
+        for tag, firmwares in {"20270101_01_test": ["2.5.3.4", "2.5.4.0"], "20261214_01_test": ["2.5.3.4"]}.items():
+            files["raw.githubusercontent.com/rinkhals-community/Rinkhals/%s/files/3-rinkhals/manifest.json" % tag] = {
+                "supported_models": {"K3M": firmwares}}
+        for name, content in files.items():
+            self.stack.exec("klipper", "python", "-c", "import pathlib, sys; p = pathlib.Path(sys.argv[1]);"
+                            " p.parent.mkdir(parents=True, exist_ok=True); p.write_text(sys.argv[2])",
+                            "/tmp/lists/" + name, json.dumps(content))
+        self.stack.exec("klipper", "sh", "-c",
+                        "python -m http.server -b 127.0.0.1 -d /tmp/lists 18099 > /dev/null 2>&1 &")
+
+    def updates(self):
+        """What the server knows, once it does not look any more."""
+        for _ in range(200):
+            state = self.ask()
+            if not state["updates"]["looking"]:
+                return state["updates"]
+            time.sleep(0.3)
+        self.fail("it does not stop looking")
+
     def test_1_nothing_is_set_up(self):
         state = self.ask()
         self.assertEqual("", state["settings"]["PRINTER_IP"])
@@ -105,6 +136,63 @@ class Setup(unittest.TestCase):
             self.assertDone(self.do("check", password="my-own"), "connect")
         finally:
             change(PASSWORD)
+
+    def test_2b_a_saved_login(self):
+        own = "my-own-7"
+
+        def change(password):
+            self.stack.exec("printer", "sh", "-c", "echo root:%s | PATH=/usr/sbin:/usr/bin:/sbin:/bin chpasswd" % password)
+
+        def found():
+            return self.server("grep -rl %s /opt/printer_data /tmp || true" % own).split()
+        self.lists()
+        self.assertIsNone(self.ask()["login"])
+        self.assertEqual("no_login", self.do("look")["error"]["code"])
+        change(own)
+        try:
+            # Only one that works
+            self.assertEqual("password", self.do("save", password="wrong")["error"]["code"])
+            self.assertIsNone(self.ask()["login"])
+            self.assertDone(self.do("save", password=own), "connect", "save")
+            self.assertEqual(dict(host=self.stack.printer_ip, port=22, user="root"), self.ask()["login"])
+            self.assertEqual(["/opt/printer_data/run/printer-login.json"], found())
+            self.assertEqual("600", self.server("stat -c %a /opt/printer_data/run/printer-login.json").strip())
+            self.assertDone(self.do("check", password=""), "connect")
+            # The password is not for another login
+            self.assertEqual("default_password", self.do("check", password="", user="other")["error"]["code"])
+
+            # The new firmware needs a test release, so it is no reason to ask
+            self.ask(action="look")
+            updates = self.updates()
+            self.assertEqual((None, None), (updates["error"], updates["lists_error"]), self.stack.compose("logs", "klipper"))
+            self.assertEqual(["2.5.3.4", "20261214_01_test", ""],
+                             [updates["installed"][name] for name in ("firmware", "rinkhals", "app")])
+            self.assertIsNone(updates["offers"]["stable"])
+            self.assertIsNone(updates["offers"]["blocked"])
+            self.assertEqual(["2.5.4.0", "20270101_01_test"],
+                             [updates["offers"]["test"][name]["version"] for name in ("firmware", "rinkhals")])
+            with urllib.request.urlopen(self.url + "/server/k3m/updates", timeout=60) as reply:
+                self.assertEqual(updates["offers"], json.load(reply)["result"]["printer"]["offers"])
+
+            # A new password: it says so and does not try again
+            change(own + "-new")
+            self.ask(action="look")
+            self.assertEqual("password", self.updates()["error"]["code"])
+            change(own)
+            self.assertDone(self.do("save", password=own), "connect", "save")
+            self.assertIsNone(self.updates()["error"])
+
+            # Nobody else learns the password
+            for text in (json.dumps(self.ask()), self.stack.compose("logs"),
+                         self.stack.exec("moonraker", "sh", "-c", "cat /opt/printer_data/logs/*")):
+                self.assertNotIn(own, text)
+            self.assertEqual(["/opt/printer_data/run/printer-login.json"], found())
+            self.assertDone(self.do("forget"), "server")
+            self.assertEqual([], found())
+            self.assertEqual((None, None), (self.ask()["login"], self.updates()["installed"]))
+        finally:
+            change(PASSWORD)
+        self.assertEqual(self.before, self.files())
 
     def test_3_what_cannot_work_changes_nothing(self):
         for code, changes in (("password", dict(password="wrong")), ("refused", dict(port=23)),
@@ -185,7 +273,7 @@ class Setup(unittest.TestCase):
     def test_5_not_while_the_server_prints(self):
         self.server("yes 'G4 P500' | head -n 200 > /opt/printer_data/gcodes/wait.gcode")
         self.stack.gcode("SDCARD_PRINT_FILE FILENAME=wait.gcode")
-        for action in "check", "install", "remove", "forget":
+        for action in "check", "save", "install", "remove", "forget", "look":
             self.assertEqual("printing", self.do(action)["error"]["code"])
         self.assertEqual("printing", self.stack.query("print_stats")["state"])
         self.stack.gcode("CANCEL_PRINT")
