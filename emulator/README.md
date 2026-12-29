@@ -46,8 +46,9 @@ stored. Klipper on the server is the same for both: it finds out which one is th
 for it, as with [real printers](../docs/architecture.md#which-printer-is-it). For the page "Setup" the other printer is a new
 one with the same address: press "Accept the new key" there, and install once more.
 
-- The **hardware** around the firmware is that of the Kobra 3 Max. By the firmware both have the same, see
-  [k3m-v2.md](../docs/k3m-v2.md). Whether that is true, only a real V2 can show.
+- The **hardware** around the firmware is the V2's, as far as its firmware tells: another nozzle sensor, a knife that only
+  cuts at its place, a nozzle that grows when it is hot, and heaters that fit Anycubic's PID values. What is from the firmware
+  and what is assumed is in [k3m-v2.md](../docs/k3m-v2.md#the-emulated-v2). Whether that is true, only a real V2 can show.
 - **Rinkhals** has no release for the V2 yet. The emulated one gets the release for the Kobra 3 Max with the files of
   [pull request #290](https://github.com/rinkhals-community/Rinkhals/pull/290), at the commit in `versions.env`. Do not put
   that on a real printer.
@@ -123,7 +124,7 @@ Three things are as on a real printer, and also apply to "Power cycle":
 | Klipper, Moonraker, Mainsail | the same containers as for a real printer |
 | Printer's processor and chips (RV1106) | emulated in QEMU, see `printer/qemu/` |
 | Motor drivers, sensors, strain gauge, accelerometer | emulated at their pins |
-| Motion, heat, bed, filament | simple models with made-up numbers |
+| Motion, heat, bed, filament | simple models. The Kobra 3 Max's numbers are made up, the V2's are [from its firmware or assumed](../docs/k3m-v2.md#the-emulated-v2) |
 | Filament box (ACE Pro, ACE 2 Pro) | answers the known commands. Not the original firmware. Two ACE Pros have different USB serial numbers here: that is assumed, as GoKlipper only sees one of two with the same number |
 | Wired network | a USB adapter with ASIX' name for its maker, but a simpler protocol |
 | Wi-Fi, Bluetooth, camera, video encoder, AI | missing. The printer finds none |
