@@ -308,6 +308,12 @@ class Commands(unittest.TestCase):
         self.assertEqual(moves, self.script(script))    # there is nothing to cut
         self.klipper.objects[status.SENSOR] = {"filament_detected": True}
         self.assertEqual(["CUT_TIP"] + moves, self.script(script))
+        self.klipper.objects["toolhead"]["homed_axes"] = ""
+        macro = {"gcode": "\n{% if 'x' not in homed %}\n  G28 X\n{% endif %}"}
+        self.klipper.objects["configfile"] = {"config": {"gcode_macro CUT_TIP": macro}}
+        self.assertEqual(["CUT_TIP"] + moves, self.script(script))      # it homes what it needs
+        # An owner's one from before that, with a height
+        macro["gcode"] = "\nG91\nG1 Z4 F4800\n# G28 X\n"
         self.klipper.objects["toolhead"]["homed_axes"] = "xy"
         self.assertEqual(["G28", "CUT_TIP"] + moves, self.script(script))
         self.screen.active = True       # paused, and the part stands on the bed
@@ -317,11 +323,13 @@ class Commands(unittest.TestCase):
         self.klipper.objects["ace"] = {"ace_pro_enabled": True, "current_index": 1}
         self.klipper.objects["ace_instance_0"] = {"connection_state": "connected", "slots": []}
         self.klipper.instances = [0]
-        # The driver only homes for loading
         for command in script, "UNWIND_FILAMENT ID=0 INDEX=1":
             self.assertEqual(["G28", "ACE_CHANGE_TOOL TOOL=-1"], self.script(command))
         self.klipper.objects["ace"]["current_index"] = -1
         self.assertEqual(["G28", "ACE_CHANGE_TOOL TOOL=-1"], self.script("UNWIND_FILAMENT ID=-1 INDEX=-1"))
+        macro["gcode"] = "\n  G28 X\n"
+        self.assertEqual(["ACE_CHANGE_TOOL TOOL=-1"], self.script("UNWIND_FILAMENT ID=0 INDEX=1"))
+        macro["gcode"] = ""
         self.klipper.objects["toolhead"]["homed_axes"] = "xyz"
         self.assertEqual(["ACE_CHANGE_TOOL TOOL=-1"], self.script("UNWIND_FILAMENT ID=0 INDEX=1"))
         self.assertEqual(["ACE_FULL_UNLOAD TOOL=6"], self.ask("filament_hub/popup", id=1, index=2))

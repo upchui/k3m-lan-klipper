@@ -1,0 +1,60 @@
+Loading and unloading with the motors off homed all axes first, so the nozzle also touched the bed.
+But both only move X, to the cutter and to where the filament is thrown off. Anycubic's own software
+homes only X for them, on the Kobra 3 Max and on the V2.
+
+--- a/config/ace_K3M.cfg
++++ b/config/ace_K3M.cfg
+@@ -61,6 +61,7 @@
+ #protocol: auto       # auto = detect from connected USB devices (ace1_json | ace2_proto | auto)
+ protocol: ace1_json   # a virtual port has no USB description to detect it from
+ virtual_port: /run/k3m/ace
++toolchange_homing_axes: x   # if the motors were off. As Anycubic's own software: loading needs no height
+ moonraker_lane_sync_enabled: False  # Moonraker fetches the spools itself
+ #Mapping of filament runout sensors in ACE to printer sensors (K3 has no RDM sensor)
+ #filament_runout_sensor_name_rdm: filament_runout_rdm
+--- a/config/printer_K3M.cfg
++++ b/config/printer_K3M.cfg
+@@ -542,9 +542,17 @@
+     
+     { action_respond_info("ACE[M]: Cutting...") }
+     
++    # The cutter only needs X, and Anycubic's own software homes nothing else for it. If the height
++    # is not known, homing X lifts the head by safe_z_home's z_hop
++    {% set homed = printer.toolhead.homed_axes %}
++    {% if 'x' not in homed %}
++      G28 X
++    {% endif %}
+     # Small Z hop for clearance
+-    G91
+-    G1 Z{[4, printer.toolhead.axis_maximum.z - printer.toolhead.position.z]|min|round(3, 'floor')} F4800
++    {% if 'z' in homed %}
++      G91
++      G1 Z{[4, printer.toolhead.axis_maximum.z - printer.toolhead.position.z]|min|round(3, 'floor')} F4800
++    {% endif %}
+     G90
+     M400
+     # Making the cut 
+--- a/config/printer_generic_macros.cfg
++++ b/config/printer_generic_macros.cfg
+@@ -338,8 +338,8 @@
+ description: Load filament
+ gcode:
+   SAVE_GCODE_STATE NAME=LOAD_FILAMENT_STATE
+-  {% if "xyz" not in printer.toolhead.homed_axes %}
+-      G28
++  {% if 'x' not in printer.toolhead.homed_axes %}
++      G28 X
+   {% endif %}
+   TO_THROW_POSITION
+ 
+@@ -362,10 +362,6 @@
+ description: Unload filament with cutter and retract
+ gcode:
+   SAVE_GCODE_STATE NAME=UNLOAD_FILAMENT_STATE
+-  {% if "xyz" not in printer.toolhead.homed_axes %}
+-      G28
+-  {% endif %}
+-
+   CUT_TIP
+   M400
+   {action_respond_info("ANY[m]: Retracting 100mm of filament...")}  

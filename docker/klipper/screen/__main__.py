@@ -265,10 +265,9 @@ class Screen:
         await self.klipper.run("ACE_CHANGE_TOOL TOOL=%d" % (box * 4 + spool))
 
     async def unload(self, line):
-        """The cutter needs homed axes, and the driver only homes for loading."""
         now = self.now()["filament_hub"]
         there = now["filament_present"] or now["current_filament"]
-        await self.klipper.run(*(self.home_first() if there else []), "ACE_CHANGE_TOOL TOOL=-1")
+        await self.klipper.run(*(await self.before_the_cut() if there else []), "ACE_CHANGE_TOOL TOOL=-1")
 
     async def cut_and_unload(self, script):
         """From the page for moving the axes. The rest of the script pulls the filament out."""
@@ -278,8 +277,19 @@ class Screen:
             return
         commands = script.splitlines()[1:]
         if now["filament_present"]:
-            commands[:0] = self.home_first() + ["CUT_TIP"]
+            commands[:0] = await self.before_the_cut() + ["CUT_TIP"]
         await self.run(*commands)
+
+    async def before_the_cut(self):
+        """CUT_TIP homes X itself, and nothing else is needed: the nozzle must not touch the bed for it.
+        One that the owner has changed may be from before that, and wants all axes."""
+        homing = self.home_first()
+        if homing:
+            answer = await self.klipper.call("objects/query", {"objects": {"configfile": ["config"]}})
+            macro = answer["status"]["configfile"]["config"].get("gcode_macro CUT_TIP") or {}
+            if re.search(r"^\s*G28 X\b", macro.get("gcode", ""), re.M):
+                return []
+        return homing
 
     def home_first(self):
         homed = (self.klipper.status.get("toolhead") or {}).get("homed_axes", "")

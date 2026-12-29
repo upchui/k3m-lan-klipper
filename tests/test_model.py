@@ -320,6 +320,11 @@ class Mainsail(Swaps, unittest.TestCase):
         key = self.http("/access/api_key")
         self.upload("config", "moonraker-custom.conf", "# by the owner")
         self.upload("gcodes", "old.gcode", "G4 P500\n" * 10)
+        # Moonraker says "ready" while its parts still subscribe to Klipper's state one after the other, which
+        # takes about 1.3 s. It loses a print that starts meanwhile. The last but one is the one for the temperatures
+        while not self.http("/server/temperature_store"):
+            time.sleep(0.2)
+        time.sleep(2)
         self.http("/printer/print/start?filename=old.gcode", b" ")
         for _ in range(60):     # Moonraker hears of it some seconds later
             if self.http("/server/history/list")["count"] and self.stack.query("print_stats")["state"] == "complete":

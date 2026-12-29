@@ -143,6 +143,27 @@ class Config(unittest.TestCase):
                           "SET_TMC_CURRENT STEPPER=stepper_x CURRENT={motor.run_current}"
                           " HOLDCURRENT={motor.hold_current}"], currents)
 
+    def test_the_nozzle_does_not_touch_the_bed_for_the_filament(self):
+        """Loading and unloading with the motors off: only X is homed, and the height stays unknown. A
+        move in a direction that is not homed would be an error"""
+        macros = "CUT_TIP", "UNLOAD_FILAMENT", "LOAD_FILAMENT"
+        out = harness.run(
+            "docker", "run", "--rm", "-i", "--entrypoint", "sh", KLIPPER, "-c", """
+                cp /opt/default-config/*.cfg /opt/printer_data/config/
+                cat >> /opt/printer_data/config/printer_generic_macros.cfg <<'END'
+[gcode_macro HOMED]
+gcode:
+  { action_respond_info("%%s homed <%%s>" %% (params.AFTER, printer.toolhead.homed_axes)) }
+END
+                cd /tmp && cat > kobra.dict && printf '%s' > t.gcode
+                timeout 100 /opt/venv/bin/python /opt/klipper/klippy/klippy.py \
+                    /opt/printer_data/config/printer.cfg -i t.gcode -o out \
+                    -d kobra.dict -d nozzle_mcu=kobra.dict 2>&1
+                echo "exit $?" """ % "".join("M84\\n%s\\nHOMED AFTER=%s\\n" % (name, name) for name in macros),
+            input=cat(SIM, "/sim/reference/kobra.dict"))
+        self.assertIn("\nexit 0", out[-3000:], out[-3000:])
+        self.assertEqual([(name, "x") for name in macros], re.findall(r"(\w+) homed <(\w*)>", out))
+
     def test_a_print_starts_without_detours(self):
         """Filament is thrown off once, by _PRIME_NOZZLE or by the calibration that has used some.
         And every command is known: Klipper only says so when it is not."""
@@ -153,13 +174,14 @@ class Config(unittest.TestCase):
     def test_the_other_files(self):
         self.assertEqual({
             "output_pin ACE_Pro": ["- value: 1", "+ value: 0"],
-            "ace": ["+ protocol: ace1_json", "+ virtual_port: /run/k3m/ace",
+            "ace": ["+ protocol: ace1_json", "+ virtual_port: /run/k3m/ace", "+ toolchange_homing_axes: x",
                     "+ moonraker_lane_sync_enabled: False",
                     "- purge_max_chunk_length: 250", "+ purge_max_chunk_length: 150"],
         }, self.changes("ace_K3M.cfg", "ace_K3M.cfg"))
         self.assertEqual({}, self.changes("ace_macros_generic.cfg", "ace_macros_generic.cfg"))
         self.assertEqual(
-            {"gcode_macro PURGE_IN_CHUNKS", "gcode_macro LOAD_FILAMENT", "gcode_macro PAUSE"},
+            {"gcode_macro PURGE_IN_CHUNKS", "gcode_macro LOAD_FILAMENT", "gcode_macro UNLOAD_FILAMENT",
+             "gcode_macro PAUSE"},
             set(self.changes("printer_generic_macros.cfg", "printer_generic_macros.cfg")))
 
     def test_the_v2_differs_only_where_its_firmware_does(self):
