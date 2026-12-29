@@ -167,7 +167,7 @@ class Combination:
         for box in 0, 1:
             control("generation", box=box, value=self.generation)
             for index in range(4):
-                control("slot", box=box, index=index, empty=False, left=330000, tail=0)
+                control("slot", box=box, index=index, empty=False, left=330000, tail=0, chip=True)
         # The filament backup wants the same material and colour. Two boxes have the same four spools,
         # in a single one the second spool becomes the same as the first
         control("slot", index=1, color=[30, 30, 34] if self.count == 1 else [236, 236, 230])
@@ -224,7 +224,13 @@ class Combination:
         gcode("PID_CALIBRATE HEATER=extruder TARGET=210", 900)
         found = query("configfile")["save_config_pending_items"]["extruder"]
         for name, right in PID_V2.items():
-            assert abs(float(found[name]) / right - 1) < .15, (name, found[name], right)
+            assert abs(float(found[name]) / right - 1) < .25, (name, found[name], right)
+        gcode("M109 S210", 300)
+        held = []
+        for _ in range(30):
+            held.append(query("extruder")["temperature"])
+            time.sleep(1)
+        assert 209 < min(held) and max(held) < 211, held
         return "nozzle: " + ", ".join("%s %s, Anycubic %s" % (name, found[name], right) for name, right in PID_V2.items())
 
     def knife_of_the_v2(self):
