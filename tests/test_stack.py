@@ -718,6 +718,10 @@ class Network(unittest.TestCase):
         self.assertFalse(result["ok"], result)
         self.assertIn("Timer too close", result["message"])
 
+    def test_5_the_heaters_are_ahead_of_an_interruption(self):
+        """send-earlier.patch. Without it this is less than 0.1 s."""
+        self.assertGreater(network_limits.lead(self.stack), 0.2)
+
 
 if __name__ == "__main__":
     unittest.main()

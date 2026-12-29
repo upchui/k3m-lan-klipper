@@ -8,6 +8,7 @@ import concurrent.futures
 import math
 import os
 import queue
+import re
 import time
 
 import harness
@@ -128,6 +129,29 @@ def measure_homing(stack, spec):
         result["message"] = info["state_message"]
     result["message"] = result["message"].strip().split("\n")[0]
     return result
+
+
+def lead(stack):
+    """For how long, in seconds, the commands for the bed's heater are at the MCU before they are due, at least.
+    A pause of the line that is longer than this can stop a print. Klipper's log says it after a stop."""
+    if stack.info()["state"] != "ready":
+        stack.firmware_restart()
+    stack.gcode("M140 S45")     # it is there within seconds, and then the power changes all the time
+    time.sleep(20)
+    stack.api("emergency_stop")
+    stack.wait_state("shutdown")
+    time.sleep(1)
+    log = stack.klippy_log()
+    log = log[log.rindex("Transition to shutdown state"):]
+    log = log[log.index("MCU 'mcu' shutdown"):].split("\nMCU '")[0]
+    then, clock, frequency = map(float, re.search(r"clock_est=\((\S+) (\S+) (\S+)\)", log).groups())
+    found = []
+    for sent, commands in re.findall(r"^Sent \d+ (\S+) (.*)", log, re.M):
+        now = clock + (float(sent) - then) * frequency
+        found += [((int(due) - now + 2**31) % 2**32 - 2**31) / frequency
+                  for due in re.findall(r"queue_digital_out oid=\d+ clock=(\d+)", commands)]
+    assert len(found) > 10, log
+    return min(found)
 
 
 def cases():

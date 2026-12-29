@@ -1,0 +1,25 @@
+Klipper sends its commands up to 0.25 s ahead, not 0.1 s.
+
+A command that does not fill a message waits until this time before it is due. While a heater holds its
+temperature that is every command for it: Klipper has it 0.3 s ahead, and kept it until 0.1 s before. A pause of
+the line to the printer that is longer than this can make the command late, and then the MCU stops the print
+with "Timer too close". In simulation, pauses of 0.14 s did that. With this patch, 200 pauses of 0.14 to 0.22 s
+did not.
+
+0.25 s is Klipper's own value from before 2025-11-25 (2e5802370c1a). It was made smaller because many small
+messages can come up when a print has more steps than the MCU can store. In simulation, prints with short infill
+did not need more messages than before, smooth walls 20 % more, with 3 % more bytes.
+
+Applies to Kobra-S1/klipper-kobra-s1, see versions.env for the commit.
+
+--- a/klippy/chelper/serialqueue.c
++++ b/klippy/chelper/serialqueue.c
+@@ -107,7 +107,7 @@
+ #define MIN_RTO 0.025
+ #define MAX_RTO 5.000
+ #define MAX_PENDING_BLOCKS 12
+-#define MIN_REQTIME_DELTA 0.100
++#define MIN_REQTIME_DELTA 0.250
+ #define MIN_BACKGROUND_DELTA 0.005
+ #define IDLE_QUERY_TIME 1.0
+ 
