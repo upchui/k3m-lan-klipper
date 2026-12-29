@@ -37,7 +37,7 @@ TITLES = {"none": "no box", "ace-1": "1x ACE Pro", "ace-2": "2x ACE Pro", "ace2-
 MODELS = {"K3M": (-2000, "Kobra-3-Max"), "K3MV2": (-1200, "Kobra-3-Max-V2")}
 # The V2 of the emulator has its own hardware, see docs/k3m-v2.md. This is what Anycubic's firmware for it says:
 # the PID values of the nozzle, and where the knife is
-PID_V2, KNIFE_V2 = {"pid_kp": 19.792, "pid_ki": 1.807, "pid_kd": 54.179}, 471.2
+PID_V2, KNIFE_V2 = {"pid_Kp": 19.792, "pid_Ki": 1.807, "pid_Kd": 54.179}, 471.2
 # Runs on the printer, as its owner would do it over SSH
 SSH = """
 import asyncio, sys

@@ -34,8 +34,8 @@ static const struct model models[] = {
         // GoKlipper reckons with (target - 140) * expansion_factor / 80
         .nozzle_growth = 0.045 / 80,
         // With these, the calibration of the PID values finds those of the firmware
-        .nozzle_heat = 5.43, .nozzle_loss = 0.0062, .nozzle_fan = 0.0031, .nozzle_delay = 2.7,
-        .bed_heat = 0.319, .bed_loss = 0.0013, .bed_delay = 6.7,
+        .nozzle_heat = 5.43, .nozzle_loss = 0.0062, .nozzle_fan = 0.0031, .nozzle_delay = 2.2,
+        .bed_heat = 0.319, .bed_loss = 0.0013, .bed_delay = 6.3,
         .knife = 471.2,
     },
 };

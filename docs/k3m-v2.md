@@ -88,10 +88,10 @@ firmware. The numbers are in one table, `models` in [devices.c](../emulator/mcu/
 | Knife: filament below it | 44.5 mm | – | **Firmware**, `flush_volume_min` (107 mm³, the least for a change of the color). That this is the filament below the knife is **assumed** |
 | Uncut filament | cannot be pulled out of a cold nozzle, and is counted as "uncut" out of a hot one | no difference | **Assumed** |
 | End of the X axis | X480 | X480 | **Firmware**: up to X478 is allowed, and GoKlipper goes up to 2 mm beyond the cutter's position if its switch says nothing. Where it hits something is not known |
-| **Nozzle heater:** delay until the sensor feels it, loss of heat | 2.7 s, 0.62 % of the difference to the room per second | 0 s, 1.2 % | **Firmware**, its PID values, see below |
+| **Nozzle heater:** delay until the sensor feels it, loss of heat | 2.2 s, 0.62 % of the difference to the room per second | 0 s, 1.2 % | **Firmware**, its PID values, see below |
 | Nozzle heater: speed without losses | 5.43 °C/s | 5 °C/s | **V1**. No source gives the power of the V2's heater |
 | Nozzle heater: more loss by the part fan | half as much again | half as much again | **Assumed** |
-| **Bed heater:** delay, loss of heat | 6.7 s, 0.13 % per second | 0 s, 0.35 % | **Firmware**, its PID values, see below |
+| **Bed heater:** delay, loss of heat | 6.3 s, 0.13 % per second | 0 s, 0.35 % | **Firmware**, its PID values, see below |
 | Bed heater: speed without losses | 0.319 °C/s | 0.6 °C/s | **Anycubic**: "from 25 °C to 60 °C" in 125 seconds, with 800 W ([shop](https://store.anycubic.com/products/kobra-3-max-v2-3d-printer)) |
 | Thermistors | the same tables | | **Firmware**, `sensor_type` |
 | Motors, drivers, distances, encoder, accelerometers, fans | the same | | **Firmware** |
