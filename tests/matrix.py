@@ -22,6 +22,7 @@ import json
 import os
 import pathlib
 import subprocess
+import threading
 import time
 import traceback
 
@@ -75,9 +76,34 @@ def web(path, **data):
         return None
 
 
+class Stalls(threading.Thread):
+    """When this computer stood still. After more than half a second during a print, the emulated MCUs have no
+    moves left and stop with "Timer too close". That says nothing about the printer."""
+
+    def __init__(self):
+        super().__init__(daemon=True)
+        self.found = []
+
+    def run(self):
+        last = time.monotonic()
+        while True:
+            time.sleep(.01)
+            now = time.monotonic()
+            if now - last > .15:
+                self.found.append((now - last, time.strftime("%H:%M:%S", time.gmtime())))
+            last = now
+
+    def __str__(self):
+        worst = ", ".join("%.2f s until %s" % one for one in sorted(self.found, reverse=True)[:5])
+        return "This computer stood still %d times for more than 0.15 s%s" % (len(self.found), worst and ": " + worst)
+
+
+stalls = Stalls()
+
+
 def explain(error):
     """All that is known about a failed step. Later it may be gone: the next one can start another printer."""
-    print("::group::More about it\n%s" % error)
+    print("::group::More about it\n%s\n%s" % (error, stalls))
     for look in (lambda: emu.run("docker", "logs", "-t", "--tail", "40", emu.PROJECT + "-printer-1"),
                  lambda: emu.python("klipper", SSH, LOGS)):
         try:
@@ -566,6 +592,7 @@ def main():
     if args.table:
         return tables(args.table)
     os.environ["PRINTER_MODEL"] = args.model
+    stalls.start()
     args.results.parent.mkdir(exist_ok=True)
     stored = json.loads(args.results.read_text()) if args.results.exists() else {}
     results = stored.setdefault(args.model, {})
@@ -580,7 +607,7 @@ def main():
             results[name][step] = result
             args.results.write_text(json.dumps(stored, indent=1))
         (MORE[name]() if name in MORE else Combination(name)).run(note)
-    print(table(results))
+    print("%s\n%s" % (table(results), stalls))
     raise SystemExit(any(cell["result"] != "ok" for one in results.values() for cell in one.values()))
 
 
