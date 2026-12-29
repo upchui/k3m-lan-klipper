@@ -1,5 +1,7 @@
 """Runs the test classes, called by run.sh. Those that depend on timing run
-alone, the others at the same time: TEST_JOBS says how many of them."""
+alone, the others at the same time: TEST_JOBS says how many of them.
+
+"run.py 2/3" runs the second of three parts, which together are everything."""
 import concurrent.futures
 import io
 import os
@@ -37,6 +39,9 @@ PARALLEL = [(test_stack.EndToEnd.__name__, load(test_stack.EndToEnd)),
             (test_config.Config.__name__, load(test_config.Config))]
 PARALLEL += [("App", unittest.TestSuite([test])) for test in load(test_app.App)]
 ALONE = [(test_stack.Network.__name__, load(test_stack.Network))]
+# About how long the slow ones take, to make parts of the same length
+SECONDS = {"Screen": 650, "Ace2": 410, "Ace": 315, "Interruption": 260, "Model": 255, "Restart": 170,
+           "Network": 145, "Mainsail": 70, "Setup": 60, "EndToEnd": 40, "Config": 10, "App": 7}
 
 # A class that is missing above would never run, and nobody would notice
 FOUND = sum(unittest.defaultTestLoader.loadTestsFromModule(module).countTestCases() for module in (
@@ -44,6 +49,16 @@ FOUND = sum(unittest.defaultTestLoader.loadTestsFromModule(module).countTestCase
 LISTED = sum(suite.countTestCases() for _, suite in PARALLEL + ALONE)
 if FOUND != LISTED:
     sys.exit("tests/run.py: %d tests, but only %d of them are listed" % (FOUND, LISTED))
+
+
+def part(number, count):
+    """The longest one first, and each to the part that has the least so far."""
+    parts = [[0, []] for _ in range(count)]
+    for unit in sorted(PARALLEL + ALONE, key=lambda unit: -SECONDS.get(unit[0], 1)):
+        least = min(parts, key=lambda one: one[0])
+        least[0] += SECONDS.get(unit[0], 1)
+        least[1].append(unit)
+    return parts[number - 1][1]
 
 
 def run(name, suite):
@@ -57,6 +72,9 @@ def run(name, suite):
     return ok, result.testsRun
 
 
+if len(sys.argv) > 1:
+    mine = part(*map(int, sys.argv[1].split("/")))
+    PARALLEL, ALONE = ([unit for unit in units if unit in mine] for units in (PARALLEL, ALONE))
 jobs = int(os.environ.get("TEST_JOBS", max(2, min(8, os.cpu_count() // 2))))
 with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
     results = list(pool.map(lambda unit: run(*unit), PARALLEL))

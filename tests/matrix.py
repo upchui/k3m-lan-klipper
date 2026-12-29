@@ -10,6 +10,10 @@ emulator.py, so not both at the same time.
   tests/matrix.py                     everything
   tests/matrix.py none ace-1 ace2-2   only these
   tests/matrix.py --model K3MV2       the same with the Kobra 3 Max V2
+  tests/matrix.py --table *.json      runs nothing, prints the tables of these results
+
+GitHub runs all of them at the same time, each on a machine of its own, see .github/workflows/ci.yml.
+Only "both" is left out there: the two generations do not work together.
 
 The results are added to a JSON file (--results), and printed as a table for a pull request.
 """
@@ -24,6 +28,9 @@ import emulator as emu
 from emulator import control, gcode, hardware, klipper, query, ready, wait
 
 BOXES = {"none": (0, 1), "ace-1": (1, 1), "ace-2": (2, 1), "ace2-1": (1, 2), "ace2-2": (2, 2)}
+TITLES = {"none": "no box", "ace-1": "1x ACE Pro", "ace-2": "2x ACE Pro", "ace2-1": "1x ACE 2 Pro",
+          "ace2-2": "2x ACE 2 Pro", "switch": "ACE Pro, ACE 2 Pro and back", "both": "one of each",
+          "swap": "V1, V2 and back"}
 # What is different in Klipper's config, see docs/k3m-v2.md, and the name in Mainsail
 MODELS = {"K3M": (-2000, "Kobra-3-Max"), "K3MV2": (-1200, "Kobra-3-Max-V2")}
 # Runs on the printer, as its owner would do it over SSH
@@ -197,7 +204,7 @@ class Combination:
         """The filament backup goes on with the spool that is the same: with two boxes, in the other one."""
         gcode("ACE_ENABLE_ENDLESS_SPOOL")
         gcode("T0", 400)
-        printing("runout", ["G1 X100 Y150 Z0.3 F6000", *lines(100, 4), "M400"])
+        printing("runout", ["G1 X100 Y150 Z0.3 F6000", *lines(40, 4), "M400"])     # noticed after 70 of 160 mm
         time.sleep(3)
         # The end is right behind the box, so it does not take the whole tube to notice it
         control("slot", index=0, left=0, tail=emu.box()["head"] - 60)
@@ -217,16 +224,18 @@ class Combination:
     def unplugged_printing(self):
         gcode("G28\nM104 S210\nMOVE_HEAT_POS\nM109 S210", 400)
         gcode("T1", 400)
-        printing("unplugged", ["G1 X100 Y150 Z0.3 F6000", *lines(40), "M400"])     # 200 s
+        printing("unplugged", ["G1 X100 Y150 Z0.3 F6000", *lines(20), "M400"])     # 100 s
         time.sleep(5)
         control("ace", box=0, plugged=False)
         state("paused", 90)
         assert ready()
+        # Without its box it stays paused. Seconds after the box is back, the program on the printer's
+        # screen continues the print by itself
+        time.sleep(20)
+        assert query("print_stats")["state"] == "paused"
         control("ace", box=0, plugged=True)
         wait("the box again", lambda: emu.boxes() == self.boxes(), 90)
-        wait("the end of the pause's moves", lambda: query("idle_timeout")["state"] != "Printing", 90)
-        gcode("M109 S210", 200)
-        gcode("RESUME", 200)
+        state("printing", 120)
         state("complete", 400)
 
     def without_filament(self):
@@ -491,7 +500,7 @@ def table(results):
         return "\n\n".join(table({name: results[name] for name in columns if (name in MORE) == more})
                            for more in (False, True))
     steps = list(dict.fromkeys(step for name in columns for step in results[name]))
-    rows = ["| | %s |" % " | ".join(columns), "|---|%s" % ("---|" * len(columns))]
+    rows = ["| | %s |" % " | ".join(TITLES[name] for name in columns), "|---|%s" % ("---|" * len(columns))]
     for step in steps:
         cells = [results[name].get(step) for name in columns]
         rows.append("| %s | %s |" % (step.replace("_", " "), " | ".join(
@@ -499,12 +508,30 @@ def table(results):
     return "\n".join(rows)
 
 
+def tables(files):
+    """Of one or more result files, with the reasons of what has failed."""
+    everything = {}
+    for file in files:
+        for model, results in json.loads(file.read_text()).items():
+            everything.setdefault(model, {}).update(results)
+    for model, results in sorted(everything.items()):
+        print("## %s\n\n%s\n" % (MODELS[model][1], table(results)))
+        for name, steps in results.items():
+            for step, cell in steps.items():
+                if cell["result"] != "ok":
+                    print("- %s, %s: %s" % (TITLES[name], step.replace("_", " "), cell["note"]))
+        print()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("combination", nargs="*", help=", ".join([*BOXES, *MORE]))
     parser.add_argument("--model", choices=MODELS, default="K3M")
     parser.add_argument("--results", type=pathlib.Path, default=emu.ROOT / "tests/output/matrix.json")
+    parser.add_argument("--table", type=pathlib.Path, nargs="+", help="result files")
     args = parser.parse_args()
+    if args.table:
+        return tables(args.table)
     os.environ["PRINTER_MODEL"] = args.model
     args.results.parent.mkdir(exist_ok=True)
     stored = json.loads(args.results.read_text()) if args.results.exists() else {}
