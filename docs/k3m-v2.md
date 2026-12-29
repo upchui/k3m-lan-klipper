@@ -99,14 +99,15 @@ firmware. The numbers are in one table, `models` in [devices.c](../emulator/mcu/
 **The PID values tell how a heater behaves.** Klipper and GoKlipper find them by switching the heater on and off around a temperature:
 from the length of such a swing (T) and its height (h) follow Kp, Ki and Kd. The other way round, both heaters' values in Anycubic's
 `printer.cfg` fit to one swing each, which nobody gets by choosing numbers: the nozzle T = 21.9 s and h = 19.7 °C, the bed
-T = 190 s and h = 7.3 °C. The emulated V2 has the delay and the loss that lead to them, without the about 0.5 seconds of delay that Klipper adds itself. Klipper's PID calibration
-finds there what Anycubic has in its config:
+T = 190 s and h = 7.3 °C. The emulated V2 has the delay and the loss that lead to them, without the about 0.5 seconds of
+delay that Klipper adds itself. Klipper's PID calibration finds there what Anycubic has in its config, within 4 %:
 
 | Nozzle, 210 °C | Kp | Ki | Kd |
 |---|---|---|---|
 | Anycubic's `printer.cfg` | 19.79 | 1.81 | 54.2 |
 | Emulated V2 | 19.12 | 1.75 | 52.3 |
-| Emulated V1 | 65.8 | 27.4 | 39.5 |
+
+For the bed this was only reckoned, not run: 54.8 / 0.57 / 1307, and Anycubic has 53.4 / 0.56 / 1269.
 
 Two things speak for this model. A real Kobra 3 Max cools down as fast as it says: its nozzle loses 0.67 to 0.71 % per second
 between 220 °C and 177 °C, its bed 0.12 to 0.15 %. And its nozzle also begins to get warm after 2 to 3 seconds.

@@ -31,7 +31,7 @@ static const struct model models[] = {
         // The firmware takes 1200 counts for a touch, not 2000. Assumed: because its gauge gives that
         // much less, so that the nozzle presses as lightly as before
         .gauge = 600000 * 1200. / 2000, .flow_force = 10000 * 1200. / 2000,
-        // GoKlipper reckons with (target - 140) * expansion_factor / 80
+        // GoKlipper reckons with (T - 140) * expansion_factor / 80
         .nozzle_growth = 0.045 / 80,
         // With these, the calibration of the PID values finds those of the firmware
         .nozzle_heat = 5.43, .nozzle_loss = 0.0062, .nozzle_fan = 0.0031, .nozzle_delay = 2.2,
@@ -566,8 +566,8 @@ static void
 update_heat(struct board *b, uint64_t now)
 {
     if (b->is_nozzle)
-        update_heater(b, now, &world->nozzle, model->nozzle_heat
-                      , model->nozzle_loss + model->nozzle_fan * world->part_fan, model->nozzle_delay);
+        update_heater(b, now, &world->nozzle, model->nozzle_heat,
+                      model->nozzle_loss + model->nozzle_fan * world->part_fan, model->nozzle_delay);
     else
         update_heater(b, now, &world->bed, model->bed_heat, model->bed_loss, model->bed_delay);
     b->last_heat = now;
