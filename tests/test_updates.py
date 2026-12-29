@@ -245,7 +245,7 @@ class Install(unittest.TestCase):
         cls.wait(lambda: "settings" in cls.ask(), "the page")
         login = dict(host=cls.stack.printer_ip, user="root", password="my-own-7", port=22)
         cls.run_job("save", **login)
-        cls.run_job("install", options=dict(start=True, screen=False, ace=False), **login)
+        cls.run_job("install", options=dict(start=True, autostart=True, screen=False, ace=False), **login)
 
     @classmethod
     def wait(cls, condition, what, seconds=120):

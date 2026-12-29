@@ -146,6 +146,14 @@ async def send(job, kind, what, token):
         await job.remote("begin.sh", token, kind, what["version"], sums["md5"], str(SPACE_KB), quiet=True)
 
 
+async def close_tunnel(job):
+    """Also after each restart of the printer: Rinkhals may have opened it."""
+    job.step("stop")
+    job.memory["stopped"] = True
+    keep(job)
+    await job.remote("tunnel-stop.sh", quiet=True)
+
+
 async def install(job, kind, what):
     version = what["version"]
     token = "%s-%s" % (job.id, kind)
@@ -188,6 +196,7 @@ async def install(job, kind, what):
         now = {**now, "token": ""}
         if now[kind] == version:
             now[kind] = ""      # its last part may be missing
+        await close_tunnel(job)
     if now[kind] != version:
         raise SetupError("package_version", now[kind])
 
@@ -254,11 +263,7 @@ async def steps(job, klipper_state, offers):
         if kind in memory["done"]:
             continue
         if (await state(job)).get("token") != "%s-%s" % (job.id, kind):
-            # Also after the restart in between: Rinkhals may have opened it
-            job.step("stop")
-            memory["stopped"] = True
-            keep(job)
-            await job.remote("tunnel-stop.sh", quiet=True)
+            await close_tunnel(job)
         await install(job, kind, package)
         memory["done"].append(kind)
         keep(job)

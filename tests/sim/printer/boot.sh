@@ -33,5 +33,8 @@ rm -rf /tmp/unix_uds1 /tmp/90-lan-tunnel-k3m
 cd /userdata/app/gk
 ./gklib -a /tmp/unix_uds1 rinkhals_gklib.cfg &
 
-[ "${START_APP:-0}" = 0 ] || /sim/start-app.sh
+# Rinkhals starts it as well if it is enabled
+if [ "${START_APP:-0}" != 0 ] || [ -e /useremain/home/rinkhals/apps/90-lan-tunnel-k3m.enabled ]; then
+    /sim/start-app.sh
+fi
 while :; do sleep 3600; done
