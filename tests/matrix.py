@@ -77,8 +77,8 @@ def web(path, **data):
 
 
 class Stalls(threading.Thread):
-    """When this computer stood still. After more than half a second during a print, the emulated MCUs have no
-    moves left and stop with "Timer too close". That says nothing about the printer."""
+    """When this computer stood still. Klipper sends the next command for a heater only 0.1 to 0.3 s ahead. If it
+    comes later, the emulated MCU stops with "Timer too close". That says nothing about a real printer."""
 
     def __init__(self):
         super().__init__(daemon=True)
@@ -99,6 +99,13 @@ class Stalls(threading.Thread):
 
 
 stalls = Stalls()
+
+
+def slow_printer():
+    """The same for the emulated printer alone, from printer/qemu/clock.c and mmc.c."""
+    lines = emu.run("docker", "logs", "-t", emu.PROJECT + "-printer-1", check=False).split("\n")
+    found = [line for line in lines if "stood still for" in line or " the storage" in line]
+    return "\n".join(["The emulated printer stood still %d times" % len(found), *found[-20:]])
 
 
 def explain(error):
@@ -607,7 +614,7 @@ def main():
             results[name][step] = result
             args.results.write_text(json.dumps(stored, indent=1))
         (MORE[name]() if name in MORE else Combination(name)).run(note)
-    print("%s\n%s" % (table(results), stalls))
+    print("%s\n%s\n%s" % (table(results), stalls, slow_printer()))
     raise SystemExit(any(cell["result"] != "ok" for one in results.values() for cell in one.values()))
 
 
