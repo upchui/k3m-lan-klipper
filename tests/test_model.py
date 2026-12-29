@@ -97,6 +97,9 @@ class Swaps:
     def become(self, model_id, device_type=None):
         """Another printer at the same address: its settings, and new connections."""
         self.away()
+        # A test can be faster than the 10 seconds for which the server knows a printer, see model.py. Whoever
+        # changes the printer cannot
+        self.server("rm -f /run/k3m/model-seen")
         self.stack.printer("""
             echo '{"cloud": {"modelId" : "%s"}}' > %s
             rm -f %s; %s""" % (model_id, API, PRINTER, "printf 'max_e_accel:1\\ndevice_type: %s\\n' > %s" % (

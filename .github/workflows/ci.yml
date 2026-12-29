@@ -174,7 +174,7 @@ jobs:
         run: |
           for service in printer klipper moonraker; do
             echo "::group::$service"
-            docker logs --tail 200 k3mtest-emulator-$service-1 2>&1 || true
+            docker logs -t --tail 200 k3mtest-emulator-$service-1 2>&1 || true
             echo "::endgroup::"
           done
           docker cp k3mtest-emulator-klipper-1:/opt/printer_data - | tar x -C "$RUNNER_TEMP" --wildcards '*/klippy.log'
