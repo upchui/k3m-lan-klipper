@@ -10,7 +10,7 @@ const EN = {
     user: 'User',
     password: 'Password',
     port: 'SSH port',
-    passwordNote: 'The password is used for this and then forgotten. With Rinkhals, it is "rockchip" by default.',
+    passwordNote: 'Leave the password empty to try "rockchip", the default with Rinkhals. If you have changed it, enter yours. It is used for this and then forgotten.',
     check: 'Check the printer',
     forget: 'Forget the printer here',
     forgetAsk: 'The server will no longer connect to this printer. The app stays on the printer. Go on?',
@@ -66,7 +66,7 @@ const EN = {
         space: 'The printer has too little free space ({} kB).', printing: 'The printer is printing. Wait until it is done.'
     },
     errors: {
-        password: 'The printer does not accept this user and password.', refused: 'The printer does not offer SSH there. Is Rinkhals running?',
+        password: 'The printer does not accept this user and password.', default_password: 'The printer does not accept "rockchip", the default password of Rinkhals. Enter the one of your printer.', refused: 'The printer does not offer SSH there. Is Rinkhals running?',
         unreachable: 'The printer does not answer at this address.\n{}', hostkey: 'The printer identifies itself with another key than before. That is normal after Rinkhals was installed anew. Otherwise another device may have this address.',
         ssh: 'SSH does not work: {}', timeout: 'The printer takes too long to answer.', no_rinkhals: 'There is no Rinkhals on this device.',
         problems: 'That does not work yet, see below.', address: 'This is not an address of the printer\'s cable: {}', several_wired: 'The printer has several wired addresses. Choose one below: {}',
@@ -87,7 +87,7 @@ const DE = {
     user: 'Benutzer',
     password: 'Passwort',
     port: 'SSH-Port',
-    passwordNote: 'Das Passwort wird nur hierfür benutzt und dann vergessen. Mit Rinkhals ist es ab Werk „rockchip“.',
+    passwordNote: 'Lass das Passwort leer, dann wird „rockchip“ probiert, der Standard von Rinkhals. Hast du es geändert, trag deins ein. Es wird nur hierfür benutzt und dann vergessen.',
     check: 'Drucker prüfen',
     forget: 'Drucker hier vergessen',
     forgetAsk: 'Der Server verbindet sich dann nicht mehr mit diesem Drucker. Die App bleibt auf dem Drucker. Weiter?',
@@ -143,7 +143,7 @@ const DE = {
         space: 'Auf dem Drucker ist zu wenig Platz frei ({} kB).', printing: 'Der Drucker druckt gerade. Warte, bis er fertig ist.'
     },
     errors: {
-        password: 'Der Drucker nimmt diesen Benutzer mit diesem Passwort nicht an.', refused: 'Der Drucker bietet dort kein SSH an. Läuft Rinkhals?',
+        password: 'Der Drucker nimmt diesen Benutzer mit diesem Passwort nicht an.', default_password: 'Der Drucker nimmt „rockchip“ nicht an, das Standardpasswort von Rinkhals. Trag das deines Druckers ein.', refused: 'Der Drucker bietet dort kein SSH an. Läuft Rinkhals?',
         unreachable: 'Unter dieser Adresse antwortet kein Drucker.\n{}', hostkey: 'Der Drucker weist sich mit einem anderen Schlüssel aus als bisher. Das ist normal, wenn Rinkhals neu installiert wurde. Sonst hat vielleicht ein anderes Gerät diese Adresse.',
         ssh: 'SSH funktioniert nicht: {}', timeout: 'Der Drucker braucht zu lange für seine Antwort.', no_rinkhals: 'Auf diesem Gerät ist kein Rinkhals.',
         problems: 'So geht es noch nicht, siehe unten.', address: 'Das ist keine Adresse des Kabels am Drucker: {}', several_wired: 'Der Drucker hat mehrere Adressen am Kabel. Wähl unten eine aus: {}',

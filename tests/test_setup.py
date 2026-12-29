@@ -82,7 +82,7 @@ class Setup(unittest.TestCase):
         self.assertIn("no printer is set up", self.stack.compose("logs", "klipper"))
 
     def test_2_a_check_finds_the_printer_and_changes_nothing(self):
-        job = self.do("check")
+        job = self.do("check", password="")     # Nobody has to enter the default
         self.assertDone(job, "connect")
         info = job["info"]
         self.assertEqual(
@@ -95,6 +95,16 @@ class Setup(unittest.TestCase):
         self.assertEqual(["21.5", "1.9", "55.25"], info["pid"]["extruder"]["printer"])
         self.assertEqual(["53.444", "0.563", "1268.631"], info["pid"]["heater_bed"]["printer"])
         self.assertEqual(self.before, self.files())
+
+    def test_2a_an_own_password_has_to_be_entered(self):
+        def change(password):
+            self.stack.exec("printer", "sh", "-c", "echo root:%s | PATH=/usr/sbin:/usr/bin:/sbin:/bin chpasswd" % password)
+        change("my-own")
+        try:
+            self.assertEqual("default_password", self.do("check", password="")["error"]["code"])
+            self.assertDone(self.do("check", password="my-own"), "connect")
+        finally:
+            change(PASSWORD)
 
     def test_3_what_cannot_work_changes_nothing(self):
         for code, changes in (("password", dict(password="wrong")), ("refused", dict(port=23)),
