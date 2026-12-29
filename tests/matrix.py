@@ -35,6 +35,9 @@ TITLES = {"none": "no box", "ace-1": "1x ACE Pro", "ace-2": "2x ACE Pro", "ace2-
           "swap": "V1, V2 and back"}
 # What is different in Klipper's config, see docs/k3m-v2.md, and the name in Mainsail
 MODELS = {"K3M": (-2000, "Kobra-3-Max"), "K3MV2": (-1200, "Kobra-3-Max-V2")}
+# The V2 of the emulator has its own hardware, see docs/k3m-v2.md. This is what Anycubic's firmware for it says:
+# the PID values of the nozzle, and where the knife is
+PID_V2, KNIFE_V2 = {"pid_kp": 19.792, "pid_ki": 1.807, "pid_kd": 54.179}, 471.2
 # Runs on the printer, as its owner would do it over SSH
 SSH = """
 import asyncio, sys
@@ -144,6 +147,12 @@ def lines(count, extrude=2, speed=1200):
     return ["G1 X%d Y150 E%g F%d" % (200 if i % 2 else 100, extrude, speed) for i in range(count)]
 
 
+def cut():
+    """How often the emulated V2 has cut the filament, and how often it came out in one piece. The V1 has no knife."""
+    first = emu.box()
+    return hardware().get("cuts"), sum(one.get("uncut", 0) for one in (first, first["second"]))
+
+
 class Combination:
     def __init__(self, name):
         self.count, self.generation = BOXES[name]
@@ -202,10 +211,33 @@ class Combination:
     def homing(self):
         gcode("G28", 200)
         assert query("toolhead")["homed_axes"] == "xyz"
+        return "the nozzle was pressed into the bed by %.3f mm" % hardware()["max_strain"]
 
     def bed_mesh(self):
         gcode("BED_MESH_CALIBRATE", 900)
         assert len(query("bed_mesh")["probed_matrix"]) >= 3
+        pressed = hardware()["max_strain"]
+        assert pressed < .05, pressed
+        return "at most %.3f mm" % pressed
+
+    def heaters_of_the_v2(self):
+        """Only the V2 has heaters that behave as those that Anycubic has measured."""
+        gcode("M140 S60")
+        gcode("G1 X100 Y100 Z50 F6000")
+        gcode("PID_CALIBRATE HEATER=extruder TARGET=210", 900)
+        found = query("configfile")["save_config_pending_items"]["extruder"]
+        for name, right in PID_V2.items():
+            assert abs(float(found[name]) / right - 1) < .15, (name, found[name], right)
+        return "nozzle: " + ", ".join("%s %s, Anycubic %s" % (name, found[name], right) for name, right in PID_V2.items())
+
+    def knife_of_the_v2(self):
+        """Its place is the one in Anycubic's firmware: a little before it nothing is cut."""
+        gcode("G28 X\nG1 X445 F9600\nM400")
+        before = hardware()["cuts"]
+        gcode("G1 X%g F600\nM400" % (KNIFE_V2 - .5))
+        assert hardware()["cuts"] == before, "cut too early"
+        gcode("G1 X445 F9600\nCUT_TIP\nM400", 60)
+        assert hardware()["cuts"] == before + 1, (before, hardware()["cuts"])
 
     def heating(self):
         gcode("M140 S50\nM104 S210\nMOVE_HEAT_POS\nM109 S210", 300)
@@ -224,10 +256,14 @@ class Combination:
         assert hardware()["printed"] > before
 
     def tool_change(self):
-        for tool in (2, 5, 1) if self.count == 2 else (2, 1):
+        tools, (cuts, uncut) = (2, 5, 1) if self.count == 2 else (2, 1), cut()
+        for tool in tools:
             gcode("T%d" % tool, 400)
             now, head = tips(), emu.box()["head"]
             assert now[tool] >= head and sum(tip >= head for tip in now) == 1, now
+        if cuts is not None:
+            assert cut() == (cuts + len(tools), uncut), (cuts, uncut, cut())
+            return "cut %d times" % len(tools)
 
     def multi_colour(self):
         tools = (0, 6, 3) if self.count == 2 else (0, 3)
@@ -342,6 +378,8 @@ class Combination:
         names = ["install", "takeover", "detection", "homing", "bed_mesh", "heating", "small_print"]
         names += ["tool_change", "multi_colour", "dryer", "empty_spool", "unplugged_idle",
                   "unplugged_printing"] if self.count else ["without_filament"]
+        if not self.count and os.environ["PRINTER_MODEL"] == "K3MV2":
+            names[4:4] = ["heaters_of_the_v2", "knife_of_the_v2"]
         return names + ["cable_while_heating", "own_software"]
 
     def run(self, note):
