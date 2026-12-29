@@ -42,7 +42,7 @@ Rinkhals.Apps, which is for the Kobra S1 only.
 ## Which printer is it?
 
 There is a config for each model, the Kobra 3 Max (`K3M`) and the Kobra 3 Max V2 (`K3MV2`), and a wrong one
-could break the printer. Nobody chooses: `docker/klipper/model.py` asks the printer before **each** connection to one
+could break the printer. What is different is in its [profile](k3m-v2.md#what-klipper-gets-of-it), `printer_profile.cfg`. Nobody chooses: `docker/klipper/model.py` asks the printer before **each** connection to one
 of its MCUs, over port 7021.
 
 | The printer says | Then |
@@ -129,7 +129,7 @@ browser -- nginx -- Moonraker (k3m_setup.py) -- run/setup.sock -- docker/klipper
   the volume is deleted, install again on the page.
 - **Not stored:** the password. `ssh` gets it from the memory of the program. The key of the
   printer is stored, and another key is refused until you accept it on the page.
-- **Heater values:** the K3M config has the PID values of someone else's printer. The page reads
+- **Heater values:** the config has PID values that are not from this printer. The page reads
   the printer's own ones and puts them into `printer.cfg`, after a copy of the old file.
 
 ## The printer's screen

@@ -320,7 +320,8 @@ These are the macros of the K3M config, see ACEPRO's README for their options.
   at the top right, "General", "Printer Name". It applies to every browser and to OrcaSlicer.
 - **The menu has no "Setup"?** Then you have a menu of your own in `.theme/navi.json`, which
   an update does not change. The page is at `/setup/index.html`.
-- **Your config** is in `docker-data/config/`, for a V2 in `docker-data/K3MV2/config/`. Edit it in Mainsail. An update keeps your
+- **Your config** is in `docker-data/config/`, for a V2 in `docker-data/K3MV2/config/`. In it, `printer_profile.cfg` has what
+  is [different between the two printers](docs/k3m-v2.md#what-klipper-gets-of-it). Edit it in Mainsail. An update keeps your
   changes and saved values and only puts its new parts in, when Klipper's container starts. The files from before are then in
   `config-before-update-…`. If you have changed the same lines yourself, it changes nothing, and a
   banner in Mainsail names them: copy these parts from the new default by hand, then

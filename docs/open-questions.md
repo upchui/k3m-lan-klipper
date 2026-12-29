@@ -145,7 +145,8 @@ boards, pins, motors and sensors as the Kobra 3 Max, and four other values.
   - which revisions of the V2 there are, and whether all have the model id 20032
 - **How to find out:** [first-start.md](first-start.md) from the start. At step 5, keep one hand on the power
   switch when Z homes for the first time.
-- **Until then:** take the PID values from the printer on the page "Setup".
+- **Until then:** take the PID values from the printer on the page "Setup". What turns out to be different belongs in its
+  [profile](../config/profiles/K3MV2.cfg).
 
 ### 18. Which Rinkhals for the Kobra 3 Max V2?
 
