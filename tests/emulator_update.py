@@ -147,8 +147,8 @@ def main():
     try:
         emu.gcode("G28", 300)
     except RuntimeError as error:
-        # The emulated printer stands still while its storage writes, and after an update there is a lot to write.
-        # So once more, but not without a word
+        # "Timer too close" right after a start of the emulated printer. Seen without an update as well, in one of three
+        # restarts, and never a minute later. So once more, but not without a word
         print("       homing again after: %s" % error)
         emu.wait("Klipper", emu.ready, 120)
         time.sleep(20)
