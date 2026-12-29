@@ -119,6 +119,24 @@ class App(unittest.TestCase):
                     self.address + "/16", "dev", "eth0")
         self.wait(lambda: self.address + ":7021" in self.listeners(), 15)
 
+    def test_waits_for_an_address_that_stays(self):
+        """The printer may have one for a moment while it starts, and none right after that."""
+        self.set(allowed_client="192.0.2.50")
+        out = self.box.sh("""
+            sed '/^case "$1" in/,$d; s|^APP_ROOT=.*|APP_ROOT=%s|' %s/app.sh > /tmp/functions.sh
+            . /tmp/functions.sh
+            echo 0 > /tmp/asked
+            wired_addresses() {
+                read -r asked < /tmp/asked
+                echo $((asked + 1)) > /tmp/asked
+                case $asked in 1 | [5-9]*) echo 198.51.100.7 ;; esac
+            }
+            interface_of_address() { [ -z "$1" ] || echo eth7; }
+            wait_for_network 2>&1
+            echo "address $BIND_ADDRESS" """ % (APP, APP))
+        self.assertIn("address 198.51.100.7", out)
+        self.assertNotIn("not starting", out)
+
     def test_two_wired_addresses(self):
         harness.run("docker", "exec", self.box.name, "sh", "-c",
                     "ip link add eth1 type veth peer name x1 &&"
@@ -227,6 +245,19 @@ class App(unittest.TestCase):
                                             "/useremain/home/rinkhals/apps",
                                             # The server's files were linked here
                                             "/useremain/app", "/useremain/app/gk", GCODES)])
+
+    def test_the_mcus_come_before_the_boxes(self):
+        """Each time the server looks for a box, programs start here, on the only core. An MCU that
+        has to wait for them ends homing or a print."""
+        self.start()
+        nice = {}
+        for line in self.box.sh("for d in /proc/[0-9]*; do echo \"$(sed 's/^.*) //' $d/stat | cut -d ' ' -f 17)"
+                                " $(tr '\\0' ' ' < $d/cmdline)\"; done 2> /dev/null; true").splitlines():
+            if match := re.match(r"(-?\d+) .*TCP4-LISTEN:(\d+),", line):
+                nice[int(match[2])] = int(match[1])
+        self.assertEqual(sorted(PORTS), sorted(nice))
+        self.assertEqual((-20, -20), (nice[7003], nice[7005]))
+        self.assertEqual((0, 0), (nice[7010], nice[7011]))
 
     def test_stop_resets_the_mcus(self):
         """Otherwise GoKlipper hangs when a Klipper has used them."""

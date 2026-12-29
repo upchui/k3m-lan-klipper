@@ -179,13 +179,17 @@ check_settings() {
 wait_for_network() {
     log "$APP_NAME: waiting for the wired network"
     waited=0
-    while [ -z "$(wired_addresses)" ] && [ $waited -lt 180 ]; do
+    while [ $waited -lt 180 ]; do
+        if [ -n "$(wired_addresses)" ]; then
+            read_settings
+            check_settings
+            # While the printer starts, it can lose its first address again at once
+            [ -z "$BIND_ADDRESS" ] || return 0
+        fi
         sleep 1
         waited=$((waited + 1))
     done
-    read_settings
-    check_settings
-    [ -n "$BIND_ADDRESS" ] || fail "the printer has no wired address, not starting"
+    fail "the printer has no wired address, not starting"
 }
 
 check_ports() {
@@ -359,8 +363,11 @@ serve() {
     serial=rawer,b576000,clocal,crtscts=0
     listen 7003 "FILE:$MAIN_DEVICE,$serial"
     listen 7005 "FILE:$NOZZLE_DEVICE,$serial"
-    listen 7010 "EXEC:$APP_ROOT/ace-relay.sh 1,nofork"
-    listen 7011 "EXEC:$APP_ROOT/ace-relay.sh 2,nofork"
+    # The server also asks for the boxes that are not there, and each time a Python and a shell
+    # start here, on the only core. With the priority of the MCUs, those sometimes had to wait
+    # for more than 0.1 seconds, and homing ended with a timeout
+    listen 7010 "EXEC:$APP_ROOT/ace-relay.sh 1,nofork" 0
+    listen 7011 "EXEC:$APP_ROOT/ace-relay.sh 2,nofork" 0
     # gkapi tries again every 1.5 seconds. If it does not come, let the server go,
     # which else would not notice an end of this connection
     listen 7020 "UNIX-LISTEN:$GKLIB_SOCKET,unlink-early,accept-timeout=10" 0
