@@ -136,6 +136,14 @@ class Setup(unittest.TestCase):
             rm -r /tmp/useremain""")
         self.assertEqual(["while=yes", "after=no"], said.split())
 
+    def test_3b_it_waits_until_rinkhals_has_started(self):
+        """SSH is there before that. At the end of its start, Rinkhals would stop the tunnel again."""
+        self.stack.printer("touch /useremain/rinkhals/.disable-rinkhals;"
+                           " (sleep 4; rm /useremain/rinkhals/.disable-rinkhals) > /dev/null 2>&1 &")
+        self.assertDone(self.do("check"), "connect", "rinkhals")
+        self.assertEqual("", self.stack.printer("ls /useremain/rinkhals/.disable-rinkhals 2> /dev/null || true"))
+        self.assertDone(self.do("check"), "connect")
+
     def test_4_install(self):
         job = self.do("install", options=dict(start=True, screen=True, pid=True))
         self.assertDone(job, "connect", "copy", "files", "settings", "start", "server", "klipper")
