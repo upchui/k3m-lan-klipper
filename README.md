@@ -390,6 +390,7 @@ emulated printer and never stored at GitHub.
 - [docs/first-start.md](docs/first-start.md): checklist for the first time
 - [docs/rollback.md](docs/rollback.md): back to GoKlipper
 - [docs/open-questions.md](docs/open-questions.md): what is not known yet
+- [docs/printer-updates.md](docs/printer-updates.md): what an update of the firmware or of Rinkhals changes on the printer
 - [docs/network-limits.md](docs/network-limits.md): the measured limits
 
 ## Credits
