@@ -9,6 +9,12 @@
 
 struct board;
 
+// A heater: C/s when it is cold, the share of the difference to the room that it loses per s, and more by the part
+// fan. The heat reaches the sensor after "delay" s, and the sensor follows with a time constant of "lag" s
+struct heating {
+    double heat, loss, fan, delay, lag;
+};
+
 // What is not the same in the two printers, see devices.c
 struct model {
     const char *name;
@@ -16,8 +22,7 @@ struct model {
     double gauge;                   // counts of the strain gauge for 1 mm that the nozzle is pressed into the bed
     double flow_force;              // counts for a flow of 1 mm/s, see world.h
     double nozzle_growth;           // mm that the nozzle gets longer with each C
-    double nozzle_heat, nozzle_loss, nozzle_fan, nozzle_delay;
-    double bed_heat, bed_loss, bed_delay;   // C/s, share of the difference to the room per s, s
+    struct heating nozzle, bed;
     double knife;                   // X where the filament is cut. 0: not emulated
 };
 extern const struct model *model;
