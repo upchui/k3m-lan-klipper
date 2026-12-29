@@ -33,8 +33,9 @@ BOXES = {"none": (0, 1), "ace-1": (1, 1), "ace-2": (2, 1), "ace2-1": (1, 2), "ac
 TITLES = {"none": "no box", "ace-1": "1x ACE Pro", "ace-2": "2x ACE Pro", "ace2-1": "1x ACE 2 Pro",
           "ace2-2": "2x ACE 2 Pro", "switch": "ACE Pro, ACE 2 Pro and back", "both": "one of each",
           "swap": "V1, V2 and back"}
-# What is different in Klipper's config, see docs/k3m-v2.md, and the name in Mainsail
-MODELS = {"K3M": (-2000, "Kobra-3-Max"), "K3MV2": (-1200, "Kobra-3-Max-V2")}
+# What is different in Klipper's config, see config/profiles, and the name in Mainsail
+MODELS = {"K3M": (-2000, 472.7, "Kobra 3 Max", "Kobra-3-Max"),
+          "K3MV2": (-1200, 471.2, "Kobra 3 Max V2", "Kobra-3-Max-V2")}
 # The V2 of the emulator has its own hardware, see docs/k3m-v2.md. This is what Anycubic's firmware for it says:
 # the PID values of the nozzle, and where the knife is
 PID_V2, KNIFE_V2 = {"pid_Kp": 19.792, "pid_Ki": 1.807, "pid_Kd": 54.179}, 471.2
@@ -189,7 +190,9 @@ class Combination:
     def right_config(self):
         info = klipper("info")
         assert info["config_file"] == emu.data() + "/config/printer.cfg", info["config_file"]
-        found = query("configfile")["settings"]["cs1237"]["sensitivity"], info["hostname"]
+        profile = query("gcode_macro _PRINTER_PROFILE")
+        found = (query("configfile")["settings"]["cs1237"]["sensitivity"], profile["cutter_position"],
+                 profile["name"], info["hostname"])
         assert found == MODELS[os.environ["PRINTER_MODEL"]], found
         wait("Mainsail for this printer", lambda: (web("/server/k3m/printer") or {}).get("model")
              == os.environ["PRINTER_MODEL"], 60)
