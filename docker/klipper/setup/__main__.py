@@ -2,7 +2,8 @@
 sides, and takes the app off again.
 
 Nothing here happens by itself. Every connection to the printer comes from a button on that
-page and uses the password that was typed there. It is kept in the memory until the job ends.
+page and uses the password that was typed there, or Rinkhals' default if there is none. It is kept
+in the memory until the job ends.
 
 Moonraker decides who may ask, see docker/moonraker/k3m_setup.py. The work is done here
 because the printer has to accept the very address that the tunnel comes from: at the SSH
@@ -398,7 +399,7 @@ class Setup:
         printer = None
         if action != "forget":
             host, user = str(request.get("host", "")).strip(), str(request.get("user", "")).strip()
-            port, password = str(request.get("port") or 22), str(request.get("password", ""))
+            port, password = str(request.get("port") or 22), str(request.get("password") or "")
             if not NAME.fullmatch(host):
                 raise SetupError("host")
             if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]{0,31}", user):

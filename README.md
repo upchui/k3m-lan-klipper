@@ -221,7 +221,7 @@ Open `http://ADDRESS_OF_SERVER` in the browser and click **"Setup"** in the menu
 |---|---|
 | Address of the printer | the IP address of its network cable |
 | User | `root` |
-| Password | `rockchip`, the default with Rinkhals |
+| Password | leave it empty, then `rockchip` is tried, the default with Rinkhals. If you have changed it, enter yours |
 
 Then press **"Check the printer"**. This only looks and changes nothing. The page shows which model it is. You
 do not choose one anywhere: the server [finds it out](docs/architecture.md#which-printer-is-it) at every connection and takes the
@@ -359,7 +359,7 @@ These are the macros of the K3M config, see ACEPRO's README for their options.
 
 ## Uninstall
 
-1. In Mainsail, "Setup": enter the password, "Check the printer", then "Uninstall". This
+1. In Mainsail, "Setup": "Check the printer", with your password if you have changed it, then "Uninstall". This
    removes the app and starts GoKlipper again. If GoKlipper does not come back, or without the
    page: [docs/rollback.md](docs/rollback.md).
 2. On the server, in the folder of this repo: `docker compose down`. Your config, G-code

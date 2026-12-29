@@ -26,7 +26,7 @@
         <div class="fields">
             <label>{{ t.host }}<input v-model.trim="host" required autocomplete="off" placeholder="192.0.2.10"></label>
             <label>{{ t.user }}<input v-model.trim="user" required autocomplete="username"></label>
-            <label>{{ t.password }}<input v-model="password" type="password" required autocomplete="current-password"></label>
+            <label>{{ t.password }}<input v-model="password" type="password" placeholder="rockchip" autocomplete="current-password"></label>
             <label class="port">{{ t.port }}<input v-model.number="port" type="number" min="1" max="65535" required></label>
         </div>
         <div class="buttons">

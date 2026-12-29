@@ -59,8 +59,8 @@ be exactly what has failed.
 
 - [ ] Server: `docker compose up -d` in the folder of this repo.
       Mainsail shows that Klipper is waiting for the MCU.
-- [ ] In Mainsail, open "Setup", enter the address of the printer's **cable**, user and
-      password, and press "Check the printer". It lists no problem, and the model, the
+- [ ] In Mainsail, open "Setup", enter the address of the printer's **cable**, and the password if it is
+      not Rinkhals' default, and press "Check the printer". It lists no problem, and the model, the
       addresses and the versions are right. **V2:** the model has to be "Anycubic Kobra 3 Max V2".
 - [ ] Settings on that page: "Start the tunnel now" **off**, "Start the tunnel whenever the
       printer is switched on" **off**, "Connect the ACE Pro too" **off**, the printer's own

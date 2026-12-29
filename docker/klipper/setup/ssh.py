@@ -7,6 +7,8 @@ import pathlib
 HERE = pathlib.Path(__file__).parent
 # The printer's key is accepted at the first connection and must stay the same after that
 KNOWN_HOSTS = pathlib.Path("/opt/printer_data/config/.printer_known_hosts")
+# The one that every printer has with Rinkhals, until its owner changes it. It is public
+DEFAULT_PASSWORD = "rockchip"
 OPTIONS = ("-F", "none", "-T", "-o", "UserKnownHostsFile=%s" % KNOWN_HOSTS,
            "-o", "StrictHostKeyChecking=accept-new", "-o", "HashKnownHosts=no",
            "-o", "PreferredAuthentications=password,keyboard-interactive",
@@ -28,7 +30,9 @@ class SetupError(Exception):
 
 class Printer:
     def __init__(self, host, port, user, password):
-        self.host, self.port, self.user, self.password = host, port, user, password
+        """Without a password, the default is tried."""
+        self.host, self.port, self.user = host, port, user
+        self.password, self.default = password or DEFAULT_PASSWORD, not password
 
     async def run(self, command, data, heard=lambda name, value: None, timeout=300):
         """Gives data to the command, and each line NAME=VALUE that comes back to heard()."""
@@ -61,6 +65,8 @@ class Printer:
                 await process.wait()
         if code == 255:
             errors = errors.decode(errors="replace").strip()
-            raise SetupError(next((word for text, word in REASONS if text in errors), "ssh"),
-                             errors.split("\n")[-1])
+            reason = next((word for text, word in REASONS if text in errors), "ssh")
+            if reason == "password" and self.default:
+                raise SetupError("default_password")
+            raise SetupError(reason, errors.split("\n")[-1])
         return code

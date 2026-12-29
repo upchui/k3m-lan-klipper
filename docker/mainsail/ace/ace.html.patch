@@ -1,6 +1,6 @@
 --- a/ace.html
 +++ b/ace.html
-@@ -6,17 +6,21 @@
+@@ -6,17 +6,20 @@
      <title>ACE Control Panel</title>
      <link rel="icon" type="image/svg+xml" href="favicon.svg">
      <link rel="stylesheet" href="ace-dashboard.css?v=20260308a">
@@ -11,7 +11,6 @@
  <body>
      <div id="app">
 -        <input type="color" ref="globalColorPicker" class="hidden-color-picker" @input="handleColorPicked" style="display:none;">
-+        <input type="color" ref="globalColorPicker" class="hidden-color-picker" @change="handleColorPicked" style="display:none;">
          <div class="container">
              <!-- Header -->
              <header class="header">
@@ -24,7 +23,7 @@
                      <div class="instance-select" v-if="instanceOptions.length > 0">
                          <span class="label">{{ t('header.instance') }}</span>
                          <select v-model.number="selectedInstance" @change="onInstanceChange">
-@@ -31,6 +35,7 @@
+@@ -31,6 +34,7 @@
                      </div>
                  </div>
              </header>
@@ -32,7 +31,7 @@
  
              <!-- Device Status Card -->
              <div class="card-row">
-@@ -67,7 +72,7 @@
+@@ -67,7 +71,7 @@
                                  <span class="value">{{ deviceStatus.temp || 0 }}°C</span>
                              </div>
                              <div class="info-row">
@@ -41,7 +40,7 @@
                                  <span class="value" v-if="deviceStatus.humidity !== null" :style="deviceStatus.humidity > 40 ? 'color: #ff4444; font-weight: bold;' : ''">
                                      {{ deviceStatus.humidity }}% RH
                                  </span>
-@@ -85,6 +90,15 @@
+@@ -85,6 +89,15 @@
                  <div class="card dryer-card compact">
                      <h2>{{ t('cards.dryer') }}</h2>
                      <div class="dryer-status compact">
@@ -57,7 +56,7 @@
                          <div class="dryer-row inputs">
                              <div class="control-group inline">
                                  <label>{{ t('dryer.inputs.temp') }}</label>
-@@ -99,7 +113,7 @@
+@@ -99,7 +112,7 @@
                              <div class="control-group inline">
                                  <span class="label">{{ t('dryer.status') }}:</span>
                                  <span class="value status-badge" :class="dryerStatus.status">
@@ -66,7 +65,7 @@
                                  </span>
                              </div>
                              <div class="control-group inline" v-if="dryerStatus.status === 'drying'">
-@@ -107,7 +121,7 @@
+@@ -107,7 +120,7 @@
                                  <span class="value" style="color: #4CAF50;">{{ formatTime(Math.round(dryerStatus.remain_time || 0)) }}</span>
                              </div>
                              <div class="button-group tight">
@@ -75,7 +74,7 @@
                                      {{ t('dryer.buttons.start') }}
                                  </button>
                                  <button @click="stopDrying" :disabled="dryerStatus.status === 'stop'" class="btn btn-danger">
-@@ -122,11 +136,19 @@
+@@ -122,11 +135,19 @@
              <!-- Slots Grid -->
              <div class="card slots-card">
                  <h2>{{ t('cards.slots') }}</h2>
@@ -97,7 +96,7 @@
                  </div>
                  <div class="instances-wrapper">
                      <div 
-@@ -154,8 +176,8 @@
+@@ -154,8 +175,8 @@
                                  <div class="slot-header">
                                      <h3 class="tool-title" v-if="slot.tool !== null && slot.tool !== undefined">T{{ slot.tool }} <span class="slot-sub" v-if="slot.index !== undefined">({{ t('slots.slot') }} {{ slot.index }})</span></h3>
                                      <h3 v-else>{{ t('slots.slot') }} {{ slot.index }}</h3>
@@ -108,7 +107,34 @@
                                      <span v-if="isRfidIdentified(slot.rfid)" class="rfid-badge">{{ t('slots.rfid') }}</span>
                                      <span class="slot-status-badge" :class="slot.status">
                                          {{ getSlotStatusText(slot.status) }}
-@@ -187,7 +209,9 @@
+@@ -173,21 +194,28 @@
+                                         <!-- hole -->
+                                         <ellipse cx="142" cy="70" rx="10" ry="20" class="spool-hole"/>
+                                     </svg>
+-                                    <input 
+-                                        class="spool-hex-input" 
+-                                        v-model="slot.hex"
+-                                        :disabled="isSlotLocked(inst, slot)" 
+-                                        @click.stop="startHexEdit(inst.index, slot.index)"
+-                                        @blur="commitSlotHex(slot, inst.index)"
+-                                        @keydown.enter.prevent="commitSlotHex(slot, inst.index)"
+-                                    >
++                                    <div class="k3m-color">
++                                        <button class="k3m-pick" :disabled="isSlotLocked(inst, slot)" :title="t(isSlotLocked(inst, slot) ? 'k3m.lockedColor' : 'k3m.pickColor')" :aria-label="t('k3m.pickColor')">
++                                            <i :style="{ background: getColorHex(slot.color) }"></i>
++                                        </button>
++                                        <input 
++                                            class="spool-hex-input" 
++                                            v-model="slot.hex"
++                                            :disabled="isSlotLocked(inst, slot)" 
++                                            @click.stop="startHexEdit(inst.index, slot.index)"
++                                            @blur="commitSlotHex(slot, inst.index)"
++                                            @keydown.enter.prevent="commitSlotHex(slot, inst.index)"
++                                        >
++                                    </div>
+                                 </div>
+                                 
+                                 <div class="slot-info">
                                      <div class="info-item">
                                          <span class="label">{{ t('slots.type') }}:</span>
                                          <select class="material-select" :value="slot.material || slot.type || ''" @change="setSlotMaterial(slot.index, inst.index, slot.tool, $event.target.value, slot.color, slot.temp)" :disabled="isSlotLocked(inst, slot)">
@@ -118,7 +144,7 @@
                                          </select>
                                      </div>
                                      <div class="info-item">
-@@ -246,6 +270,24 @@
+@@ -246,6 +274,24 @@
                          </div>
                      </div>
                  </div>
@@ -143,7 +169,36 @@
              </div>
  
              <!-- Quick Actions -->
-@@ -309,6 +351,7 @@
+@@ -303,12 +349,36 @@
+             </div>
+         </div>
+ 
++        <!-- Color of a spool -->
++        <div v-if="picker" class="modal-overlay" @mousedown.self="picker = null" @keydown.esc="picker = null">
++            <form class="modal k3m-picker" tabindex="-1" @submit.prevent="applyColor">
++                <h3>{{ t('k3m.colorOf', { slot: picker.index }) }}</h3>
++                <div class="k3m-shades" :style="{ backgroundColor: `hsl(${picker.hue}, 100%, 50%)` }" @pointerdown="pickShade" @pointermove="pickShade">
++                    <i :style="{ left: `${picker.saturation * 100}%`, top: `${(1 - picker.value) * 100}%`, background: picker.hex }"></i>
++                </div>
++                <input class="k3m-hue" type="range" min="0" max="359" v-model.number="picker.hue" @input="mixColor" :aria-label="t('k3m.hue')">
++                <div class="k3m-swatches">
++                    <button v-for="hex in filamentColors" :key="hex" type="button" :class="{ chosen: hex === picker.hex }" :style="{ background: hex }" :title="hex" @click="showColor(hex)"></button>
++                </div>
++                <div class="k3m-color">
++                    <i class="k3m-before" :style="{ background: picker.before }" :title="t('k3m.colorBefore')"></i>
++                    <i :style="{ background: picker.hex }" :title="t('k3m.colorNew')"></i>
++                    <input ref="pickerText" class="spool-hex-input" v-model="picker.text" @input="showColor(picker.text, true)" maxlength="7" spellcheck="false" aria-label="Hex">
++                </div>
++                <div class="modal-actions">
++                    <button type="button" class="btn btn-secondary" @click="picker = null">{{ t('dialogs.cancel') }}</button>
++                    <button class="btn btn-primary" :disabled="!hexToRgb(picker.text)">{{ t('k3m.applyColor') }}</button>
++                </div>
++            </form>
++        </div>
++
+         <!-- Notification Toast -->
+         <div v-if="notification.show" class="toast" :class="notification.type">
+             {{ notification.message }}
          </div>
      </div>
  

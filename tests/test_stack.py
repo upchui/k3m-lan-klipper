@@ -64,6 +64,7 @@ class EndToEnd(unittest.TestCase):
     def test_3_mainsail_and_the_pages_in_its_menu_are_served(self):
         for path, content in (("/", "<html"), ("/ace/ace.html", "switchBackup("),
                               ("/ace/k3m.js", "switchBackup("), ("/ace/k3m.css", ".k3m-presets"),
+                              ("/ace/ace.html", "k3m-picker"), ("/ace/k3m.js", "openColorPicker("),
                               ("/setup/", "setup.js"), ("/setup/setup.js", "/server/k3m/setup"),
                               ("/", "/k3m/updates.js"), ("/k3m/updates.js", "/server/k3m/updates"),
                               ("/server/files/config/.theme/navi.json", "/ace/ace.html"),
