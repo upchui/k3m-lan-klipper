@@ -18,6 +18,7 @@ import test_probe
 import test_screen
 import test_setup
 import test_stack
+import test_updates
 
 load = unittest.defaultTestLoader.loadTestsFromTestCase
 # Every test of the app has a simulated printer of its own, so split them
@@ -36,6 +37,8 @@ PARALLEL = [(test_stack.EndToEnd.__name__, load(test_stack.EndToEnd)),
             (test_model.Mainsail.__name__, load(test_model.Mainsail)),
             (test_live.Live.__name__, load(test_live.Live)),
             (test_log.Log.__name__, load(test_log.Log)),
+            (test_updates.Decide.__name__, load(test_updates.Decide)),
+            (test_updates.Look.__name__, load(test_updates.Look)),
             (test_config.Busy.__name__, load(test_config.Busy)),
             (test_config.Flow.__name__, load(test_config.Flow)),
             (test_config.Config.__name__, load(test_config.Config))]
@@ -47,7 +50,8 @@ SECONDS = {"Screen": 650, "Ace2": 410, "Ace": 315, "Interruption": 260, "Model":
 
 # A class that is missing above would never run, and nobody would notice
 FOUND = sum(unittest.defaultTestLoader.loadTestsFromModule(module).countTestCases() for module in (
-    test_app, test_config, test_live, test_log, test_model, test_probe, test_screen, test_setup, test_stack))
+    test_app, test_config, test_live, test_log, test_model, test_probe, test_screen, test_setup, test_stack,
+        test_updates))
 LISTED = sum(suite.countTestCases() for _, suite in PARALLEL + ALONE)
 if FOUND != LISTED:
     sys.exit("tests/run.py: %d tests, but only %d of them are listed" % (FOUND, LISTED))

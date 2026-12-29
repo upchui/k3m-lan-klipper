@@ -26,14 +26,16 @@
         <div class="fields">
             <label>{{ t.host }}<input v-model.trim="host" required autocomplete="off" placeholder="192.0.2.10"></label>
             <label>{{ t.user }}<input v-model.trim="user" required autocomplete="username"></label>
-            <label>{{ t.password }}<input v-model="password" type="password" placeholder="rockchip" autocomplete="current-password"></label>
+            <label>{{ t.password }}<input v-model="password" type="password" :placeholder="isSaved ? t.saved : 'rockchip'" autocomplete="current-password"></label>
             <label class="port">{{ t.port }}<input v-model.number="port" type="number" min="1" max="65535" required></label>
         </div>
         <div class="buttons">
             <button class="btn btn-primary" :disabled="busy">{{ t.check }}</button>
-            <button v-if="settings.PRINTER_IP" type="button" class="btn btn-secondary" :disabled="busy" @click="forget">{{ t.forget }}</button>
+            <button type="button" class="btn btn-success" :disabled="busy || !host || !user" @click="ask('save')">{{ t.save }}</button>
+            <button v-if="login || settings.PRINTER_IP" type="button" class="btn btn-secondary" :disabled="busy" @click="forget">{{ t.forget }}</button>
         </div>
         <p class="small">{{ t.passwordNote }}</p>
+        <p class="small">{{ login ? t.savedNote.replace('{}', `${login.user}@${login.host}`) : t.saveNote }}</p>
     </form>
 
     <section v-if="job && job.steps.length" class="card">
@@ -47,6 +49,29 @@
         <div v-if="job.error" class="hint bad">{{ text(t.errors, job.error) }}</div>
         <button v-if="job.error && job.error.code === 'hostkey'" class="btn btn-warning" :disabled="busy" @click="ask(job.action, true)">{{ t.newKey }}</button>
         <div v-if="!job.running && !job.error && t.finished[job.action]" class="hint good">{{ t.finished[job.action] }}</div>
+    </section>
+
+    <section v-if="login" class="card" id="updates">
+        <h2>{{ t.updates }}</h2>
+        <table v-if="updates.installed" class="facts">
+            <tr v-for="[name, value] in installed"><th>{{ name }}</th><td>{{ value }}</td></tr>
+        </table>
+        <div v-if="updates.error" class="hint" :class="{ bad: halted }">{{ halted ? t.halted : t.later }} {{ text(t.errors, updates.error) }}</div>
+        <div v-if="updates.lists_error" class="hint">{{ t.noLists }}</div>
+        <template v-if="updates.installed && updates.checked">
+            <div v-if="updates.installed.model === 'K3MV2'" class="hint">{{ t.noV2 }}</div>
+            <div v-for="offer in offers" class="offer">
+                <h3>{{ offer.title }} <span v-if="offer.test" class="test">Test</span></h3>
+                <p v-for="line in offer.lines">{{ line }}</p>
+                <details v-for="[name, changes] in offer.changes"><summary>{{ name }}</summary><pre>{{ changes }}</pre></details>
+            </div>
+            <div v-if="updates.offers.blocked" class="hint">{{ t.blocked.replace('{}', updates.offers.blocked.version) }}</div>
+            <p v-if="upToDate">{{ t.upToDate }}</p>
+        </template>
+        <div class="buttons">
+            <button class="btn btn-primary" :disabled="busy || updates.looking" @click="ask('look')">{{ updates.looking ? t.looking : t.look }}</button>
+        </div>
+        <p class="small">{{ t.lookNote }} {{ checkedAt }}</p>
     </section>
 
     <section v-if="info" class="card">

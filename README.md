@@ -256,10 +256,15 @@ Press **"Install"**. The page puts the app on the printer, stops GoKlipper, and 
   `.env` narrows that down.
 - **Later**, the same page changes the settings, puts a newer version of the app on the printer, and
   uninstalls it. While the server prints, it is locked.
+- **Updates for the printer:** with a saved login, the server looks every six hours which firmware, Rinkhals and
+  tunnel app the printer has, and whether there is something newer. The section "Updates" shows it. While something
+  prints, the server does not log in. After a wrong password or another key of the printer it stops, until you save
+  the login again.
 - **The server starts by itself** again after a restart of the computer.
 - **The password** goes from your browser to the server without encryption, like everything in
-  Mainsail. The server uses it for this one job and does not store it. The connection from
-  there to the printer is encrypted. At the first connection, the server cannot know whether
+  Mainsail. The server uses it for this one job, and only keeps it if you press **"Save"**. Then it is on the server
+  in plain text, in `docker-data/`, and whoever can read that folder can read it. No page and no log shows it.
+  "Forget" deletes it. The connection from there to the printer is encrypted. At the first connection, the server cannot know whether
   it is really your printer. Later it notices if another device answers.
 - **Without the page**, for example if SSH is switched off: build the package with
   `./printer-app/build-swu.sh`, install and configure it as described in the

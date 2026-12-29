@@ -1,9 +1,9 @@
 """Behind the page "Setup" in Mainsail: puts the tunnel app on the printer over SSH, sets both
 sides, and takes the app off again.
 
-Nothing here happens by itself. Every connection to the printer comes from a button on that
-page and uses the password that was typed there, or Rinkhals' default if there is none. It is kept
-in the memory until the job ends.
+Nothing here changes the printer by itself. Every connection comes from a button on that page and uses the
+password that was typed there, else the one that was saved, else Rinkhals' default. A typed one is kept in
+the memory until the job ends. "Save" stores it, see access.py. Only then watch.py looks for updates.
 
 Moonraker decides who may ask, see docker/moonraker/k3m_setup.py. The work is done here
 because the printer has to accept the very address that the tunnel comes from: at the SSH
@@ -22,7 +22,9 @@ import sys
 import tarfile
 import time
 
+import access
 import ssh
+import watch
 from ssh import SetupError
 
 sys.path += "/usr/local/bin", "/opt/screen"
@@ -63,24 +65,10 @@ def read_settings():
     return settings
 
 
-def replace(path, text):
-    new = path.with_name(path.name + ".new")
-    new.write_text(text)
-    new.replace(path)
-
-
 def write_settings(**changes):
     settings = dict(read_settings(), **changes)
-    replace(SETTINGS, "# Written by the page \"Setup\". These go before the ones in .env.\n"
-            + "".join("%s=%s\n" % setting for setting in settings.items()))
-
-
-def write_key(key):
-    new = KEY.with_name(KEY.name + ".new")
-    new.unlink(missing_ok=True)
-    new.touch(0o600)
-    new.write_text(key + "\n")
-    new.replace(KEY)
+    access.replace(SETTINGS, "# Written by the page \"Setup\". These go before the ones in .env.\n"
+                   + "".join("%s=%s\n" % setting for setting in settings.items()))
 
 
 def renew_lines():
@@ -184,9 +172,51 @@ def problems(info):
     return found
 
 
+async def on_the_printer(printer, name, *arguments, before=b"", step=lambda name: None):
+    """Runs one of the scripts on the printer and returns what it says."""
+    said = {}
+
+    def heard(key, value):
+        if key == "step":
+            step(value)
+        else:
+            said.setdefault(key, []).append(value)
+    await printer.run(" ".join(["sh", "-s", *map(shlex.quote, arguments)]), before + script(name), heard)
+    if "error" in said:
+        raise SetupError(*said["error"][0].partition(" ")[::2])
+    if "end" not in said:
+        raise SetupError("script", name)
+    return said
+
+
+def add_model(info):
+    """The printer decides, nobody has to choose."""
+    try:
+        info["model"] = model.identify(info.get("model_id", ""), info.get("device_type", ""))
+        info["model_name"] = "Anycubic " + model.NAMES[info["model"]]
+    except model.Unclear:
+        info["model"] = ""
+        info["model_name"] = " ".join([info.get("model_id") or "?", info.get("device_type", "")]).strip()
+
+
+async def read_versions(printer):
+    """For watch.py"""
+    info = {name: values[0] for name, values in (await on_the_printer(printer, "versions.sh")).items()}
+    add_model(info)
+    app_is(info.get("app"))
+    return info
+
+
+def app_is(version):
+    """For the banner, see k3m_updates.py. While the tunnel is open, screen/store.py does it."""
+    if version:
+        access.replace(VERSIONS, json.dumps({"printer": version, "here": app_version()}))
+
+
 class Job:
-    def __init__(self, action, printer, options):
-        self.action, self.printer, self.options = action, printer, options
+    def __init__(self, action, printer, options, lock, seen):
+        self.action, self.printer, self.options, self.lock, self.seen = action, printer, options, lock, seen
+        self.saved = bool(printer and access.password_for(printer.host, printer.port, printer.user))
         self.steps, self.info, self.error, self.running = [], None, None, True
 
     def show(self):
@@ -204,7 +234,8 @@ class Job:
 
     async def run(self):
         try:
-            await getattr(self, self.action)()
+            async with self.lock:       # watch.py may be connected right now
+                await getattr(self, self.action)()
             self.steps[-1]["done"] = True
         except SetupError as error:
             self.error = {"code": error.code, "detail": error.detail}
@@ -215,20 +246,7 @@ class Job:
             self.printer, self.running = None, False    # nobody needs the password any more
 
     async def remote(self, name, *arguments, before=b""):
-        """Runs one of the scripts on the printer and returns what it says."""
-        said = {}
-
-        def heard(key, value):
-            if key == "step":
-                self.step(value)
-            else:
-                said.setdefault(key, []).append(value)
-        await self.printer.run(" ".join(["sh", "-s", *map(shlex.quote, arguments)]), before + script(name), heard)
-        if "error" in said:
-            raise SetupError(*said["error"][0].partition(" ")[::2])
-        if "end" not in said:
-            raise SetupError("script", name)
-        return said
+        return await on_the_printer(self.printer, name, *arguments, before=before, step=self.step)
 
     async def look(self):
         """Fills self.info."""
@@ -236,13 +254,7 @@ class Job:
         many = "wired", "same_network", "missing", "no_device", "port_user"
         info = {name: values[0] for name, values in said.items() if name not in many}
         info.update({name: said.get(name, []) for name in many})
-        # The printer decides, nobody has to choose
-        try:
-            info["model"] = model.identify(info.get("model_id", ""), info.get("device_type", ""))
-            info["model_name"] = "Anycubic " + model.NAMES[info["model"]]
-        except model.Unclear:
-            info["model"] = ""
-            info["model_name"] = " ".join([info.get("model_id") or "?", info.get("device_type", "")]).strip()
+        add_model(info)
         ours = pid_values(config_text(info["model"])) if info["model"] else {}
         info["pid"] = {heater: {"printer": info["pid_" + heater].split(), "server": ours[heater]}
                        for heater in HEATERS if "pid_" + heater in info and heater in ours}
@@ -255,11 +267,19 @@ class Job:
                             if info.get(name) != version}
         self.info = info
 
-    # The three buttons
+    # The buttons
 
     async def check(self):
         self.step("connect")
         await self.look()
+
+    async def save(self):
+        """Only a login that has just worked."""
+        self.step("connect")
+        await self.look()
+        self.step("save")
+        access.store(self.printer.host, self.printer.port, self.printer.user, self.printer.password)
+        self.seen(self.info)
 
     async def install(self):
         self.step("connect")
@@ -295,7 +315,7 @@ class Job:
                           before=b"key=%s\n" % key.encode())
 
         self.step("server")
-        write_key(key)
+        access.replace(KEY, key + "\n", 0o600)
         write_settings(PRINTER_IP=name, ACE_TUNNEL="01"[bool(self.options.get("ace"))],
                        SCREEN="01"[bool(self.options.get("screen", True))])
         model.prepare(self.info["model"])
@@ -304,7 +324,8 @@ class Job:
         # Tells the loops below too, so that they need not find it out
         restarted = model.use(self.info["model"])
         # At once, not only when the printer is asked the next time: the banner has to go
-        VERSIONS.write_text(json.dumps({"printer": app_version(), "here": app_version()}))
+        app_is(app_version())
+        self.now_has(app_version())
         renew_lines()
         if not restarted:
             await self.restart_klipper()
@@ -323,11 +344,25 @@ class Job:
         said = await self.remote("remove.sh")
         if "goklipper" not in said:
             self.note("goklipper")
-        await self.forget()
+        self.step("server")
+        self.now_has("")
+        self.disconnect()
 
     async def forget(self):
-        """Only here, for a printer that is not there any more."""
+        """Only here, for a printer that is not there any more. The saved login goes too."""
         self.step("server")
+        access.forget()
+        ssh.KNOWN_HOSTS.unlink(missing_ok=True)
+        self.seen(None)
+        self.disconnect()
+
+    def now_has(self, app):
+        """What is shown as installed belongs to the printer with the saved login."""
+        if self.saved:
+            self.seen(dict(self.info, app=app))
+
+    @staticmethod
+    def disconnect():
         write_settings(PRINTER_IP="")
         KEY.unlink(missing_ok=True)
         model.MESSAGE.unlink(missing_ok=True)       # it was about that printer
@@ -341,7 +376,7 @@ class Job:
         if text != old:
             # The same name that Klipper gives to its copies
             (path.with_name(time.strftime("printer-%Y%m%d_%H%M%S.cfg"))).write_text(old)
-            replace(path, text)
+            access.replace(path, text)
 
     def take_spools(self):
         """The ones that are stored here may be from another printer. The driver reads the
@@ -382,20 +417,37 @@ class Job:
 class Setup:
     def __init__(self):
         self.job = None
+        self.watch = watch.Watch(app_version(), klipper_state, read_versions)
+
+    def seen(self, info):
+        """What a job knows about the printer with the saved login. None: there is none any more."""
+        if info is None:
+            self.watch.forget()
+        else:
+            self.watch.seen(info)
+            self.lists = asyncio.create_task(self.watch.lists())
 
     async def answer(self, request):
         action = request.get("action")
         if not action:
             return {"settings": read_settings(), "version": app_version(), "model": recognised(),
                     "problem": model.problem(),
-                    "klipper": await asyncio.to_thread(klipper_state), "job": self.job and self.job.show()}
-        if action not in ("check", "install", "remove", "forget"):
+                    "klipper": await asyncio.to_thread(klipper_state), "job": self.job and self.job.show(),
+                    "login": access.show(), "updates": self.watch.show()}
+        if action not in ("check", "save", "install", "remove", "forget", "look"):
             raise SetupError("internal", "action")
         if self.job and self.job.running:
             raise SetupError("busy")
         # Also for a check: the printer has one slow processor, and a print does not wait
         if (await asyncio.to_thread(klipper_state))["printing"]:
             raise SetupError("printing")
+        if action == "look":
+            if not access.load():
+                raise SetupError("no_login")
+            if not self.watch.looking:
+                self.watch.looking = True   # not only when the task has begun
+                self.look = asyncio.create_task(self.watch.look(asked=True))
+            return {"updates": self.watch.show()}
         printer = None
         if action != "forget":
             host, user = str(request.get("host", "")).strip(), str(request.get("user", "")).strip()
@@ -408,8 +460,9 @@ class Setup:
                 raise SetupError("port")
             if request.get("new_key"):
                 ssh.KNOWN_HOSTS.unlink(missing_ok=True)
+            password = password or access.password_for(host, int(port), user)
             printer = ssh.Printer(host, int(port), user, password)
-        self.job = Job(action, printer, request.get("options") or {})
+        self.job = Job(action, printer, request.get("options") or {}, self.watch.lock, self.seen)
         self.task = asyncio.create_task(self.job.run())
         return {"job": self.job.show()}
 
@@ -431,8 +484,9 @@ class Setup:
 
 async def main():
     SOCKET.unlink(missing_ok=True)
-    server = await asyncio.start_unix_server(Setup().serve, SOCKET)
-    await server.serve_forever()
+    setup = Setup()
+    server = await asyncio.start_unix_server(setup.serve, SOCKET)
+    await asyncio.gather(server.serve_forever(), setup.watch.run())
 
 
 if __name__ == "__main__":
