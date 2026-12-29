@@ -47,6 +47,7 @@ class Slot:
         self.kind, self.color, self.empty = kind, list(color), False
         self.chip = True        # that says what it is
         self.tip = 0.0          # where the filament ends
+        self.whole = False      # it was in the nozzle, and nothing has cut it since
         self.left = SPOOL       # on the spool
         self.tail = 0.0         # where the other end is, once it has left the spool
 
@@ -83,10 +84,11 @@ class Box:
                 mm = min(mm, max(0, NOZZLE - slot.tip))
         else:
             mm = max(mm, -slot.tip)
-            if self.cuts is not None and slot.tip > KNIFE:
+            if self.cuts is not None and slot.whole:
                 if self.world.nozzle.temp < 170:    # it is solid down to the nozzle and holds on there
                     mm = 0
-                self.uncut += slot.tip + mm <= KNIFE
+                if slot.tip + mm <= KNIFE:
+                    self.uncut, slot.whole = self.uncut + 1, False
         slot.tip += mm
         slot.left -= mm
         if slot.left < 0:       # the end comes off the spool and follows
@@ -101,19 +103,20 @@ class Box:
         for slot, was in zip(self.slots, view["slots"]):
             slot.kind, slot.color, slot.empty = was["type"], was["color"], was["empty"]
             slot.tip, slot.left = was["tip"], was["left"] * SPOOL
+            slot.whole = slot.tip > NOZZLE - 20     # further than that nothing pulls it back in a print
             slot.chip, slot.tail = was.get("chip", True), was.get("tail", 0.0)
         self.generation, self.plugged = view.get("generation", 1), view["plugged"]
 
     def new_spool(self, index):
         slot = self.slots[index]
-        slot.tip, slot.tail, slot.left, slot.empty = 0.0, 0.0, SPOOL, False
+        slot.tip, slot.tail, slot.left, slot.empty, slot.whole = 0.0, 0.0, SPOOL, False, False
         self.inserted = index
 
     def load(self, index):
         """By hand: pull everything out, then push one filament (or none) to the nozzle."""
         chosen = None if index is None else self.slots[index]
         for slot in self.all_slots():
-            slot.tip = NOZZLE if slot is chosen and not slot.empty else 0.0
+            slot.tip, slot.whole = NOZZLE if slot is chosen and not slot.empty else 0.0, False
 
     def tick(self):
         now, extruder = self.clock.now(), self.world.axis[4].pos
@@ -122,7 +125,7 @@ class Box:
         if self.cuts is not None and self.cuts != self.world.cuts:
             self.cuts = self.world.cuts
             for slot in self.slots:     # what is below stays in the hotend, until the next filament pushes it out
-                slot.tip = min(slot.tip, KNIFE)
+                slot.tip, slot.whole = min(slot.tip, KNIFE), False
         # The extruder moves what is between its gears. When it pulls, the box can help.
         for i, slot in enumerate(self.slots):
             if slot.tip >= GEARS or i == self.assist and slot.tip >= HEAD and pulled > 0:
@@ -136,10 +139,11 @@ class Box:
                 self.move = None
         for slot in self.slots:
             # What went through the nozzle is gone
+            slot.whole = slot.whole or slot.tip >= NOZZLE
             slot.tip = min(slot.tip, NOZZLE)
             slot.empty = slot.empty or slot.left <= 0
             if slot.tail >= GEARS:  # nothing holds the last piece any more
-                slot.tip = slot.tail = 0.0
+                slot.tip, slot.tail, slot.whole = 0.0, 0.0, False
         loaded = next((s for s in self.all_slots() if s.tip >= HEAD > s.tail), None)
         self.world.filament = loaded is not None
         if loaded:
