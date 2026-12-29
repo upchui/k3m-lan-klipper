@@ -218,6 +218,25 @@ class Setup(unittest.TestCase):
                         "connect", "copy", "files", "settings", "start", "server", "klipper")
         assertSet()
 
+    def test_6a_two_wired_addresses(self):
+        """With a second adapter. The tunnel takes the one that the page has reached, or the one it is told."""
+        self.stack.exec("printer", "sh", "-c", "ip link add eth9 type dummy && ip addr add 192.0.2.77/24 dev eth9"
+                                               " && ip link set eth9 up")
+        try:
+            info = self.do("check")["info"]
+            self.assertEqual({self.stack.printer_ip, "192.0.2.77"}, set(info["wired"]))
+            self.assertEqual([], info["problems"])
+            # The server does not get there, so all stays as it is
+            job = self.do("install", options=dict(start=True, address="192.0.2.77"))
+            self.assertEqual("unreachable", job["error"]["code"])
+            self.assertEqual("ready", self.stack.info()["state"])
+            self.assertDone(self.do("install", options=dict(start=True, screen=False, ace=True)),
+                            "connect", "copy", "stop", "files", "settings", "start", "server", "klipper")
+            self.assertEqual(self.stack.printer_ip,
+                             json.loads(self.stack.printer("cat %s.config" % APP))["bind_address"])
+        finally:
+            self.stack.exec("printer", "ip", "link", "del", "eth9")
+
     def test_7_another_key(self):
         """As after a new installation of Rinkhals, or because another device has the address."""
         self.stack.exec("printer", "bash", "-c",

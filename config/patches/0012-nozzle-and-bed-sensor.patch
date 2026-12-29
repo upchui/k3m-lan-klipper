@@ -1,0 +1,26 @@
+Two values that were not right for this printer:
+- The nozzle that it comes with has 0.4 mm. Anycubic's own printer.cfg says so as well. Klipper's moves
+  do not depend on it here, because max_extrude_cross_section is set. The printer's screen shows it.
+- With min_temp: -200, Klipper takes the bed's sensor for a very cold bed when its cable is broken, and heats
+  with full power until verify_heater ends that. The nozzle had 0 already. Anycubic has -200 for both.
+
+--- a/config/printer_K3M.cfg
++++ b/config/printer_K3M.cfg
+@@ -218,7 +218,7 @@
+ microsteps: 16
+ full_steps_per_rotation:200
+ rotation_distance: 4.604715
+-nozzle_diameter: 0.6
++nozzle_diameter: 0.4
+ filament_diameter: 1.750
+ max_extrude_cross_section:50
+ heater_pin: nozzle_mcu:PB8
+@@ -233,7 +233,7 @@
+ heater_pin: PA0
+ sensor_type: Generic 3950
+ sensor_pin: PC0
+-min_temp: -200
++min_temp: 0
+ max_temp: 110
+ 
+ [tmc2209 stepper_x]

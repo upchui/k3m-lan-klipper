@@ -33,8 +33,8 @@ be exactly what has failed.
 
 - [ ] Plug in the USB network adapter and the cable. Give the adapter a fixed
       address in the router.
-- [ ] Turn Wi-Fi off on the printer. If both are in the same network, the printer
-      may send the tunnel's data over Wi-Fi, and the app refuses to start.
+- [ ] Turn Wi-Fi off on the printer: Network > WLAN on the touchscreen. The cable goes on working. If both
+      are in the same network, the printer may send the tunnel's data over Wi-Fi, and the app refuses to start.
 - [ ] With GoKlipper running, on your computer, in this repo:
 
       ssh root@PRINTER_IP sh -s < tools/probe-printer.sh > report.txt
@@ -49,6 +49,7 @@ be exactly what has failed.
 | a wired interface with state up and carrier 1 | wrong adapter or cable, see question 2 |
 | no two interfaces in the same network | switch Wi-Fi off, see question 7 |
 | no `MISSING` under socat and commands | stop, the app has to be changed |
+| the network adapter's port is not under "left the bus" | another adapter or port, see question 8. An ACE does so all the time |
 
 - [ ] Measure the network from the server for a few minutes:
       `ping -i 0.05 -c 6000 PRINTER_IP`. No loss, average below 5 ms, maximum
@@ -81,8 +82,12 @@ be exactly what has failed.
       go on without it: prints do not depend on it. See question 13 in the open questions.
 - [ ] In `klippy.log`, both MCUs are listed with their firmware version. **Write it
       down.** Search the log for `Unable to` and `error`.
-- [ ] Leave it connected for 30 minutes. It stays "ready", and in the `Stats` lines
-      of the log `bytes_retransmit` of both MCUs hardly grows.
+- [ ] Leave it connected for 30 minutes. It stays "ready". Then, on the server:
+
+          docker compose exec -T klipper python3 - < tools/read-log.py
+
+      An answer of the MCUs takes 2 to 5 ms, and seconds in which something was sent again are rare. On one
+      printer it was 36 of 7313 seconds in the good hours, and 80 of 378 in the two prints that failed.
 - [ ] On the printer, `top` shows how busy the CPU is without `gklib`. See question
       3 in the open questions.
 
@@ -90,9 +95,9 @@ be exactly what has failed.
 
 Printer at room temperature. Everything has to be plausible:
 
-- [ ] Nozzle and bed show room temperature, a few degrees apart at most. A bed
-      sensor that is not connected shows a very low value. **Klipper does not stop
-      for it**, because the K3M config allows down to -200 °C.
+- [ ] Nozzle and bed show room temperature, a few degrees apart at most. When a sensor is
+      not connected, Klipper stops with "ADC out of range". An update changes that in the
+      `printer.cfg` of an older installation too, but have a look: `min_temp` in `[heater_bed]` has to be 0, not -200.
 - [ ] Touch the bed with your hand: its value rises a little.
 - [ ] `QUERY_ENDSTOPS` in the console: X, Y and Z are open.
 - [ ] `QUERY_PROBE`: open.
@@ -150,15 +155,13 @@ listen.
 
 - [ ] `PROBE_ACCURACY` in the middle of the bed: standard deviation below 0.01 mm.
       Compare with GoKlipper if you can.
-- [ ] `BED_MESH_CALIBRATE`: the shape looks like your bed, without single peaks.
+- [ ] `BED_MESH_CALIBRATE`: the shape looks like your bed, without single peaks. Klipper measures a point
+      again when two samples differ too much. `tools/read-log.py` counts them, see question 6.
 - [ ] Set the Z offset. The one in the config belongs to another printer, so start
       too high and come closer during the first layer.
-- [ ] The skew correction in the config is another printer's as well. It is
-      small, but remove or measure it before you print parts that have to fit.
-- [ ] Check `nozzle_diameter` in `[extruder]`: the K3M config says 0.6.
+- [ ] `nozzle_diameter` in `[extruder]` is the one of your nozzle. The config says 0.4, before 2026-12-30 it said 0.6.
 - [ ] Print a small part from a plain spool, ACE off. Stay with it to the end.
-- [ ] After the print: no `Timer too close` in `klippy.log`, and
-      `bytes_retransmit` has hardly grown.
+- [ ] After the print, `tools/read-log.py` again: no `Timer too close`, and hardly anything sent again.
 
 From here on nobody has to stand next to it, but the socket has to be in reach.
 
@@ -182,4 +185,5 @@ With an ACE 2 Pro, which has never been tried on a real printer so far, also:
 ## 8. The large print
 
 - [ ] Print the file that failed with GoKlipper.
-- [ ] Keep `klippy.log`, whatever happens. It answers most questions.
+- [ ] Keep `klippy.log`, whatever happens. It answers most questions, and `tools/read-log.py` sums it up without
+      names of files and addresses.

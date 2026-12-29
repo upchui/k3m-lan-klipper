@@ -16,6 +16,8 @@ mkdir -p /userdata/wifi
 printf 'network={\\n ssid="Smith Family"\\n psk="correct horse"\\n}\\n' > /userdata/wifi/wpa.conf
 printf '[mcu]\\nserial: /dev/ttyS3\\nbaud: 576000\\n[extruder]\\nstep_pin: PA0\\n[mcu nozzle_mcu]\\nserial: /dev/ttyS0\\n' \
     > /userdata/app/gk/printer_data/config/printer.generated.cfg
+printf 'mcu-"v1.4.2"\\nnozzle_mcu-"v1.4.2"\\nmcu-"v1.4.2"\\n' > /tmp/mcu_info.txt
+touch /userdata/app/gk/wifi_off.flag
 """
 # A process whose command line has everything in it
 LEAK = """
@@ -48,8 +50,10 @@ class Probe(unittest.TestCase):
         for line in ("model id: 20026 (K3M", "firmware: 2.5.3.4", "rinkhals: 20261214_01_test",
                      "socat version 1.7.4.4", "range: yes", "setsockopt-listen: yes",
                      "eth0: wired", "no two interfaces in the same network",
-                     "[mcu nozzle_mcu]", "serial: /dev/ttyS0", "(done)"):
+                     "[mcu nozzle_mcu]", "serial: /dev/ttyS0", 'nozzle_mcu-"v1.4.2"',
+                     "Wi-Fi on the touchscreen: off", "left the bus", "(done)"):
             self.assertTrue(any(line in l for l in lines), line)
+        self.assertEqual(1, lines.count('mcu-"v1.4.2"'))
         self.assertEqual([], [l for l in lines if "step_pin" in l or "MISSING" in l])
 
     def test_port_users(self):
