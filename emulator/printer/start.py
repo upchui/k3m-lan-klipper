@@ -281,7 +281,8 @@ class Printer:
         """Starts the computer again when it wants that, and looks at its outputs."""
         beep, tunnel, looked = None, -99, 0     # when
         while True:
-            await asyncio.sleep(0.2)
+            # The beeps of an installation take 0.5 seconds, the longest tone of Rinkhals' tune 0.28
+            await asyncio.sleep(0.2 if self.installing.done() else 0.05)
             if self.tunnel.packets():
                 tunnel = time.monotonic()
             if not self.status["power"]:
@@ -309,7 +310,7 @@ class Printer:
             if state["buzzer"]:
                 beep = beep or self.clock.now()
             elif beep:
-                if self.clock.now() - beep > 0.3:
+                if self.clock.now() - beep > 0.38:
                     self.signals.put_nowait("beep")
                 beep = None
             if time.monotonic() - looked > 2:
@@ -377,6 +378,17 @@ class Printer:
                 await asyncio.sleep(2)      # the printer has to notice that it was away
             await self.set_usb(bool(plugged or files) and not self.status["stick"])
 
+    async def heard(self):
+        """The next signal of the printer. "silence" if there is none for so long that it must have
+        got lost: watch() only looks now and then."""
+        since = self.clock.now()
+        while self.clock.now() - since < 300:
+            try:
+                return await asyncio.wait_for(self.signals.get(), 5)
+            except asyncio.TimeoutError:
+                pass
+        return "silence"
+
     async def install(self):
         """What is missing on a new printer, one after the other."""
         done = STATE / "installed.json"
@@ -395,11 +407,11 @@ class Printer:
                 if self.status["usb"]:
                     await self.set_usb(False)
                 await self.plug_update(package)
-                heard = [await self.signals.get()]
+                heard = [await self.heard()]
                 while heard[-1] == "beep" and (end == "reboot" or len(heard) < 2):
-                    heard.append(await self.signals.get())
+                    heard.append(await self.heard())
                 if len(heard) < 2 or heard[-1] != end:
-                    log("this did not work, trying again")
+                    log("this did not work (%s), trying again" % ", ".join(heard))
                     if self.status["stick"]:
                         await self.unplug("stick")
                     continue

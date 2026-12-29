@@ -23,6 +23,7 @@ import os
 import pathlib
 import subprocess
 import time
+import traceback
 
 import emulator as emu
 from emulator import control, gcode, hardware, klipper, query, ready, wait
@@ -42,6 +43,8 @@ def heard(key, value):
     print(key + "=" + value)
 asyncio.run(ssh.Printer("printer", 22, "root", "rockchip").run(sys.argv[1], b"", heard))
 """
+LOGS = """tail -n 15 /tmp/90-lan-tunnel-k3m/tunnel.log | sed 's/^/tunnel=/'
+tail -n 15 /tmp/rinkhals/rinkhals.log | sed 's/^/rinkhals=/'"""
 # What the printer's own software says about the boxes, over its own Moonraker
 HUBS = """
 import json, urllib.request
@@ -70,6 +73,18 @@ def web(path, **data):
         return json.loads(emu.python("klipper", WEB, path, json.dumps(data) if data else ""))
     except (RuntimeError, ValueError):      # Moonraker starts, or there is no such thing
         return None
+
+
+def explain(error):
+    """All that is known about a failed step. Later it may be gone: the next one can start another printer."""
+    print("::group::More about it\n%s" % error)
+    for look in (lambda: emu.run("docker", "logs", "-t", "--tail", "40", emu.PROJECT + "-printer-1"),
+                 lambda: emu.python("klipper", SSH, LOGS)):
+        try:
+            print(look())
+        except (RuntimeError, SystemExit, subprocess.SubprocessError) as why:
+            print("cannot look: " + " ".join(str(why).split())[-300:])
+    print("::endgroup::", flush=True)
 
 
 def the_printer():
@@ -305,10 +320,12 @@ class Combination:
                 said = getattr(self, name)()
                 result = "ok"
             except (RuntimeError, AssertionError, SystemExit, subprocess.SubprocessError) as error:
-                said, result = " ".join(str(error).split())[:300] or type(error).__name__, "FAILED"
+                said, result, failure = " ".join(str(error).split())[:300] or type(error).__name__, "FAILED", error
             seconds = round(time.monotonic() - begun)
             note(name, dict(result=result, seconds=seconds, note=said))
             print("%-6s %-20s %4d s  %s" % (result, name, seconds, said or ""), flush=True)
+            if result != "ok":
+                explain("".join(traceback.format_exception(failure)))
             if result != "ok" and name in ("install", "takeover", "detection", "homing"):
                 break       # the rest would only fail too
             if result != "ok":
