@@ -106,6 +106,9 @@ report() {
     awk '/^\[/ { show = ($0 ~ /^\[mcu/) } show && /^(\[mcu|serial|baud|restart_method)/' \
         /userdata/app/gk/printer_data/config/printer.generated.cfg
 
+    title "Firmware of the MCUs, as GoKlipper has found it"
+    sort -u /tmp/mcu_info.txt
+
     title "Processes that matter for the tunnel"
     processes | grep -e gklib -e gkapi -e gkcam -e K3SysUi -e appCheck -e socat -e klippy \
         -e moonraker -e tunnel | grep -v -e 'sh -s' -e 'grep -e' -e '<masked>'
@@ -119,6 +122,9 @@ report() {
         [ -r "$dir/idVendor" ] || continue
         echo "${dir##*/} $(cat "$dir/idVendor"):$(cat "$dir/idProduct") $(cat "$dir/manufacturer") / $(cat "$dir/product"), $(cat "$dir/speed") Mbit/s"
     done
+    # An ACE does so every 3 seconds while nobody talks to it. A network adapter must not
+    echo "left the bus, as far as the kernel's log goes back, by port:"
+    dmesg | sed -n 's/.*\(usb [0-9.-]*\): USB disconnect.*/\1/p' | sort | uniq -c
 
     title "Network interfaces"
     for dir in /sys/class/net/*; do
@@ -132,6 +138,12 @@ report() {
     awk 'NR != 1 && $8 != "00000000" { n[$2 $8]++; names[$2 $8] = names[$2 $8] " " $1 }
         END { for (i in n) if (n[i] != 1) { print "SAME NETWORK on" names[i]; same = 1 }
               if (!same) print "no two interfaces in the same network" }' /proc/net/route
+    # What "Network > WLAN" on the touchscreen does. K3SysUi looks for it when the printer starts
+    if [ -e /userdata/app/gk/wifi_off.flag ]; then
+        echo "Wi-Fi on the touchscreen: off"
+    else
+        echo "Wi-Fi on the touchscreen: on"
+    fi
     ifconfig
 
     title "Drivers for USB network adapters in the kernel"

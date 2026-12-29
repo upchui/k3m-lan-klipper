@@ -124,6 +124,8 @@ class Config(unittest.TestCase):
                                "+ path: /opt/printer_data/gcodes"],
             "mcu": ["- serial : /dev/ttyGS0", "+ serial : /run/k3m/mcu"],
             "mcu nozzle_mcu": ["- serial : /dev/ttyGS1", "+ serial : /run/k3m/nozzle_mcu"],
+            "extruder": ["- nozzle_diameter: 0.6", "+ nozzle_diameter: 0.4"],
+            "heater_bed": ["- min_temp: -200", "+ min_temp: 0"],
             "color_purge": ["+ file: ~/printer_data/config/color_purge.json", "+ multiplier: 1.0"],
             "print_first_tool": [],
             "print_calibration": ["+ file: ~/printer_data/config/print_calibration.json"],
@@ -222,6 +224,27 @@ END
                     -d kobra.dict -d nozzle_mcu=kobra.dict 2>&1
                 echo "exit $?" """, input=cat(SIM, "/sim/reference/kobra.dict"))
         self.assertIn("\nexit 0", out[-3000:], out[-3000:])
+
+    def test_probing_waits_after_travel(self):
+        out = harness.run("docker", "run", "--rm", "-i", "--entrypoint", "/opt/venv/bin/python", KLIPPER, "-", input="""
+import sys, types
+sys.path.insert(0, "/opt/klipper/klippy")
+from extras.probe_ks1 import KS1ProbeEndstop
+waits, position = [], []
+toolhead = types.SimpleNamespace(get_position=lambda: list(position), dwell=waits.append)
+probe = KS1ProbeEndstop.__new__(KS1ProbeEndstop)
+probe.printer = types.SimpleNamespace(lookup_object=lambda name: toolhead)
+probe.homing_helper = types.SimpleNamespace(clear_trigger_positions=lambda: None)
+probe.travel_settle_time, probe.last_xy, probe.stow_on_each_sample = 0.7, None, False
+probe._enable_probe = probe._check_pre_triggered = lambda: None
+probe.start_probe_session(None)
+# Two samples at a point, the second one after a retract, then the next point
+for position[:] in (10., 10., 4., 0.), (10.00001, 10., 2., 0.), (60., 10., 4., 0.), (60., 10., 2., 0.), (60., 60., 4., 0.):
+    probe._probe_prepare()
+    print(len(waits), end=" ")
+print(set(waits))
+""")
+        self.assertEqual("1 1 2 2 3 {0.7}", out.strip())
 
     def updated(self, change):
         """An old server with changes of its owner starts with this image: what is there then"""

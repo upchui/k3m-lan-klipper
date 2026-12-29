@@ -120,9 +120,9 @@ switch "Look for an ACE Pro or ACE 2 Pro" off on the page "Setup" and install ag
 `.env` if the printer was not set up there.
 
 With the ACE off, nobody talks to it, so it keeps leaving and rejoining the
-printer's USB bus every few seconds. For the tunnel that is harmless. Whether it
-disturbs a USB network adapter on the same bus is an
-[open question](../docs/open-questions.md#8-does-the-ace-disturb-the-usb-network-adapter).
+printer's USB bus every few seconds. For the tunnel that is harmless. In emulation it does not
+disturb a USB network adapter on the same bus either, and
+[this is how to test yours](../docs/open-questions.md#8-does-the-ace-disturb-the-usb-network-adapter).
 If it does, unplug the ACE while you do not use it.
 
 ## Fallback: cable to the server

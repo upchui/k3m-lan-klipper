@@ -1,0 +1,46 @@
+Probing waits after travel, until the head is at rest.
+
+The leveling sensor feels a change of force, not a force. On a printer, 37 of 137 points of two bed
+meshes had to be measured again. In 27 of them the first sample was wrong, right after the travel to the
+point: up to 0.45 mm too low, so the nozzle had pressed into the bed. GoKlipper starts to probe 1.0 s after
+the travel, this driver did after 0.3 s. Whether that is the reason is question 6 of
+docs/open-questions.md.
+
+"travel_settle_time: 0" in [probe_ks1] is as before.
+
+Applies to Kobra-S1/ACEPRO, see versions.env for the commit.
+
+--- a/extras/probe_ks1.py
++++ b/extras/probe_ks1.py
+@@ -26,6 +26,12 @@
+         # enabling involves a 500ms settle dwell.
+         self.stow_on_each_sample = config.getboolean(
+             'deactivate_on_each_sample', False)
++        # The strain gauge reacts to a change of force. Let it settle after
++        # travel in X and Y: GoKlipper starts to probe 1.0 s after it, and
++        # this driver would after 0.3 s
++        self.travel_settle_time = config.getfloat(
++            'travel_settle_time', 0.7, minval=0.)
++        self.last_xy = None
+         # Create an "endstop" object to handle the probe pin
+         ppins = self.printer.lookup_object('pins')
+         self.mcu_endstop = ppins.setup_pin('endstop', config.get('pin'))
+@@ -89,11 +95,18 @@
+ 
+     def start_probe_session(self, gcmd):
+         self.homing_helper.clear_trigger_positions()
++        self.last_xy = None
+         if not self.stow_on_each_sample:
+             self.multi = 'FIRST'
+         return self
+ 
+     def _probe_prepare(self):
++        toolhead = self.printer.lookup_object('toolhead')
++        xy = toolhead.get_position()[:2]
++        if self.last_xy is None or max(
++                abs(a - b) for a, b in zip(xy, self.last_xy)) > 0.1:
++            toolhead.dwell(self.travel_settle_time)
++        self.last_xy = xy
+         if self.multi == 'OFF' or self.multi == 'FIRST':
+             self._enable_probe()
+             if self.multi == 'FIRST':
