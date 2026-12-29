@@ -224,20 +224,26 @@ def app_is(version):
 
 
 class Job:
+    offers = None       # what watch.py has found, for update.py
+
     def __init__(self, action, printer, options, lock, seen):
         self.action, self.printer, self.options, self.lock, self.seen = action, printer, options, lock, seen
         self.saved = bool(printer and access.password_for(printer.host, printer.port, printer.user))
         self.steps, self.info, self.error, self.running = [], None, None, True
         self.id = secrets.token_hex(4)      # so that a browser tells the result of a job only once
+        self.memory = {}                    # for update.py
 
     def show(self):
         return {"id": self.id, "action": self.action, "steps": self.steps, "info": self.info, "error": self.error,
-                "running": self.running}
+                "parts": self.options.get("parts", []) if self.action == "update" else [], "running": self.running}
 
-    def step(self, name):
+    def step(self, name, detail=""):
         if self.steps:
             self.steps[-1]["done"] = True
-        self.steps.append({"name": name, "done": False, "notes": []})
+        self.steps.append({"name": name, "detail": detail, "done": False, "notes": []})
+
+    def progress(self, percent):
+        self.steps[-1]["percent"] = percent
 
     def note(self, code, detail=""):
         """Something that is not as it should be, but does not stop the job."""
@@ -256,8 +262,9 @@ class Job:
         finally:
             self.printer, self.running = None, False    # nobody needs the password any more
 
-    async def remote(self, name, *arguments, before=b""):
-        return await on_the_printer(self.printer, name, *arguments, before=before, step=self.step)
+    async def remote(self, name, *arguments, before=b"", quiet=False):
+        return await on_the_printer(self.printer, name, *arguments, before=before,
+                                    step=(lambda name: None) if quiet else self.step)
 
     async def look(self):
         """Fills self.info."""
@@ -293,7 +300,11 @@ class Job:
         access.store(self.printer.host, self.printer.port, self.printer.user, self.printer.password)
         self.seen(self.info)
 
-    settings = staticmethod(read_settings)
+    # For update.py
+    settings, script = staticmethod(read_settings), staticmethod(script)
+
+    async def versions(self):
+        self.seen(await read_versions(self.printer))
 
     async def install(self):
         self.step("connect")
@@ -301,7 +312,7 @@ class Job:
         await self.put_app()
 
     async def update(self):
-        await update.run(self, klipper_state)
+        await update.run(self, klipper_state, self.offers)
 
     async def put_app(self):
         """After look()"""
@@ -440,7 +451,7 @@ class Job:
 class Setup:
     def __init__(self):
         self.job = None
-        self.watch = watch.Watch(app_version(), klipper_state, read_versions)
+        self.watch = watch.Watch(app_version(), klipper_state, read_versions, update.PARTS)
 
     def seen(self, info):
         """What a job knows about the printer with the saved login. None: there is none any more."""
@@ -494,8 +505,17 @@ class Setup:
             password = password or access.password_for(host, int(port), user)
             printer = ssh.Printer(host, int(port), user, password)
         self.job = Job(action, printer, request.get("options") or {}, self.watch.lock, self.seen)
+        self.job.offers = self.watch.state["offers"]
         self.task = asyncio.create_task(self.job.run())
         return {"job": self.job.show()}
+
+    def go_on(self):
+        """With an update that this program did not finish before it was ended."""
+        login, before = access.load(), update.interrupted()
+        if login and before:
+            self.job = Job("update", ssh.Printer(**login), before["options"], self.watch.lock, self.seen)
+            self.job.id, self.job.memory, self.job.steps = before["id"], before["memory"], before["steps"]
+            self.task = asyncio.create_task(self.job.run())
 
     async def serve(self, reader, writer):
         try:
@@ -519,6 +539,7 @@ async def main():
     with contextlib.suppress(OSError, ValueError, KeyError):
         app_is(json.loads(VERSIONS.read_text())["printer"])     # this image may have a newer app
     setup = Setup()
+    setup.go_on()
     server = await asyncio.start_unix_server(setup.serve, SOCKET)
     await asyncio.gather(server.serve_forever(), setup.watch.run())
 

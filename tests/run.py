@@ -39,6 +39,7 @@ PARALLEL = [(test_stack.EndToEnd.__name__, load(test_stack.EndToEnd)),
             (test_log.Log.__name__, load(test_log.Log)),
             (test_updates.Decide.__name__, load(test_updates.Decide)),
             (test_updates.Look.__name__, load(test_updates.Look)),
+            ("Updates", load(test_updates.Install)),
             (test_config.Busy.__name__, load(test_config.Busy)),
             (test_config.Flow.__name__, load(test_config.Flow)),
             (test_config.Config.__name__, load(test_config.Config))]
@@ -46,7 +47,7 @@ PARALLEL += [("App", unittest.TestSuite([test])) for test in load(test_app.App)]
 ALONE = [(test_stack.Network.__name__, load(test_stack.Network))]
 # About how long the slow ones take, to make parts of the same length
 SECONDS = {"Screen": 650, "Ace2": 410, "Ace": 315, "Interruption": 260, "Model": 255, "Restart": 170,
-           "Network": 145, "Mainsail": 70, "Setup": 60, "EndToEnd": 40, "Config": 10, "App": 7}
+           "Network": 145, "Mainsail": 70, "Setup": 140, "Updates": 120, "EndToEnd": 40, "Config": 10, "App": 7}
 
 # A class that is missing above would never run, and nobody would notice
 FOUND = sum(unittest.defaultTestLoader.loadTestsFromModule(module).countTestCases() for module in (

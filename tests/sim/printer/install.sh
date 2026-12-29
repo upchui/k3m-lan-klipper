@@ -17,6 +17,9 @@ done
 # shellcheck disable=SC2016
 printf '#!/bin/sh\n/sim/busybox ps "$@" | cut -c 1-79\n' > ./ps
 chmod +x ./ps
+# Ends the container. With PRINTER_RESTART=always it starts again
+printf '#!/bin/sh\nkill 1\n' > ./reboot
+chmod +x ./reboot
 ln -s /sim/busybox-sh ash
 ln -s /sim/busybox-sh sh
 ln -s "$(command -v jq)" "$(command -v socat)" "$(command -v python3)" "$(command -v unzip)" .

@@ -275,7 +275,11 @@ Vue.createApp({
                 const lines = [t.offerFrom.replace('{}', parts.map(([title, name]) => title.replace('{}', installed[name])).join(', '))];
                 if (kind === 'test') lines.push(t.offerTest);
                 if (firmware && rinkhals) lines.push(t.offerBoth.replace('{}', rinkhals.version));
+                const names = parts.map(([, name]) => name);
                 list.push({
+                    skipped: this.updates.skipped.printer === parts.map(([, , { version }]) => version).reverse().join(' '),
+                    parts: names.every((name) => this.updates.parts.includes(name))
+                        && Object.fromEntries(names.map((name) => [name, window.k3mUpdate.part(name, offer, installed)])),
                     title: parts.map(([title, , { version }]) => title.replace('{}', version)).join(' + '), test: kind === 'test', lines,
                     changes: parts.filter(([, , { changes }]) => changes).map(([title, , { version, changes }]) =>
                         [t.changes.replace('{}', title.replace('{}', version)), changes])

@@ -1,16 +1,20 @@
-"""Which update is offered, and when the server looks for one. Without a printer and without Docker."""
+"""Which update is offered, and when the server looks for one: without a printer and without Docker. And how
+a package gets onto the printer, with small ones made here. The real ones are tried in the emulator, see matrix.py."""
 import asyncio
+import json
 import pathlib
 import sys
 import tempfile
 import time
 import unittest
+import urllib.request
 from unittest import mock
 
 import harness
 
 sys.path.insert(0, str(harness.ROOT / "docker/klipper/setup"))
 import access       # noqa: E402
+import packages     # noqa: E402
 import versions     # noqa: E402
 import watch        # noqa: E402
 from ssh import SetupError  # noqa: E402
@@ -176,6 +180,192 @@ class Look(unittest.TestCase):
             self.assertIsNone(self.look())
         self.assertEqual("OSError", self.watch.show()["lists_error"])
         self.assertTrue(self.watch.due(601))
+
+    def test_packages_only_come_from_known_servers(self):
+        packages.check_address("https://github.com/rinkhals-community/Rinkhals/a.swu")
+        for url in ("http://github.com/a", "https://github.com.example.org/a", "https://example.org/a",
+                    "https://github.com:8443/a", "https://github.com@example.org/a", "file:///etc/passwd"):
+            with self.assertRaises(SetupError, msg=url):
+                packages.check_address(url)
+
+
+# As the one of Rinkhals does it. SECONDS: enough time to disturb it
+UPDATE_RINKHALS = """#!/bin/sh
+USB_PATH="/mnt/udisk"
+new=/useremain/update_swu
+version=$(cat $new/.version)
+mkdir -p /useremain/rinkhals/$version
+sleep SECONDS
+cp -r $new/rinkhals/. /useremain/rinkhals/$version
+echo $version > /useremain/rinkhals/$version/.version
+echo $version > /useremain/rinkhals/.version
+echo "rebooting..."
+reboot
+"""
+BLOCK = b"# Rinkhals/begin\n# Rinkhals/end\n"
+RINKHALS = "/useremain/rinkhals/"
+
+
+class Install(unittest.TestCase):
+    """One printer for all tests: each goes on from where the one before has stopped."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.stack = harness.Stack("updates", 219, START_APP=0, KNOWN_PRINTER="", PRINTER_RESTART="always")
+        cls.addClassCleanup(cls.stack.down)
+        cls.stack.up("printer", "klipper", "moonraker", "mainsail")
+        port = harness.run("docker", "port", cls.stack.project + "-mainsail-1", "80")
+        cls.url = "http://" + port.split("\n")[0]
+        cls.tools = cls.stack.exec("printer", "cat", RINKHALS + "test/tools.sh").encode()
+        cls.stack.put_files("printer", "/userdata/app/gk", {"start.sh": BLOCK, "restart_k3c.sh": BLOCK})
+        # An own password, which has to survive
+        cls.stack.exec("printer", "sh", "-c", "echo root:my-own-7 | PATH=/usr/sbin:/usr/bin:/sbin:/bin chpasswd")
+        cls.wait(lambda: "settings" in cls.ask(), "the page")
+        login = dict(host=cls.stack.printer_ip, user="root", password="my-own-7", port=22)
+        cls.run_job("save", **login)
+        cls.run_job("install", options=dict(start=True, screen=False, ace=False), **login)
+
+    @classmethod
+    def wait(cls, condition, what, seconds=120):
+        end = time.monotonic() + seconds
+        while True:
+            try:
+                if found := condition():
+                    return found
+            except (OSError, ValueError, RuntimeError):    # it is starting
+                pass
+            if time.monotonic() > end:
+                raise RuntimeError("this does not happen: %s\n%s" % (what, cls.stack.compose("logs", "--tail", "40", "klipper")))
+            time.sleep(0.2)
+
+    @classmethod
+    def ask(cls, **request):
+        request = urllib.request.Request(
+            cls.url + "/server/k3m/setup", json.dumps(request).encode() if request else None,
+            {"Content-Type": "application/json"})
+        with urllib.request.urlopen(request, timeout=60) as reply:
+            return json.load(reply)["result"]
+
+    @classmethod
+    def end(cls):
+        return cls.wait(lambda: (job := cls.ask()["job"]) and not job["running"] and job, "the end of the job", 200)
+
+    @classmethod
+    def run_job(cls, action, **request):
+        reply = cls.ask(action=action, **request)
+        if "error" in reply:
+            return reply
+        job = cls.end()
+        if action != "update" and job["error"]:
+            raise RuntimeError(job)
+        return job
+
+    def rinkhals(self, version, seconds=0, **changes):
+        files = {"update.sh": UPDATE_RINKHALS.replace("SECONDS", str(seconds)).encode(), ".version": version.encode(),
+                 "start.sh.patch": BLOCK, "rinkhals/tools.sh": self.tools,
+                 "rinkhals/etc/shadow": b"root:from-the-package:1::::::\nbin:*:1::::::\n",
+                 "rinkhals/usr/local/etc/dropbear/.keep": b""}
+        return harness.swu(dict(files, **changes))
+
+    def offer(self, version, package, test=False, firmwares=("2.5.3.4",)):
+        """Rinkhals has released this one, and the server has seen it."""
+        self.stack.lists({name: b"" for name in firmwares}, {version: (list(firmwares), package)})
+        self.ask(action="look")
+        updates = self.wait(lambda: not (now := self.ask()["updates"])["looking"] and now, "the end of the look")
+        self.assertEqual((None, None), (updates["error"], updates["lists_error"]))
+        self.assertEqual(version, updates["offers"]["test" if test else "stable"]["rinkhals"]["version"])
+
+    def start(self, version, test=False):
+        return self.ask(action="update", options=dict(parts=["rinkhals"], versions={"rinkhals": version}, test=test))
+
+    def installed(self):
+        return self.stack.printer(". %s.current/tools.sh; echo $RINKHALS_VERSION" % RINKHALS).strip()
+
+    def files(self):
+        return self.stack.printer("find /useremain /userdata -type f ! -path '*/.k3m-update/*' | sort | while read -r f;"
+                                  " do md5sum \"$f\"; done")
+
+    def step(self, name):
+        """Waits until the update is there."""
+        self.wait(lambda: self.ask()["job"]["steps"][-1]["name"] == name, name, 60)
+
+    def test_1_rinkhals(self):
+        self.offer("20270101_01", self.rinkhals("20270101_01"))
+        self.assertEqual("changed_offer", self.error("20270102_01"))
+        before = self.stack.printer("grep ^root: /etc/shadow")
+        job = self.start("20270101_01")["job"]
+        self.assertEqual("busy", self.ask(action="look")["error"]["code"])
+        job = self.end()
+        self.assertIsNone(job["error"], job)
+        names = [step["name"] for step in job["steps"]]
+        self.assertEqual(["connect", "load", "stop", "send"], names[:4])
+        self.assertEqual(["verify", "tunnel", "klipper"], names[-3:])
+        self.assertEqual("20270101_01", self.installed())
+        self.assertEqual("20270101_01", self.ask()["updates"]["installed"]["rinkhals"])
+        self.assertIsNone(self.ask()["updates"]["offers"]["stable"])
+        # The password is still the printer's own one, and the others in the file are the package's
+        self.assertEqual(before + "bin:*:1::::::\n", self.stack.printer("cat %s.current/etc/shadow" % RINKHALS))
+        self.assertEqual("ready", self.stack.info()["state"])
+        # Nothing is left of it
+        self.assertEqual("", self.stack.printer("ls -d /useremain/.k3m-update /useremain/update_swu 2> /dev/null || true"))
+        self.assertEqual("", self.stack.exec("klipper", "sh", "-c",
+                                             "ls -d /opt/printer_data/run/packages /run/k3m/updating 2> /dev/null || true"))
+        self.assertNotIn("my-own-7", self.stack.compose("logs"))
+
+    def error(self, version, **how):
+        reply = self.start(version, **how)
+        return (reply.get("error") or self.end()["error"])["code"]
+
+    def test_2_what_cannot_work_changes_nothing(self):
+        version, good = "20270201_01_test", self.rinkhals("20270201_01_test")
+        before = self.files()
+        self.offer(version, good, test=True)
+        # Another file than the one that was announced
+        self.stack.put_files("klipper", "/tmp/lists/github.com", {version + ".swu": good[:-1] + b"x"})
+        self.assertEqual("damaged", self.error(version, test=True))
+        self.assertEqual("changed_offer", self.error(version))       # a test release needs to be named as one
+        self.stack.put_files("klipper", "/tmp/lists/github.com", {version + ".swu": good})
+        # Too little space
+        self.stack.printer("cd /printer/bin; mv df df.real; printf '#!/bin/sh\\necho a; echo a 1 1 400000 1 /\\n' > df; chmod +x df")
+        self.assertEqual("package_space", self.error(version, test=True))
+        self.stack.printer("cd /printer/bin; mv df.real df")
+        # A script that would restart the printer in the middle of it, another content, and no package at all
+        for code, package in (
+                ("package_script", self.rinkhals(version, **{"update.sh": b"#!/bin/sh\nsleep 1 && reboot\n"})),
+                ("package_version", self.rinkhals("20270201_02")), ("package_unpack", b"nothing")):
+            with self.subTest(code):
+                self.offer(version, package, test=True)
+                self.assertEqual(code, self.error(version, test=True))
+                # The tunnel was closed for it, and is open again
+                self.assertEqual("ready", self.stack.info()["state"])
+        self.assertEqual(before, self.files())
+        self.assertEqual("20270101_01", self.installed())
+
+    def test_3_the_server_ends_and_the_network_is_gone(self):
+        """The printer goes on alone, and so does the server when it is back."""
+        self.offer("20270301_01", self.rinkhals("20270301_01", seconds=12))
+        self.start("20270301_01")
+        self.step("package_install")
+        before = self.ask()["job"]["id"]
+        self.stack.exec("printer", "sh", "-c", "/usr/sbin/ip link set eth0 down; (sleep 6; /usr/sbin/ip link set eth0 up) &")
+        self.stack.compose("restart", "-t", "1", "klipper")
+        job = self.end()
+        self.assertEqual((None, before), (job["error"], job["id"]), job)
+        self.assertEqual("20270301_01", self.installed())
+        self.stack.wait_state("ready")
+
+    def test_4_power_loss(self):
+        """In the middle of the installation. The earlier release starts, and it is done once more."""
+        self.offer("20270401_01", self.rinkhals("20270401_01", seconds=5))
+        self.start("20270401_01")
+        self.step("package_install")
+        harness.run("docker", "kill", self.stack.project + "-printer-1")
+        harness.run("docker", "start", self.stack.project + "-printer-1")
+        self.assertEqual("20270301_01", self.installed())
+        job = self.end()
+        self.assertIsNone(job["error"], job)
+        self.assertIn("again", [step["name"] for step in job["steps"]])
+        self.assertEqual("20270401_01", self.installed())
 
 
 if __name__ == "__main__":

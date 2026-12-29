@@ -16,9 +16,13 @@ import urllib.request
 RAW = "https://raw.githubusercontent.com/rinkhals-community/"
 FIRMWARES = RAW + "Rinkhals.Firmwares/refs/heads/main/manifests-anycubic/manifest-%s.json"
 RELEASES = "https://api.github.com/repos/rinkhals-community/Rinkhals/releases?per_page=30"
+# The project of Rinkhals has copies of Anycubic's packages for this model
+MIRROR = "https://rinkhals.firmwareforge.org/firmware/Kobra%%203%%20Max/K3M_%s.swu"
 SUPPORTED = RAW + "Rinkhals/%s/files/3-rinkhals/manifest.json"
 # Rinkhals has no release for the Kobra 3 Max V2 yet, so there is nothing to offer for it
 PACKAGES = {"K3M": "update-k3m.swu"}
+# With these, Klipper's config and the touchscreen were tried, in emulation or on a printer
+TRIED = {"K3M": ("2.5.2.8", "2.5.3.4")}
 # "20261214_01" and "20261214_01_test". Others, like "..._patcher_test", are for a special purpose
 TAG = re.compile(r"(\d{8})_(\d{2})(_test)?")
 VERSION = re.compile(r"\d+(\.\d+){1,5}")
@@ -109,7 +113,7 @@ def look(model, installed, known=None):
         return [], []
     known = {} if known is None else known
     firmwares = [{"version": str(f["version"]), "changes": str(f.get("changes") or "").strip(), "md5": str(f["md5"]).lower(),
-                  "url": str(f["url"])} for f in json.loads(get(FIRMWARES % model.lower()))["firmwares"]
+                  "url": str(f["url"]), "tried": str(f["version"]) in TRIED[model]} for f in json.loads(get(FIRMWARES % model.lower()))["firmwares"]
                  if model in f.get("supported_models", [model])]
     releases = []
     for entry in json.loads(get(RELEASES)):

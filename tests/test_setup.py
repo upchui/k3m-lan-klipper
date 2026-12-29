@@ -76,26 +76,9 @@ class Setup(unittest.TestCase):
         return self.stack.exec("klipper", "sh", "-c", script)
 
     def lists(self):
-        """What Anycubic and Rinkhals have released, in this test."""
-        files = {
-            "raw.githubusercontent.com/rinkhals-community/Rinkhals.Firmwares/refs/heads/main/manifests-anycubic/"
-            "manifest-k3m.json": {"firmwares": [
-                {"version": version, "changes": "better", "md5": "0" * 32, "url": "https://example.org/a.swu",
-                 "supported_models": ["K3M"]} for version in ("2.5.3.4", "2.5.4.0")]},
-            "api.github.com/repos/rinkhals-community/Rinkhals/releases": [
-                {"tag_name": tag, "draft": False, "prerelease": tag.endswith("test"), "body": "new",
-                 "assets": [{"name": "update-k3m.swu", "size": 9, "digest": "sha256:" + "1" * 64,
-                             "browser_download_url": "https://example.org/r.swu"}]}
-                for tag in ("20270101_01_test", "20261214_01_test")]}
-        for tag, firmwares in {"20270101_01_test": ["2.5.3.4", "2.5.4.0"], "20261214_01_test": ["2.5.3.4"]}.items():
-            files["raw.githubusercontent.com/rinkhals-community/Rinkhals/%s/files/3-rinkhals/manifest.json" % tag] = {
-                "supported_models": {"K3M": firmwares}}
-        for name, content in files.items():
-            self.stack.exec("klipper", "python", "-c", "import pathlib, sys; p = pathlib.Path(sys.argv[1]);"
-                            " p.parent.mkdir(parents=True, exist_ok=True); p.write_text(sys.argv[2])",
-                            "/tmp/lists/" + name, json.dumps(content))
-        self.stack.exec("klipper", "sh", "-c",
-                        "python -m http.server -b 127.0.0.1 -d /tmp/lists 18099 > /dev/null 2>&1 &")
+        self.stack.lists(
+            {"2.5.3.4": b"", "2.5.4.0": b""},
+            {"20270101_01_test": (["2.5.3.4", "2.5.4.0"], b""), "20261214_01_test": (["2.5.3.4"], b"")})
 
     def updates(self):
         """What the server knows, once it does not look any more."""

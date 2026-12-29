@@ -9,9 +9,14 @@ window.k3mUpdate = (() => {
         plan: {
             check: 'The server checks that nothing prints and that the heaters are off.',
             app: 'The new tunnel app is put on the printer. All its settings stay.',
-            appTunnel: 'The connection to Klipper is closed for that, and opened again.'
+            appTunnel: 'The connection to Klipper is closed for that, and opened again.',
+            load: 'The server loads and checks the package.', tunnel: 'The tunnel is closed, and the printer\'s own software takes over.',
+            rinkhals: 'Rinkhals is installed, and the printer restarts. Your SSH password stays.',
+            end: 'The server looks at the versions, and opens the tunnel again if it was open.'
         },
         test: 'This needs a test release of Rinkhals, which may have faults.',
+        power: 'Do not switch the printer off until this is done. Keep a USB stick ready, in case it does not come back: docs/rollback.md says how.',
+        noPrint: 'Do not start a print on the touchscreen until then. The bed has to be clear.',
         testAsk: 'I know that this is a test release',
         login: 'The server needs the login of the printer for that. Save it once on the page "Setup".',
         setup: 'To the page "Setup"', details: 'More on the page "Setup"',
@@ -20,9 +25,27 @@ window.k3mUpdate = (() => {
         steps: {
             connect: 'Connect and look around', rinkhals: 'Wait until Rinkhals has started', cable: 'Connect through the cable',
             copy: 'Copy the tunnel app', stop: 'Close the tunnel, GoKlipper takes over', files: 'Put the app in place',
-            settings: 'Set the app', start: 'Open the tunnel', server: 'Set the server', klipper: 'Klipper connects to the printer'
+            settings: 'Set the app', start: 'Open the tunnel', server: 'Set the server', klipper: 'Klipper connects to the printer',
+            load: 'Load and check the package: {}', send: 'Send the package to the printer: {}', package_check: 'The printer checks the package: {}',
+            package_unpack: 'Unpack: {}', package_idle: 'Look whether the printer is idle', package_install: 'Install: {}', package_verify: 'Check the installation: {}',
+            restart: 'The printer restarts', again: 'The printer was off in between, so once more: {}', verify: 'Check the versions', tunnel: 'Open the tunnel'
         },
         errors: {
+            changed_offer: 'There is something newer by now. Load the page again.',
+            host_not_allowed: 'The package would come from an unknown server: {}. Nothing was changed.', no_checksum: 'There is no checksum for this package ({}), so it is not installed.',
+            damaged: 'The package is damaged ({}). Nothing was changed.', download: 'The package cannot be loaded: {}. Nothing was changed.',
+            server_space: 'The server has too little free space for the package ({} MB).',
+            package_space: 'The printer has too little free space: {}. Delete old print files. Nothing was changed.',
+            package_transfer: 'The package did not arrive as it was sent. Nothing was changed.', package_unpack: 'The package cannot be unpacked. Nothing was changed.',
+            package_version: 'The printer does not have the version that it should have: {}', package_script: 'The script in this package is not like the ones that are known, so it is not started. Nothing was changed.',
+            package_password: 'The SSH password cannot be taken along. Nothing was changed.', package_printing: 'Somebody has started a print on the printer. Nothing was changed by this step.',
+            package_heating: 'A heater of the printer is on. Nothing was changed by this step.', package_no_goklipper: 'The printer\'s own software does not answer. Nothing was changed by this step.',
+            package_install: 'The installation has stopped ({}). The printer has kept the version from before.',
+            package_block: 'Do not switch the printer off! Rinkhals would not start after that. Get help with this message, see docs/rollback.md.',
+            package_power: 'The printer went off during the installation, twice. See docs/rollback.md.',
+            not_begun: 'The installation did not begin. Nothing was changed.', copy: 'The package does not get onto the printer.',
+            lost: 'The printer has not answered for 20 minutes. If the installation had begun, it goes on without the server. See docs/rollback.md.',
+            no_return: 'The printer does not come back after the restart. Switch it off and on once. If that does not help, see docs/rollback.md.',
             printing: 'Something is printing. Try again when it is done.', heating: 'A heater is on. Switch it off first.',
             no_goklipper: 'The printer\'s own software does not answer, so nobody knows whether it prints. Wait a minute, or switch the printer off and on.',
             no_login: 'No login is saved.', no_app: 'The tunnel app is not on this printer.', busy: 'Something else is still running.',
@@ -41,9 +64,14 @@ window.k3mUpdate = (() => {
         plan: {
             check: 'Der Server prüft, dass nichts druckt und die Heizungen aus sind.',
             app: 'Die neue Tunnel-App kommt auf den Drucker. Alle Einstellungen bleiben.',
-            appTunnel: 'Die Verbindung zu Klipper wird dafür geschlossen und danach wieder geöffnet.'
+            appTunnel: 'Die Verbindung zu Klipper wird dafür geschlossen und danach wieder geöffnet.',
+            load: 'Der Server lädt das Paket und prüft es.', tunnel: 'Der Tunnel wird geschlossen, die eigene Software des Druckers übernimmt.',
+            rinkhals: 'Rinkhals wird installiert, und der Drucker startet neu. Dein SSH-Passwort bleibt.',
+            end: 'Der Server sieht nach, welche Versionen nun da sind, und öffnet den Tunnel wieder, wenn er offen war.'
         },
         test: 'Das geht nur mit einem Test-Release von Rinkhals, das Fehler haben kann.',
+        power: 'Schalte den Drucker nicht aus, bis das fertig ist. Leg einen USB-Stick bereit, falls er nicht wiederkommt: docs/rollback.md erklärt den Weg.',
+        noPrint: 'Starte bis dahin keinen Druck am Touchscreen. Das Druckbett muss frei sein.',
         testAsk: 'Mir ist klar, dass das ein Test-Release ist',
         login: 'Dafür braucht der Server den Zugang zum Drucker. Speichere ihn einmal auf der Seite „Setup“.',
         setup: 'Zur Seite „Setup“', details: 'Mehr auf der Seite „Setup“',
@@ -52,9 +80,27 @@ window.k3mUpdate = (() => {
         steps: {
             connect: 'Verbinden und umsehen', rinkhals: 'Warten, bis Rinkhals gestartet ist', cable: 'Über das Kabel verbinden',
             copy: 'Tunnel-App kopieren', stop: 'Tunnel schließen, GoKlipper übernimmt', files: 'App einsetzen',
-            settings: 'App einstellen', start: 'Tunnel öffnen', server: 'Server einstellen', klipper: 'Klipper verbindet sich mit dem Drucker'
+            settings: 'App einstellen', start: 'Tunnel öffnen', server: 'Server einstellen', klipper: 'Klipper verbindet sich mit dem Drucker',
+            load: 'Paket laden und prüfen: {}', send: 'Paket zum Drucker übertragen: {}', package_check: 'Der Drucker prüft das Paket: {}',
+            package_unpack: 'Entpacken: {}', package_idle: 'Nachsehen, ob der Drucker frei ist', package_install: 'Installieren: {}', package_verify: 'Installation prüfen: {}',
+            restart: 'Der Drucker startet neu', again: 'Der Drucker war zwischendurch aus, deshalb noch einmal: {}', verify: 'Versionen prüfen', tunnel: 'Tunnel öffnen'
         },
         errors: {
+            changed_offer: 'Inzwischen gibt es etwas Neueres. Lade die Seite neu.',
+            host_not_allowed: 'Das Paket käme von einem unbekannten Server: {}. Es wurde nichts geändert.', no_checksum: 'Für dieses Paket gibt es keine Prüfsumme ({}), deshalb wird es nicht installiert.',
+            damaged: 'Das Paket ist beschädigt ({}). Es wurde nichts geändert.', download: 'Das Paket lässt sich nicht laden: {}. Es wurde nichts geändert.',
+            server_space: 'Auf dem Server ist zu wenig Platz für das Paket ({} MB).',
+            package_space: 'Auf dem Drucker ist zu wenig Platz: {}. Lösche alte Druckdateien. Es wurde nichts geändert.',
+            package_transfer: 'Das Paket ist nicht so angekommen, wie es gesendet wurde. Es wurde nichts geändert.', package_unpack: 'Das Paket lässt sich nicht entpacken. Es wurde nichts geändert.',
+            package_version: 'Der Drucker hat nicht die Version, die er haben sollte: {}', package_script: 'Das Skript in diesem Paket ist anders als die bekannten, deshalb wird es nicht gestartet. Es wurde nichts geändert.',
+            package_password: 'Das SSH-Passwort lässt sich nicht mitnehmen. Es wurde nichts geändert.', package_printing: 'Jemand hat am Drucker einen Druck gestartet. Dieser Schritt hat nichts geändert.',
+            package_heating: 'Eine Heizung des Druckers ist an. Dieser Schritt hat nichts geändert.', package_no_goklipper: 'Die eigene Software des Druckers antwortet nicht. Dieser Schritt hat nichts geändert.',
+            package_install: 'Die Installation wurde abgebrochen ({}). Der Drucker hat die Version von vorher behalten.',
+            package_block: 'Schalte den Drucker nicht aus! Rinkhals würde danach nicht mehr starten. Hol dir Hilfe mit dieser Meldung, siehe docs/rollback.md.',
+            package_power: 'Der Drucker ging während der Installation zweimal aus. Siehe docs/rollback.md.',
+            not_begun: 'Die Installation hat nicht begonnen. Es wurde nichts geändert.', copy: 'Das Paket kommt nicht auf den Drucker.',
+            lost: 'Der Drucker antwortet seit 20 Minuten nicht. Hatte die Installation begonnen, läuft sie ohne den Server weiter. Siehe docs/rollback.md.',
+            no_return: 'Der Drucker kommt nach dem Neustart nicht wieder. Schalte ihn einmal aus und ein. Hilft das nicht, siehe docs/rollback.md.',
             printing: 'Es wird gerade gedruckt. Versuch es danach noch einmal.', heating: 'Eine Heizung ist an. Schalte sie zuerst aus.',
             no_goklipper: 'Die eigene Software des Druckers antwortet nicht. Deshalb ist nicht klar, ob er druckt. Warte eine Minute, oder schalte den Drucker aus und wieder ein.',
             no_login: 'Es ist kein Zugang gespeichert.', no_app: 'Die Tunnel-App ist nicht auf diesem Drucker.', busy: 'Es läuft noch etwas anderes.',
@@ -120,11 +166,14 @@ window.k3mUpdate = (() => {
 
     // What will happen, one line for each step
     function plan(parts) {
-        const lines = [T.plan.check];
-        if (parts.app) lines.push(`${T.plan.app} ${T.plan.appTunnel}`);
+        const lines = [T.plan.check], packages = ['rinkhals', 'firmware'].filter((name) => parts[name]);
+        if (packages.length) lines.push(T.plan.load);
+        if (parts.app) lines.push(packages.length ? T.plan.app : `${T.plan.app} ${T.plan.appTunnel}`);
+        if (packages.length) lines.push(T.plan.tunnel, ...packages.map((name) => T.plan[name]), T.plan.end);
         return lines;
     }
-    const warnings = () => [];
+    // names: the parts that this update has
+    const warnings = (names) => names.some((name) => name !== 'app') ? [T.power, T.noPrint] : [];
 
     // offer: { parts: { app, rinkhals, firmware: { now, newest, changes } }, test, saved, later, skip }
     function open(offer) {
@@ -156,7 +205,7 @@ window.k3mUpdate = (() => {
         const button = (text, action) => action && make('button', { textContent: text, onclick: () => { close(); action(); } });
         show(make('h2', { textContent: T.title }), make('table', {}, ...rows), ...changes,
             make('h3', { textContent: T.order }), make('ol', {}, ...plan(parts).map((textContent) => make('li', { textContent }))),
-            ...warnings(parts).map((textContent) => make('p', { className: 'warn', textContent })),
+            ...warnings(names).map((textContent) => make('p', { className: 'warn', textContent })),
             offer.test && make('p', { className: 'warn' }, T.test, make('br'), make('label', {}, known, ' ', T.testAsk)),
             !offer.saved && make('p', { className: 'warn', textContent: T.login }), problem,
             buttons(offer.saved ? start : Object.assign(setupLink(T.setup), { className: 'main' }),
@@ -188,11 +237,12 @@ window.k3mUpdate = (() => {
         const notes = job.steps.flatMap((step) => step.notes);
         show(make('h2', { textContent: running ? T.running : error ? T.failed : T.done }),
             make('ol', {}, ...job.steps.map((step) => make('li', {
-                className: state(step), textContent: fill(T.steps[step.name] || step.name, step.detail)
+                className: state(step), textContent: fill(T.steps[step.name] || step.name, T.parts[step.detail] || step.detail)
+                    + (step.percent && !step.done ? ` (${step.percent} %)` : '')
             }))),
             ...notes.map((note) => make('p', { className: 'warn', textContent: errorText(note) })),
             running && lost && make('p', { className: 'warn', textContent: T.lost }),
-            ...(running ? warnings({}, job) : []).map((textContent) => make('p', { className: 'warn', textContent })),
+            ...(running ? warnings(job.parts || []) : []).map((textContent) => make('p', { className: 'warn', textContent })),
             error && make('p', { className: 'bad', textContent: errorText(error) }),
             buttons(running ? make('button', { textContent: T.hide, onclick: () => { hide(); close(); } })
                 : make('button', { className: 'main', textContent: T.close, onclick: () => { localStorage.setItem(SEEN, job.id); close(); } }),
@@ -207,5 +257,8 @@ window.k3mUpdate = (() => {
         return true;
     }
 
-    return { open, resume, isOpen, ask };
+    // One line of a dialog, from what docker/klipper/setup/versions.py says
+    const part = (name, offer, installed) => ({ ...offer[name], now: installed[name], newest: offer[name].version });
+
+    return { open, resume, isOpen, ask, part };
 })();
