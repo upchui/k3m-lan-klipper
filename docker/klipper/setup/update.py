@@ -20,7 +20,7 @@ from ssh import SetupError
 
 LOCK = pathlib.Path("/run/k3m/updating")
 MEMORY = pathlib.Path("/opt/printer_data/run/update-job.json")
-PARTS = "app", "rinkhals"      # what can be updated, in this order
+PARTS = "app", "rinkhals", "firmware"      # what can be updated, in this order
 IDLE = "", "standby", "complete", "cancelled", "error"      # as in __main__.py
 WORK = "/useremain/.k3m-update"
 # Unpacked, both packages need three to five times their size on the way. The rest is what has to stay free
@@ -29,6 +29,10 @@ SPACE_KB, TIMES = 500000, 5
 NO_ANSWER = "unreachable", "refused", "ssh", "timeout", "script", "no_rinkhals"
 PATIENCE = 1200     # seconds without any answer
 RESTART = 900       # until SSH is back
+# After an error the tunnel is opened again if it was open, but not after these: GoKlipper is at work, or
+# nobody knows how the printer is
+LEAVE = ("package_printing", "package_heating", "package_incomplete", "package_block", "package_power",
+         "package_no_goklipper", "no_goklipper", "lost", "no_return", "hostkey", "password")
 
 
 @contextlib.contextmanager
@@ -207,9 +211,7 @@ async def run(job, klipper_state, offers):
         try:
             await steps(job, klipper_state, offers)
         except SetupError as error:
-            # Nothing has changed yet: then it is as before again. Not if GoKlipper is at work
-            if job.memory.get("stopped") and not job.memory.get("changed") and error.code not in (
-                    "package_printing", "package_heating", "lost"):
+            if job.memory.get("stopped") and job.memory["tunnel"] and error.code not in LEAVE:
                 with contextlib.suppress(SetupError):
                     await reopen(job)
             raise
@@ -259,7 +261,6 @@ async def steps(job, klipper_state, offers):
             await job.remote("tunnel-stop.sh", quiet=True)
         await install(job, kind, package)
         memory["done"].append(kind)
-        memory["changed"] = True
         keep(job)
     if parts:
         job.step("verify")

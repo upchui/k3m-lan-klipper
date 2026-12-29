@@ -67,7 +67,43 @@ differently with the touchscreen, or have other MCU firmware. Mainsail has to sa
 
 ## How much space does it take?
 
-A package has 150 MB. Unpacked in the usual way, it needs its own size again, then the content (323 MB) and the images of the
-system (286 MB). In emulation, `/useremain` had about 700 MB less than afterwards while the update ran, and the package came on top of
-that. Between two looks it may have been more.
-"500 MB free, plus the package" is not enough for that, so the update has to unpack without intermediate files, or ask for more.
+Unpacked in the usual way, a firmware package of 150 MB needs its own size again, then the content (323 MB) and the images of
+the system (286 MB). Rinkhals' package has 75 MB, and its content of 330 MB lies there twice for a while. Rinkhals' own script
+refuses to work with less than 500 MB. So the update here unpacks without a second copy, deletes the package right after
+that, and asks for 500 MB plus five times the size of the packages: about 900 MB for Rinkhals and 1.6 GB for both.
+
+# How the update works
+
+`docker/klipper/setup/update.py` on the server, `package.sh` on the printer.
+
+1. **Look:** nothing prints, the heaters are off, the tunnel app is there. Whether the bed is clear, only you can see.
+2. **Load** the packages onto the server, only from the addresses in `packages.py`, and only over HTTPS. Rinkhals' package is checked
+   with the SHA256 from GitHub, Anycubic's with the MD5 from Rinkhals' list, as there is no other. If Anycubic does not have it any more, it comes from
+   the collection of the Rinkhals project, with the same MD5. Then: is there enough space on the printer?
+3. **The tunnel app**, if it is outdated.
+4. **Close the tunnel**, and wait until GoKlipper answers. If it does not, all ends here.
+5. **Rinkhals**, if it is needed. The package goes to the printer and is checked there again. From here on `package.sh` works alone, and
+   writes what it does into a file, which the server reads. The packages' own script does the work, but without its restart. The new
+   release gets the printer's own SSH password and host key before it is copied. Then the printer restarts, and the
+   server waits for SSH and the version.
+6. **The firmware** in the same way. The new start files get Rinkhals' start block *before* they replace the old ones, so there
+   is no moment without it. Afterwards the version, the programs and the block are compared. If something is missing, the
+   printer is not restarted, and the dialog says so.
+7. **Open the tunnel** again if it was open.
+
+What protects it:
+
+- **No print:** Klipper starts none until the end. GoKlipper ends right before something is changed, after one more look
+  whether it prints. Until then somebody at the touchscreen can still start a print. Then that step ends without a change.
+- **The server or the network is gone:** the server has written down what it was doing, and goes on when it is back.
+- **The power is gone:** the step is done once more when the printer is back. See
+  [rollback.md](rollback.md#after-an-update-of-rinkhals-or-the-firmware) for what can be left behind.
+- **Another script than the known ones** in a package, one that would restart the printer in the middle for example, is not started.
+- **The V2** gets no updates, until Rinkhals has a release for it.
+
+| Tried | How |
+|---|---|
+| Both updates in one go, with the tunnel app, and the cable pulled during the transfer and the installation | in emulation, with the real packages: `tests/emulator_update.py` |
+| Power lost while the firmware is installed | in emulation, `tests/emulator_update.py power` |
+| Damaged package, too little space, another script, restart of the server, power loss | in simulation, with small packages: `tests/test_updates.py` |
+| A real printer | **not yet** |
