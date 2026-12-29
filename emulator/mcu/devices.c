@@ -22,8 +22,8 @@ static const struct model models[] = {
         .name = "K3M", .world_size = sizeof(struct world),
         .gauge = 600000, .flow_force = 10000,
         // About 60 W: 5 C/s when cold, 300 C with some reserve
-        .nozzle_heat = 5, .nozzle_loss = 0.012, .nozzle_fan = 0.006,
-        .bed_heat = 0.6, .bed_loss = 0.0035,
+        .nozzle = { .heat = 5, .loss = 0.012, .fan = 0.006 },
+        .bed = { .heat = 0.6, .loss = 0.0035 },
     },
     // Where each value comes from is in docs/k3m-v2.md, "The emulated V2"
     {
@@ -33,9 +33,10 @@ static const struct model models[] = {
         .gauge = 600000 * 1200. / 2000, .flow_force = 10000 * 1200. / 2000,
         // GoKlipper reckons with (T - 140) * expansion_factor / 80
         .nozzle_growth = 0.045 / 80,
-        // With these, the calibration of the PID values finds those of the firmware
-        .nozzle_heat = 5.43, .nozzle_loss = 0.0062, .nozzle_fan = 0.0031, .nozzle_delay = 2.2,
-        .bed_heat = 0.319, .bed_loss = 0.0013, .bed_delay = 6.3,
+        // With these, a calibration finds about the PID values of the firmware, and with those it gets hot
+        // and stays hot as a real Kobra 3 Max does
+        .nozzle = { .heat = 5.43, .loss = 0.0069, .fan = 0.0035, .delay = 1.2, .lag = 2 },
+        .bed = { .heat = 0.319, .loss = 0.0013, .delay = 3.5, .lag = 4 },
         .knife = 471.2,
     },
 };
@@ -121,12 +122,13 @@ struct accel {
     uint32_t fifo_taken;
 };
 
-// Changes of a heater that its sensor does not feel yet
+// Changes of a heater that have not reached its sensor yet
 #define LATE_CHANGES 4096
 struct late {
     struct { uint64_t at; int on; } change[LATE_CHANGES];
     uint32_t first, next;
-    int on;                 // what the sensor feels
+    int on;                 // what has
+    double around;          // the temperature that the sensor follows, 0: not known yet
 };
 
 struct board {
@@ -530,32 +532,36 @@ nozzle_ohms(double temp)
 }
 
 static void
-warm(struct heater *h, int on, double dt, double rate, double loss)
+warm(double *temp, int on, double dt, double rate, double loss)
 {
     // Exact for a constant input, so it stays stable after a long pause
     double end = 25 + (on ? rate / loss : 0);
-    h->temp = end + (h->temp - end) * exp(-loss * dt);
+    *temp = end + (*temp - end) * exp(-loss * dt);
 }
 
 static void
-update_heater(struct board *b, uint64_t now, struct heater *h, double rate, double loss, double delay)
+update_heater(struct board *b, uint64_t now, struct heater *h, const struct heating *m)
 {
     double dt = (now - b->last_heat) / b->freq;
-    if (!delay) {
-        warm(h, h->on, dt, rate, loss);
+    double loss = m->loss + m->fan * world->part_fan;
+    if (!m->delay) {
+        warm(&h->temp, h->on, dt, m->heat, loss);
     } else {
-        // The temperature is the one at the sensor. The heat needs some time to get there
+        // The heat needs some time to get to the sensor, and the sensor needs some to follow
         struct late *l = &b->late;
-        uint64_t from = b->last_heat, late = delay * b->freq;
+        uint64_t from = b->last_heat, late = m->delay * b->freq;
+        if (!l->around)
+            l->around = h->temp;
         for (; l->first != l->next; l->first++) {
             uint64_t at = l->change[l->first % LATE_CHANGES].at + late;
             if (at > now)
                 break;
-            warm(h, l->on, (at - from) / b->freq, rate, loss);
+            warm(&l->around, l->on, (at - from) / b->freq, m->heat, loss);
             from = at;
             l->on = l->change[l->first % LATE_CHANGES].on;
         }
-        warm(h, l->on, (now - from) / b->freq, rate, loss);
+        warm(&l->around, l->on, (now - from) / b->freq, m->heat, loss);
+        h->temp += (l->around - h->temp) * (1 - exp(-dt / m->lag));
     }
     h->duty += (h->on - h->duty) * (1 - exp(-dt / 0.5));
     if (h->on)
@@ -566,10 +572,9 @@ static void
 update_heat(struct board *b, uint64_t now)
 {
     if (b->is_nozzle)
-        update_heater(b, now, &world->nozzle, model->nozzle_heat,
-                      model->nozzle_loss + model->nozzle_fan * world->part_fan, model->nozzle_delay);
+        update_heater(b, now, &world->nozzle, &model->nozzle);
     else
-        update_heater(b, now, &world->bed, model->bed_heat, model->bed_loss, model->bed_delay);
+        update_heater(b, now, &world->bed, &model->bed);
     b->last_heat = now;
 }
 
@@ -578,7 +583,7 @@ switch_heater(struct board *b, uint64_t now, struct heater *h, int on)
 {
     struct late *l = &b->late;
     update_heat(b, now);
-    if (on != h->on && (b->is_nozzle ? model->nozzle_delay : model->bed_delay)) {
+    if (on != h->on && (b->is_nozzle ? model->nozzle : model->bed).delay) {
         if (l->next - l->first == LATE_CHANGES) // no room: the oldest one a little early
             l->on = l->change[l->first++ % LATE_CHANGES].on;
         l->change[l->next % LATE_CHANGES].at = now;
