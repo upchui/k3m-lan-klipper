@@ -124,6 +124,8 @@ class Config(unittest.TestCase):
                                "+ path: /opt/printer_data/gcodes"],
             "mcu": ["- serial : /dev/ttyGS0", "+ serial : /run/k3m/mcu"],
             "mcu nozzle_mcu": ["- serial : /dev/ttyGS1", "+ serial : /run/k3m/nozzle_mcu"],
+            "extruder": ["- nozzle_diameter: 0.6", "+ nozzle_diameter: 0.4"],
+            "heater_bed": ["- min_temp: -200", "+ min_temp: 0"],
             "color_purge": ["+ file: ~/printer_data/config/color_purge.json", "+ multiplier: 1.0"],
             "print_first_tool": [],
             "print_calibration": ["+ file: ~/printer_data/config/print_calibration.json"],

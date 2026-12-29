@@ -123,7 +123,7 @@ report() {
         echo "${dir##*/} $(cat "$dir/idVendor"):$(cat "$dir/idProduct") $(cat "$dir/manufacturer") / $(cat "$dir/product"), $(cat "$dir/speed") Mbit/s"
     done
     # An ACE does so every 3 seconds while nobody talks to it. A network adapter must not
-    echo "left the bus since the printer was switched on, by port:"
+    echo "left the bus, as far as the kernel's log goes back, by port:"
     dmesg | sed -n 's/.*\(usb [0-9.-]*\): USB disconnect.*/\1/p' | sort | uniq -c
 
     title "Network interfaces"
