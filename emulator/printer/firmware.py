@@ -21,8 +21,12 @@ MODELS = {"K3M": "Kobra 3 Max", "K3MV2": "Kobra 3 Max V2"}
 MODEL = os.environ.get("PRINTER_MODEL") or "K3M"
 if MODEL not in MODELS:
     raise SystemExit("PRINTER_MODEL is %s, but has to be one of: %s" % (MODEL, ", ".join(MODELS)))
-# Everything of one model is apart from that of the other
-FOLDER = pathlib.Path("/firmware" if MODEL == "K3M" else "/firmware-" + MODEL.lower())
+# "old": a printer with an earlier firmware and Rinkhals, to try updates. It is one more printer
+START = os.environ.get("PRINTER_START") or ""
+if START not in ("", "old") or START and MODEL != "K3M":
+    raise SystemExit("PRINTER_START is %s, but has to be empty, or \"old\" for a K3M" % START)
+# Everything of one printer is apart from that of the others
+FOLDER = pathlib.Path("/firmware" if MODEL == "K3M" else "/firmware-" + MODEL.lower()) / START
 LOCAL = pathlib.Path("/local")
 # What Rinkhals' pull request changes for the V2: {in the package: in the repository}
 RINKHALS_V2 = {"update.sh": "files/update.sh", **{"rinkhals/" + name: "files/3-rinkhals/" + name for name in (
@@ -49,6 +53,11 @@ def blkdevparts():
 def offset(partition):
     names = [name for name, _ in PARTITIONS]
     return sum(size for _, size in PARTITIONS[:names.index(partition)]) << 10
+
+
+def number(partition):
+    """As in /dev/mmcblk0p..."""
+    return [name for name, _ in PARTITIONS].index(partition) + 1
 
 
 def checksum(path):
@@ -213,7 +222,8 @@ def build(swu, target):
 def main():
     target = FOLDER
     target.mkdir(parents=True, exist_ok=True)
-    rinkhals = os.environ["EMULATOR_RINKHALS_URL"], os.environ["EMULATOR_RINKHALS_SHA256"]
+    old = "EMULATOR_OLD_" if START else "EMULATOR_"
+    rinkhals = os.environ[old + "RINKHALS_URL"], os.environ[old + "RINKHALS_SHA256"]
     if MODEL == "K3M":
         download(*rinkhals, target / "rinkhals.swu")
     elif not (target / "rinkhals.swu").exists():
@@ -226,7 +236,7 @@ def main():
     if (target / "emmc.img").exists():
         return
     swu = target / "firmware.swu"
-    name = "EMULATOR_FIRMWARE_" if MODEL == "K3M" else "EMULATOR_%s_FIRMWARE_" % MODEL
+    name = old + "FIRMWARE_" if MODEL == "K3M" else "EMULATOR_%s_FIRMWARE_" % MODEL
     download(os.environ[name + "URL"], os.environ[name + "SHA256"], swu)
     print("Building the printer's storage", flush=True)
     build(swu, target)

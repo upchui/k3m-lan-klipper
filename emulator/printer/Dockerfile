@@ -22,8 +22,8 @@ RUN cd .. \
 RUN ../configure --target-list=arm-softmmu --without-default-features --without-default-devices \
         --with-devices-arm=k3m --enable-tcg --enable-vnc --enable-pixman --enable-usb-redir \
         --enable-fdt=system --enable-tools --disable-docs \
- && nice ninja -j4 qemu-system-arm qemu-img \
- && strip qemu-system-arm qemu-img
+ && nice ninja -j4 qemu-system-arm qemu-img qemu-io \
+ && strip qemu-system-arm qemu-img qemu-io
 
 FROM ${PYTHON_RUN_IMAGE} AS mcu
 RUN apt-get update \
@@ -47,7 +47,7 @@ RUN apt-get update \
     device-tree-compiler e2fsprogs iproute2 libfdt1 libglib2.0-0t64 libpixman-1-0 \
     libunicorn2t64 libusbredirparser1t64 mtools tini unzip zip zlib1g \
  && rm -rf /var/lib/apt/lists/*
-COPY --from=qemu /qemu/build/qemu-system-arm /qemu/build/qemu-img /usr/local/bin/
+COPY --from=qemu /qemu/build/qemu-system-arm /qemu/build/qemu-img /qemu/build/qemu-io /usr/local/bin/
 COPY --from=qemu /qemu/pc-bios/keymaps/en-us /usr/local/share/qemu/keymaps/
 COPY --from=mcu /mcu /emulator/
 COPY --from=app /app.swu /emulator/

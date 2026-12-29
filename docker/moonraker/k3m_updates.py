@@ -1,13 +1,16 @@
 """Moonraker component for the banner in Mainsail: is there something newer than what runs here?
 
-Two things can be old. The images on this server: the newest ones that GitHub has built and
-tested are compared with the commit that these were made from. And the app on the printer: the
+Two things are compared here. The images on this server: the newest ones that GitHub has built and
+tested with the commit that these were made from. And the app on the printer: the
 container klipper writes down which version is there and which one it has, see
 docker/klipper/screen/store.py. It also says when an update could not put its new parts into the
 owner's config, see docker/klipper/config_update.py.
 
+The firmware of the printer and Rinkhals are looked up by the container klipper, see
+docker/klipper/setup/watch.py. This passes on what it has found.
+
 GitHub is asked without a login, and gets nothing but the question. "check_for_updates: False"
-below [k3m_updates] in moonraker-custom.conf turns that off.
+below [k3m_updates] in moonraker-custom.conf turns all of that off.
 """
 from __future__ import annotations
 
@@ -26,6 +29,8 @@ LIST = "application/vnd.oci.image.index.v1+json, application/vnd.docker.distribu
 IMAGE_TYPE = "application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json"
 APP = pathlib.Path("/opt/printer_data/run/printer-app.json")
 CONFIG = pathlib.Path("/opt/printer_data/run/config-update.json")   # from config_update.py
+PRINTER = pathlib.Path("/opt/printer_data/run/updates.json")        # from watch.py
+WANTED = pathlib.Path("/opt/printer_data/run/check-for-updates")    # for watch.py
 HOURS = 6
 AGAIN = 600     # seconds, after no answer
 
@@ -44,6 +49,7 @@ class K3mUpdates:
         self.newest, self.asked = None, None
         self.lock = asyncio.Lock()
         self.server.register_endpoint("/server/k3m/updates", ["GET"], self.answer)
+        WANTED.write_text("01"[self.wanted] + "\n")
 
     async def look(self):
         """The commit that the newest image was made from. It is in the settings of the image, as
@@ -86,8 +92,14 @@ class K3mUpdates:
             config = json.loads(await asyncio.to_thread(CONFIG.read_text))
         except (OSError, ValueError):
             config = {}
+        try:
+            found = json.loads(await asyncio.to_thread(PRINTER.read_text))
+            printer = {name: found[name] for name in ("installed", "checked", "error", "offers", "skipped", "saved", "parts")}
+        except (OSError, ValueError, KeyError, TypeError):
+            printer = None
         return {
             "config": config,       # {file: lines that do not fit}
+            "printer": printer,
             "server": {"now": self.now[:7], "newest": (self.newest or "")[:7],
                        "update": bool(self.now and self.newest and self.now != self.newest)},
             "app": dict(app, update=bool(app["now"] and older(app["now"], app["newest"])))}

@@ -27,6 +27,9 @@ fi
 dropbear -F -E -P /run/dropbear.pid -r /sim/ssh_key &
 
 export PATH=/printer/bin
+# After "reboot", see install.sh: /tmp is empty then, and the Rinkhals that was installed last starts
+rm -rf /tmp/unix_uds1 /tmp/90-lan-tunnel-k3m
+[ ! -e /useremain/rinkhals/.version ] || ln -sfn "$(cat /useremain/rinkhals/.version)" /useremain/rinkhals/.current
 cd /userdata/app/gk
 ./gklib -a /tmp/unix_uds1 rinkhals_gklib.cfg &
 
