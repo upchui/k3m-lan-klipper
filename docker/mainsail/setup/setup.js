@@ -33,7 +33,9 @@ const EN = {
     offerFrom: 'Installed: {}',
     offerBoth: 'Rinkhals {} goes first, because yours does not know the new firmware.',
     offerTest: 'This only works with a test release of Rinkhals, which may have faults.',
-    offerAppHow: 'Press "Check the printer", then "Install again with these settings".',
+    offerSettings: 'All settings stay.',
+    skipped: 'You have skipped this version, so Mainsail does not ask.',
+    updateNow: 'Update now', updateTest: 'Install the test',
     changes: 'What is new in {}',
     found: 'Your printer',
     settings: 'Settings',
@@ -67,7 +69,7 @@ const EN = {
     heaters: { extruder: 'Nozzle', heater_bed: 'Bed' },
     pidLine: '{name}: {printer} instead of {server}',
     versions: { rinkhals: 'This was tested with Rinkhals {}. Yours is another version.', firmware: 'This was tested with firmware {}. Yours is another version.' },
-    actions: { check: 'Checking', save: 'Saving', install: 'Installation', remove: 'Uninstalling', forget: 'Forgetting' },
+    actions: { check: 'Checking', save: 'Saving', update: 'Update', install: 'Installation', remove: 'Uninstalling', forget: 'Forgetting' },
     steps: {
         connect: 'Connect and look around', save: 'Save the login', rinkhals: 'Wait until Rinkhals has started', cable: 'Connect through the cable', copy: 'Copy the app', stop: 'Close the tunnel, GoKlipper takes over',
         files: 'Put the app in place', settings: 'Set the app', start: 'Stop GoKlipper and open the tunnel', server: 'Set the server',
@@ -133,7 +135,9 @@ const DE = {
     offerFrom: 'Installiert: {}',
     offerBoth: 'Rinkhals {} kommt zuerst dran, weil deins die neue Firmware nicht kennt.',
     offerTest: 'Das geht nur mit einem Test-Release von Rinkhals, das Fehler haben kann.',
-    offerAppHow: 'Klick auf „Drucker prüfen“, dann auf „Mit diesen Einstellungen neu installieren“.',
+    offerSettings: 'Alle Einstellungen bleiben.',
+    skipped: 'Du hast diese Version übersprungen, deshalb fragt Mainsail nicht danach.',
+    updateNow: 'Jetzt aktualisieren', updateTest: 'Test installieren',
     changes: 'Was ist neu in {}',
     found: 'Dein Drucker',
     settings: 'Einstellungen',
@@ -167,7 +171,7 @@ const DE = {
     heaters: { extruder: 'Düse', heater_bed: 'Bett' },
     pidLine: '{name}: {printer} statt {server}',
     versions: { rinkhals: 'Getestet wurde mit Rinkhals {}. Deins hat eine andere Version.', firmware: 'Getestet wurde mit Firmware {}. Deine hat eine andere Version.' },
-    actions: { check: 'Prüfung', save: 'Speichern', install: 'Installation', remove: 'Deinstallation', forget: 'Vergessen' },
+    actions: { check: 'Prüfung', save: 'Speichern', update: 'Update', install: 'Installation', remove: 'Deinstallation', forget: 'Vergessen' },
     steps: {
         connect: 'Verbinden und umsehen', save: 'Zugang speichern', rinkhals: 'Warten, bis Rinkhals gestartet ist', cable: 'Über das Kabel verbinden', copy: 'App kopieren', stop: 'Tunnel schließen, GoKlipper übernimmt',
         files: 'App einsetzen', settings: 'App einstellen', start: 'GoKlipper anhalten und Tunnel öffnen', server: 'Server einstellen',
@@ -258,7 +262,10 @@ Vue.createApp({
             const { t, updates: { installed, offers, app } } = this;
             const list = [];
             if (this.appIsOld) {
-                list.push({ title: t.offerApp.replace('{}', app.newest), lines: [t.offerFrom.replace('{}', app.now), t.offerAppHow] });
+                list.push({
+                    title: t.offerApp.replace('{}', app.newest), lines: [t.offerFrom.replace('{}', app.now), t.offerSettings],
+                    skipped: this.updates.skipped.app === app.newest, parts: { app }
+                });
             }
             for (const [kind, offer] of Object.entries({ stable: offers.stable, test: offers.test })) {
                 if (!offer) continue;
@@ -354,6 +361,9 @@ Vue.createApp({
             }
             this.sending = false;
         },
+        update({ parts, test }) {
+            window.k3mUpdate.open({ parts, test, saved: true });
+        },
         install() {
             if (!this.options.start || confirm(this.t.installAsk)) {
                 this.ask('install');
@@ -390,5 +400,6 @@ Vue.createApp({
         document.documentElement.lang = this.t === DE ? 'de' : 'en';
         document.title = this.t.title;
         this.keepLoading();
+        window.k3mUpdate.resume();
     }
 }).mount('#app');

@@ -325,6 +325,68 @@ class Setup(unittest.TestCase):
         finally:
             self.stack.exec("printer", "ip", "link", "del", "eth9")
 
+    def test_6b_update_the_app(self):
+        """One click, with the saved login. Everything stays as it is, with the tunnel on or off."""
+        def settings():
+            printer = self.stack.printer("cat %s.config; ls %s.enabled 2> /dev/null || true" % (APP, APP))
+            return json.loads(printer.split("}")[0] + "}"), self.enabled(), self.ask()["settings"], self.server(
+                "md5sum %sprinter.cfg" % CONFIG)
+
+        def outdated():
+            self.stack.printer("""cd %s; sed -i 's/"version": *"[^"]*"/"version": "0.1.0"/' app.json""" % APP)
+            self.ask(action="look")
+            updates = self.updates()
+            self.assertEqual("0.1.0", updates["app"]["now"], updates)
+            with urllib.request.urlopen(self.url + "/server/k3m/updates", timeout=60) as reply:
+                self.assertTrue(json.load(reply)["result"]["app"]["update"])
+
+        def update(**changes):
+            return self.do("update", options=dict(parts=["app"]), **changes)
+        self.assertEqual("no_login", update()["error"]["code"])
+        self.assertDone(self.do("save"), "connect", "save")
+        # Things that only this printer has
+        self.stack.printer(". /useremain/rinkhals/.current/tools.sh;"
+                           " set_app_property %s main_device /dev/ttyS3" % SOURCE.name)
+        before = settings()
+        key = self.server("cat /opt/printer_data/run/tunnel.key")
+        outdated()
+        job = update()
+        self.assertDone(job, "connect", "copy", "stop", "files", "settings", "start", "server", "klipper")
+        self.assertEqual(before, settings())
+        self.assertNotIn(key.strip(), json.dumps(job))
+        self.assertEqual("ready", self.stack.info()["state"])
+        self.assertEqual(self.ask()["version"], self.updates()["app"]["now"])
+
+        # The tunnel is off: it is found all the same, and stays off
+        self.assertDone(self.do("install", options=dict(screen=False, ace=True, autostart=True)),
+                        "connect", "copy", "stop", "files", "settings", "server")
+        before = settings()
+        outdated()
+        # Not while GoKlipper prints or heats
+        self.stack.printer("echo printing > /tmp/gklib.state")
+        self.assertEqual("printing", update()["error"]["code"])
+        self.stack.printer("rm /tmp/gklib.state; echo 60 > /tmp/gklib.target")
+        self.assertEqual("heating", update()["error"]["code"])
+        self.stack.printer("rm /tmp/gklib.target")
+        self.assertDone(update(), "connect", "copy", "files", "settings", "server")
+        self.assertEqual(before, settings())
+        self.assertIn("gklib", self.stack.printer("ps"))
+
+        # A version that nobody wants to hear of
+        self.ask(action="skip", versions={"app": "0.9.9", "other": 1})
+        self.assertEqual({"app": "0.9.9"}, self.ask()["updates"]["skipped"])
+        self.assertDone(self.do("install", options=dict(start=True, autostart=True, screen=False, ace=True)),
+                        "connect", "copy", "files", "settings", "start", "server", "klipper")
+
+    def test_6c_nothing_prints_during_an_update(self):
+        self.server("touch /run/k3m/updating")
+        with self.assertRaisesRegex(RuntimeError, "gets an update"):
+            self.stack.gcode("SDCARD_PRINT_FILE FILENAME=wait.gcode")
+        self.server("rm /run/k3m/updating")
+        self.stack.gcode("SDCARD_PRINT_FILE FILENAME=wait.gcode")
+        self.assertEqual("printing", self.do("update", options=dict(parts=["app"]))["error"]["code"])
+        self.stack.gcode("CANCEL_PRINT")
+
     def test_7_another_key(self):
         """As after a new installation of Rinkhals, or because another device has the address."""
         self.stack.exec("printer", "bash", "-c",

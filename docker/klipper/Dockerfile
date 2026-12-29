@@ -20,7 +20,8 @@ COPY docker/klipper/print_first_tool.py docker/klipper/print_calibration.py dock
      docker/klipper/wait-for-printer.patch \
      docker/klipper/cancel-while-preparing.patch docker/klipper/restart-after-stop.patch \
      docker/klipper/no-flash-advice.patch docker/klipper/keep-changed-variables.patch \
-     docker/klipper/printer-name.patch docker/klipper/settle-after-travel.patch /src/
+     docker/klipper/printer-name.patch docker/klipper/settle-after-travel.patch \
+    docker/klipper/no-print-during-update.patch /src/
 RUN mkdir -p /opt/klipper \
  && cp -r /src/klipper/klippy /src/klipper/COPYING /opt/klipper/ \
  && echo "$KLIPPER_VERSION" > /opt/klipper/klippy/.version \
@@ -35,6 +36,7 @@ RUN mkdir -p /opt/klipper \
  && patch -d /opt/klipper -p1 < /src/no-flash-advice.patch \
  && patch -d /opt/klipper -p1 < /src/keep-changed-variables.patch \
  && patch -d /opt/klipper -p1 < /src/printer-name.patch \
+ && patch -d /opt/klipper -p1 < /src/no-print-during-update.patch \
  && /opt/venv/bin/python /opt/klipper/klippy/chelper/__init__.py \
  && /opt/venv/bin/python -m compileall -q /opt/klipper/klippy
 COPY config/ /src/config/

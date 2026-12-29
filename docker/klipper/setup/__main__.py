@@ -11,6 +11,7 @@ connection from this container it sees that address.
 """
 import asyncio
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -30,6 +31,7 @@ from ssh import SetupError
 sys.path += "/usr/local/bin", "/opt/screen"
 import model        # noqa: E402
 import reconnect    # noqa: E402
+import update       # noqa: E402
 from boxes import temperature    # noqa: E402
 
 DATA = pathlib.Path("/opt/printer_data")
@@ -69,6 +71,14 @@ def write_settings(**changes):
     settings = dict(read_settings(), **changes)
     access.replace(SETTINGS, "# Written by the page \"Setup\". These go before the ones in .env.\n"
                    + "".join("%s=%s\n" % setting for setting in settings.items()))
+
+
+def key_sum():
+    """As check.sh gets it from the printer's one."""
+    try:
+        return hashlib.md5(KEY.read_bytes().strip()).hexdigest()
+    except OSError:
+        return "none"
 
 
 def renew_lines():
@@ -218,9 +228,10 @@ class Job:
         self.action, self.printer, self.options, self.lock, self.seen = action, printer, options, lock, seen
         self.saved = bool(printer and access.password_for(printer.host, printer.port, printer.user))
         self.steps, self.info, self.error, self.running = [], None, None, True
+        self.id = secrets.token_hex(4)      # so that a browser tells the result of a job only once
 
     def show(self):
-        return {"action": self.action, "steps": self.steps, "info": self.info, "error": self.error,
+        return {"id": self.id, "action": self.action, "steps": self.steps, "info": self.info, "error": self.error,
                 "running": self.running}
 
     def step(self, name):
@@ -261,6 +272,7 @@ class Job:
         # The ones in the default config are someone else's. Others may be from a calibration here
         info["pid_foreign"] = bool(ours) and ours == pid_values(
             (model.DEFAULT / model.folder(info["model"]) / "printer.cfg").read_text())
+        info["ours"] = info.pop("key_sum", "") == key_sum()     # connected with this server
         info["spools"] = json.loads(info.get("spools", "{}"))
         info["problems"] = problems(info)
         info["untested"] = {name: version for name, version in TESTED.get(info["model"], {}).items()
@@ -281,9 +293,18 @@ class Job:
         access.store(self.printer.host, self.printer.port, self.printer.user, self.printer.password)
         self.seen(self.info)
 
+    settings = staticmethod(read_settings)
+
     async def install(self):
         self.step("connect")
         await self.look()
+        await self.put_app()
+
+    async def update(self):
+        await update.run(self, klipper_state)
+
+    async def put_app(self):
+        """After look()"""
         address = self.options.get("address") or ""
         if not address and len(self.info["wired"]) > 1:
             if self.info["reached"] not in self.info["wired"]:
@@ -310,12 +331,14 @@ class Job:
         if await self.printer.run("rm -rf %s && mkdir -p %s && tar -x -f - -C %s" % (new, new, new),
                                   app_package()):
             raise SetupError("copy")
-        await self.remote("install.sh", self.info["server"], address if len(self.info["wired"]) > 1 else "",
+        await self.remote("install.sh", self.info["server"], address if self.options.get("bind") or len(self.info["wired"]) > 1 else "",
                           "01"[bool(self.options.get("autostart"))], "01"[bool(self.options.get("start"))],
                           before=b"key=%s\n" % key.encode())
 
         self.step("server")
         access.replace(KEY, key + "\n", 0o600)
+        if self.options.get("keep_address"):
+            name = read_settings()["PRINTER_IP"] or name
         write_settings(PRINTER_IP=name, ACE_TUNNEL="01"[bool(self.options.get("ace"))],
                        SCREEN="01"[bool(self.options.get("screen", True))])
         model.prepare(self.info["model"])
@@ -434,7 +457,10 @@ class Setup:
                     "problem": model.problem(),
                     "klipper": await asyncio.to_thread(klipper_state), "job": self.job and self.job.show(),
                     "login": access.show(), "updates": self.watch.show()}
-        if action not in ("check", "save", "install", "remove", "forget", "look"):
+        if action == "skip":
+            self.watch.skip(request.get("versions"))
+            return {"updates": self.watch.show()}
+        if action not in ("check", "save", "install", "remove", "forget", "look", "update"):
             raise SetupError("internal", "action")
         if self.job and self.job.running:
             raise SetupError("busy")
@@ -449,7 +475,12 @@ class Setup:
                 self.look = asyncio.create_task(self.watch.look(asked=True))
             return {"updates": self.watch.show()}
         printer = None
-        if action != "forget":
+        if action == "update":
+            login = access.load()
+            if not login:
+                raise SetupError("no_login")
+            printer = ssh.Printer(**login)
+        elif action != "forget":
             host, user = str(request.get("host", "")).strip(), str(request.get("user", "")).strip()
             port, password = str(request.get("port") or 22), str(request.get("password") or "")
             if not NAME.fullmatch(host):
@@ -484,6 +515,9 @@ class Setup:
 
 async def main():
     SOCKET.unlink(missing_ok=True)
+    update.LOCK.unlink(missing_ok=True)     # of a job that ended with the program
+    with contextlib.suppress(OSError, ValueError, KeyError):
+        app_is(json.loads(VERSIONS.read_text())["printer"])     # this image may have a newer app
     setup = Setup()
     server = await asyncio.start_unix_server(setup.serve, SOCKET)
     await asyncio.gather(server.serve_forever(), setup.watch.run())

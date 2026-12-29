@@ -35,6 +35,7 @@ EMPTY = dict(
     checked=None,       # when that was seen,
     error=None,         # and why the last look did not work
     lists_error=None, firmwares=[], releases=[], supported={},      # see versions.py
+    skipped={},         # {"app" or "printer": the versions that its owner does not want to hear of}
     here=None)          # the version of the tunnel app in the image that has written this
 
 
@@ -72,15 +73,24 @@ class Watch:
         installed = self.state["installed"] or {}
         self.state["here"] = self.app
         self.state["app"] = {"now": installed.get("app", ""), "newest": self.app}
+        self.state["saved"] = bool(access.load())
         self.state["offers"] = versions.decide(installed, self.state["firmwares"], self.state["releases"])
         access.replace(STATE, json.dumps(self.state))
 
     def show(self):
-        names = "installed", "checked", "error", "lists_error", "app", "offers"
+        names = "installed", "checked", "error", "lists_error", "app", "offers", "skipped", "saved"
         return dict({name: self.state[name] for name in names}, looking=self.looking)
 
     def forget(self):
         self.state.update(installed=None, checked=None, error=None)
+        self.keep()
+
+    def skip(self, versions):
+        """No pop-up for these any more, in no browser. The page "Setup" still shows them."""
+        if not isinstance(versions, dict):
+            raise SetupError("internal", "versions")
+        self.state["skipped"] = dict(self.state["skipped"], **{
+            what: str(versions[what])[:100] for what in ("app", "printer") if what in versions})
         self.keep()
 
     def seen(self, info):

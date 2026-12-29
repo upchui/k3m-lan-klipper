@@ -38,7 +38,7 @@
         <p class="small">{{ login ? t.savedNote.replace('{}', `${login.user}@${login.host}`) : t.saveNote }}</p>
     </form>
 
-    <section v-if="job && job.steps.length" class="card">
+    <section v-if="job && job.action !== 'update' && job.steps.length" class="card">
         <h2>{{ t.actions[job.action] }}</h2>
         <ol class="steps">
             <template v-for="(step, i) in job.steps" :key="i">
@@ -64,6 +64,8 @@
                 <h3>{{ offer.title }} <span v-if="offer.test" class="test">Test</span></h3>
                 <p v-for="line in offer.lines">{{ line }}</p>
                 <details v-for="[name, changes] in offer.changes"><summary>{{ name }}</summary><pre>{{ changes }}</pre></details>
+                <p v-if="offer.skipped" class="small">{{ t.skipped }}</p>
+                <button v-if="offer.parts" class="btn" :class="offer.test ? 'btn-warning' : 'btn-success'" :disabled="busy" @click="update(offer)">{{ offer.test ? t.updateTest : t.updateNow }}</button>
             </div>
             <div v-if="updates.offers.blocked" class="hint">{{ t.blocked.replace('{}', updates.offers.blocked.version) }}</div>
             <p v-if="upToDate">{{ t.upToDate }}</p>
@@ -101,6 +103,7 @@
         </div>
     </section>
 </div>
+<script src="/k3m/update-dialog.js"></script>
 <script src="setup.js"></script>
 </body>
 </html>
