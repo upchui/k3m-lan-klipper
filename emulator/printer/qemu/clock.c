@@ -52,11 +52,16 @@ static int64_t measure(void)
  * from time to time while it works */
 static void clock_busy(bool busy)
 {
-    static int64_t measured, slow = 1000;
+    static int64_t measured, called, slow = 1000;
     struct shared_clock last;
     int64_t since = shared_clock_read(shared, &last), wall = last.wall + since;
     int64_t normal = busy && !real_time ? BREAK : FOREVER;
 
+    /* It never rests for that long: its Linux has a timer that is faster */
+    if (real_time && called && wall - called > 150 * SCALE_MS) {
+        fprintf(stderr, "emulator: the printer stood still for %.2f s\n", (wall - called) / 1e9);
+    }
+    called = wall;
     if (last.normal != FOREVER && normal != FOREVER) {
         if (wall - measured < 250 * SCALE_MS) {
             return;                             /* nothing new */
