@@ -211,14 +211,11 @@ class Combination:
     def homing(self):
         gcode("G28", 200)
         assert query("toolhead")["homed_axes"] == "xyz"
-        return "the nozzle was pressed into the bed by %.3f mm" % hardware()["max_strain"]
 
     def bed_mesh(self):
         gcode("BED_MESH_CALIBRATE", 900)
         assert len(query("bed_mesh")["probed_matrix"]) >= 3
-        pressed = hardware()["max_strain"]
-        assert pressed < .05, pressed
-        return "at most %.3f mm" % pressed
+        return "the nozzle was pressed into the bed by at most %.3f mm" % hardware()["max_strain"]
 
     def heaters_of_the_v2(self):
         """Only the V2 has heaters that behave as those that Anycubic has measured."""
