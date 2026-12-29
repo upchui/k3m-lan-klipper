@@ -351,6 +351,8 @@ class Switch(Combination):
         control("generation", box=0, value=generation)
         control("ace", box=0, plugged=True)
         self.detection()
+        # Klipper has just started again for the other box. Homing at once can end with "Timer too close"
+        time.sleep(20)
 
     def change_tool(self):
         gcode("T0", 400)
