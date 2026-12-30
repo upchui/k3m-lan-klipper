@@ -202,33 +202,72 @@ class Files(unittest.TestCase):
 
     def test_the_loaded_spool_of_a_box_that_is_gone(self):
         def loaded(index, boxes):
-            box = {"connection_state": "connected", "slots": []}
+            box = {"connection_state": "connected", "silent_for": 0, "slots": []}
             now = {"ace": {"ace_pro_enabled": True, "current_index": index},
                    **{"ace_instance_%d" % i: box for i in boxes}}
             return status.filament(now, boxes)["current_filament"]
         self.assertEqual(["1-0", "", "0-3", "", ""], [
             loaded(4, [0, 1]), loaded(4, [0]), loaded(3, [0]), loaded(-1, [0]), loaded(2, [])])
 
-    def test_a_box_that_is_gone_for_a_moment(self):
-        """When it is back, the screen's program continues the print. Not one that a person has paused."""
-        def seen(*steps):
-            klipper = mock.Mock(instances=[0, 1], nozzle=.4)
+    def test_a_line_without_a_box(self):
+        """The driver calls it connected, tries again after some seconds, and so on."""
+        def there(**box):
+            now = {"ace": {"ace_pro_enabled": True}, "ace_instance_0": {"slots": [], **box}}
+            return bool(status.filament(now, [0])["filament_hubs"])
+        self.assertEqual([True, True, False, False, False, False], [
+            there(connection_state="connected", silent_for=0), there(connection_state="connected", silent_for=4),
+            there(connection_state="connected", silent_for=5), there(connection_state="connected", silent_for=None),
+            there(connection_state="connected"), there(connection_state="reconnecting", silent_for=1)])
+
+    def test_a_box_that_goes_and_comes_during_a_print(self):
+        """Six seconds after it is back, the screen's program continues a paused print. So it only sees that when
+        the driver has paused the print because of the box, never when a person has paused it."""
+        driver = "// " + program.BOX_PAUSE
+
+        def seen(*steps, loaded=1):
+            """steps: the print's state with the boxes that answer, or a line in the console"""
+            klipper, shown = program.Klipper(), []
+            klipper.instances = [0, 1]
             screen = program.Screen(klipper, None, mock.Mock())
             for state, *boxes in steps:
-                klipper.status = {
-                    "print_stats": {"state": state}, "ace": {"ace_pro_enabled": True, "current_index": 1},
-                    **{"ace_instance_%d" % i: {"connection_state": "connected", "slots": []} for i in boxes}}
+                if state.startswith("//"):
+                    klipper.receive({"method": "console", "params": {"response": state}})
+                    continue
+                klipper.receive({"method": "status", "params": {"status": {
+                    "print_stats": {"state": state}, "ace": {"ace_pro_enabled": True, "current_index": loaded},
+                    **{"ace_instance_%d" % i: {"connection_state": "connected", "slots": [],
+                                               "silent_for": 0 if i in boxes else 9} for i in (0, 1)}}}})
                 hub = screen.now()["filament_hub"]
-            return [box["id"] for box in hub["filament_hubs"] or ()], hub["current_filament"], hub["ext_spool"]
+                shown.append("".join(str(box["id"]) for box in hub["filament_hubs"] or ()) or "-")
+            return " ".join(shown), hub["current_filament"], hub["ext_spool"]
         for case, steps, expected in (
-                ("paused by a person", [("printing", 0), ("paused", 0), ("paused",)], ([0], "0-1", 0)),
-                ("one of two", [("printing", 0, 1), ("paused", 0, 1), ("paused", 1)], ([0, 1], "0-1", 0)),
-                ("the other one", [("printing", 0, 1), ("paused", 0, 1), ("paused", 0)], ([0, 1], "0-1", 0)),
-                ("paused because of the box", [("printing", 0), ("printing",), ("paused",)], ([], "", 1)),
-                ("not during a print", [("standby", 0), ("standby",)], ([], "", 1)),
-                ("the print goes on without it", [("paused", 0), ("paused",), ("printing",)], ([], "", 1)),
-                ("a new one", [("paused",), ("paused", 0)], ([0], "0-1", 0))):
+                ("gone during a person's pause", [("printing", 0), ("paused", 0), ("paused",), ("paused", 0)],
+                 ("0 0 0 0", "0-1", 0)),
+                ("gone right before it", [("printing", 0), ("printing",), ("paused",), ("paused", 0)],
+                 ("0 0 0 0", "0-1", 0)),
+                ("back right before it", [("printing", 0), ("printing",), ("printing", 0), ("paused", 0)],
+                 ("0 0 0 0", "0-1", 0)),
+                ("one of two", [("printing", 0, 1), ("printing", 1), ("paused", 1), ("paused", 0, 1)],
+                 ("01 01 01 01", "0-1", 0)),
+                ("the driver has paused", [("printing", 0), ("printing",), (driver,), ("printing",), ("paused",),
+                                           ("paused", 0), ("printing", 0)], ("0 0 0 - 0 0", "0-1", 0)),
+                ("and a person after that", [("printing", 0), ("printing",), (driver,), ("paused",), ("paused", 0),
+                                             ("printing", 0), ("printing",), ("paused",), ("paused", 0)],
+                 ("0 0 - 0 0 0 0 0", "0-1", 0)),
+                ("a person continues without it", [("printing", 0), (driver,), ("paused",), ("printing",),
+                                                   ("printing", 0), ("paused", 0), ("complete", 0)],
+                 ("0 - - - - 0", "0-1", 0)),
+                ("that one is loaded, but not seen", [("printing",), ("paused", 0)], ("- -", "", 1)),
+                ("not during a print", [("standby", 0), ("standby",), ("standby", 0)], ("0 - 0", "0-1", 0)),
+                ("the next print", [("paused",), ("cancelled", 0), ("printing", 0)], ("- 0 0", "0-1", 0))):
             self.assertEqual(expected, seen(*steps), case)
+
+    def test_the_driver_could_not_pause(self):
+        klipper = program.Klipper()
+        for state in "printing", program.BOX_PAUSE, "complete", "printing", "paused":
+            klipper.receive({"method": "console", "params": {"response": state}} if state == program.BOX_PAUSE else
+                            {"method": "status", "params": {"status": {"print_stats": {"state": state}}}})
+        self.assertFalse(klipper.box_pause)
 
 
 class Klipper:
@@ -252,6 +291,8 @@ class Klipper:
 
     async def has(self, command):
         return command != "M9960"
+
+    printing, box_pause = program.Klipper.printing, False
 
 
 class Commands(unittest.TestCase):
@@ -321,7 +362,7 @@ class Commands(unittest.TestCase):
         self.assertEqual([], self.klipper.ran)
         self.screen.active = False
         self.klipper.objects["ace"] = {"ace_pro_enabled": True, "current_index": 1}
-        self.klipper.objects["ace_instance_0"] = {"connection_state": "connected", "slots": []}
+        self.klipper.objects["ace_instance_0"] = {"connection_state": "connected", "silent_for": 1, "slots": []}
         self.klipper.instances = [0]
         for command in script, "UNWIND_FILAMENT ID=0 INDEX=1":
             self.assertEqual(["G28", "ACE_CHANGE_TOOL TOOL=-1"], self.script(command))
