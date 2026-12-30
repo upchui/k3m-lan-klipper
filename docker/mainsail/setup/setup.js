@@ -63,7 +63,7 @@ const EN = {
         screen: ['The printer\'s screen shows and controls this Klipper', 'Anycubic\'s program stays as it is and gets its answers from here.'],
         ace: ['Look for an ACE Pro or ACE 2 Pro', 'One or two are found by themselves, also when you plug them in later. Both kinds do not work together. Without one, prints use the spool holder.'],
         spools: ['Use the spools that are set on the printer', 'They replace the ones stored on this server. The ACE reads spools with a chip by itself. What is missing then can be set on the page "ACE Pro".'],
-        pid: ['Use this printer\'s own values for its heaters (PID)', 'The ones in the config come from someone else\'s printer. A copy of the old config is kept.']
+        pid: ['Use this printer\'s own values for its heaters (PID)', 'The ones in the config are not from this printer. A copy of the old config is kept.']
     },
     slot: 'Slot {}',
     heaters: { extruder: 'Nozzle', heater_bed: 'Bed' },
@@ -165,7 +165,7 @@ const DE = {
         screen: ['Der Bildschirm des Druckers zeigt und steuert dieses Klipper', 'Anycubics Programm bleibt, wie es ist, und bekommt seine Antworten von hier.'],
         ace: ['Nach ACE Pro oder ACE 2 Pro suchen', 'Einer oder zwei werden von selbst erkannt, auch wenn du sie später einsteckst. Beide Arten zusammen gehen nicht. Ohne ACE druckt der Drucker von der Spulenhalterung.'],
         spools: ['Die am Drucker eingestellten Spulen übernehmen', 'Sie ersetzen die auf diesem Server gespeicherten. Spulen mit Chip liest der ACE selbst. Was dann noch fehlt, stellst du auf der Seite „ACE Pro“ ein.'],
-        pid: ['Die Heizwerte dieses Druckers übernehmen (PID)', 'Die in der Konfiguration stammen von einem fremden Drucker. Von der alten Konfiguration bleibt eine Kopie.']
+        pid: ['Die Heizwerte dieses Druckers übernehmen (PID)', 'Die in der Konfiguration sind nicht von diesem Drucker. Von der alten Konfiguration bleibt eine Kopie.']
     },
     slot: 'Platz {}',
     heaters: { extruder: 'Düse', heater_bed: 'Bett' },

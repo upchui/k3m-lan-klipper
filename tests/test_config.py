@@ -128,6 +128,8 @@ class Config(unittest.TestCase):
             "heater_bed": ["- min_temp: -200", "+ min_temp: 0"],
             "color_purge": ["+ file: ~/printer_data/config/color_purge.json", "+ multiplier: 1.0"],
             "print_first_tool": [],
+            # The values that the V2 has other ones of
+            "include printer_profile.cfg": [], "cs1237": ["- sensitivity: -2000"],
             "print_calibration": ["+ file: ~/printer_data/config/print_calibration.json"],
             "output_pin Bed_Mesh_Before_Print": ["+ pin: print_calibration:bed_mesh", "+ value: 0"],
             "output_pin Resonance_Test_Before_Print": ["+ pin: print_calibration:resonance", "+ value: 0"],
@@ -184,19 +186,31 @@ END
              "gcode_macro PAUSE"},
             set(self.changes("printer_generic_macros.cfg", "printer_generic_macros.cfg")))
 
-    def test_the_v2_differs_only_where_its_firmware_does(self):
-        old, new = (self.sections(KLIPPER, "/opt/default-config/" + name) for name in ("printer.cfg", "K3MV2/printer.cfg"))
-        changes = {name: [line for line in difflib.ndiff(old[name], new[name]) if line[0] in "+-"]
-                   for name in old if old[name] != new.get(name)}
-        self.assertEqual(list(old), list(new))
+    def test_the_v2_differs_only_in_its_profile(self):
+        """Besides that, it has its own folders. Klipper wants the PID values in printer.cfg."""
+        def changes(file):
+            old, new = (self.sections(KLIPPER, "/opt/default-config/" + folder + file) for folder in ("", "K3MV2/"))
+            self.assertEqual(list(old), list(new))
+            return {name: [line for line in difflib.ndiff(old[name], new[name]) if line[0] in "+-"]
+                    for name in old if old[name] != new[name]}
         self.assertEqual({
-            "cs1237": ["- sensitivity: -2000", "+ sensitivity: -1200"],
-            "gcode_macro CUT_TIP": ["- G1 X472.7 F600", "+ G1 X471.2 F600"],
+            "gcode_macro _PRINTER_PROFILE": [
+                '- variable_name: "Kobra 3 Max"', '+ variable_name: "Kobra 3 Max V2"',
+                "- variable_cutter_position: 472.7", "+ variable_cutter_position: 471.2"],
+            "cs1237": ["- sensitivity: -2000", "+ sensitivity: -1200"]}, changes("printer_profile.cfg"))
+        for file in "ace_macros_generic.cfg", "printer_generic_macros.cfg", "mainsail.cfg":
+            self.assertFalse([line for lines in changes(file).values() for line in lines if "/K3MV2/" not in line
+                              and "/printer_data/" not in line], file)
+        printer = changes("printer.cfg")
+        self.assertEqual(["+ #*# pid_kp = 19.792", "+ #*# pid_ki = 1.807", "+ #*# pid_kd = 54.179",
+                          "+ #*# pid_kp = 53.444", "+ #*# pid_ki = 0.563", "+ #*# pid_kd = 1268.631"],
+                         [line for line in printer.pop("#*#") if line[0] == "+"])
+        self.assertEqual({
             "color_purge": ["- file: ~/printer_data/config/color_purge.json",
                             "+ file: ~/printer_data/K3MV2/config/color_purge.json"],
             "print_calibration": ["- file: ~/printer_data/config/print_calibration.json",
                                   "+ file: ~/printer_data/K3MV2/config/print_calibration.json"],
-            "virtual_sdcard": ["- path: /opt/printer_data/gcodes", "+ path: /opt/printer_data/K3MV2/gcodes"]}, changes)
+            "virtual_sdcard": ["- path: /opt/printer_data/gcodes", "+ path: /opt/printer_data/K3MV2/gcodes"]}, printer)
 
     def test_loads_for_a_kobra_mcu(self):
         """Klipper's file mode with the dictionary of a Kobra firmware: every
@@ -293,6 +307,14 @@ print(set(waits))
         self.assertIn("KLIPPER 0", said)
         self.assertIn("_FILAMENT_INSERTED", said.split("KLIPPER 0")[1])
         self.assertNotIn("flow_calibration", text)
+
+    def test_the_owner_has_changed_a_value_that_is_in_the_profile_now(self):
+        """Theirs stays, and Klipper runs as before"""
+        for change in "s/G1 X472.7 F600/G1 X473.0 F600/", "s/^sensitivity: -2000/sensitivity: -2100/":
+            said, text = self.updated("cp /opt/earlier-config/2026-12-28/*.cfg . && sed -i '%s' printer.cfg" % change)
+            self.assertIn("SAME", said)
+            self.assertIn("KLIPPER 0", said)
+            self.assertNotIn("printer_profile.cfg", text)
 
     def test_merge(self):
         def merge(base, mine, new):

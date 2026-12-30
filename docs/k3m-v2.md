@@ -53,16 +53,25 @@ the emulator with this firmware, which is not a test on a printer.
 
 ## What Klipper gets of it
 
-The config for the V2 is the one for the V1 with [another set of patches](../config/k3mv2/) on top:
+Each printer has a **profile**, the file `printer_profile.cfg` in its config folder. In it is what is different. All other
+files are the same for both. Klipper asks the printer which one it is and takes the right one, [nobody has to
+choose](architecture.md#which-printer-is-it). `_PRINTER_PROFILE` in Mainsail's console says which one is in use.
 
-- `[cs1237] sensitivity: -1200`, as in the firmware.
-- The macro `CUT_TIP` cuts at X471.2, as in the firmware.
-- `max_e_accel` needs nothing: the `max_extrude_only_accel` that Klipper calculates from this config is about 6000,
-  below both values.
+| | [Kobra 3 Max](../config/profiles/K3M.cfg) | [V2](../config/profiles/K3MV2.cfg) |
+|---|---|---|
+| Name | Kobra 3 Max | Kobra 3 Max V2 |
+| `[cs1237] sensitivity`, how lightly the nozzle feels the bed | -2000 | -1200 |
+| `cutter_position`, where the macro `CUT_TIP` cuts | X472.7 | X471.2 |
+
+- **The PID values** are different too, but Klipper keeps them at the end of `printer.cfg`. For the V2 they are the ones of
+  Anycubic's firmware until you take the printer's own on the page "Setup" or calibrate. For the V1 they are from someone's printer.
+- `max_e_accel` needs nothing with the nozzle that is on the printer: the `max_extrude_only_accel` that Klipper calculates from this config is
+  2660 with 0.4 mm and 5990 with 0.6 mm. With 0.8 mm it would be 10640, more than Anycubic allows for the V2. Its profile has
+  the line for that, switched off.
 - `expansion_factor` belongs to GoKlipper's own levelling, which Klipper does not have. Klipper does not
   reckon with the growth of the nozzle, for neither printer: it is part of the Z offset that was set with a warm nozzle.
 
-The PID values, the Z offset and the skew at the end of `printer.cfg` are from someone's V1. On the page "Setup",
+The Z offset and the skew at the end of `printer.cfg` are from someone's V1, for both printers. On the page "Setup",
 "Take the heaters' values from the printer" brings the printer's own.
 
 ## The emulated V2
