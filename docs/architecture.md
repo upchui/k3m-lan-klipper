@@ -246,6 +246,12 @@ needed 5.2 kB/s. This is why such prints stopped at 160 ms in the simulation, an
 delay matters more than the bandwidth. The Kobra firmware itself has room for 4096 bytes
 and does not limit this. Values: [network-limits.md](network-limits.md).
 
+A pause of the line is another matter. While a heater holds its temperature, Klipper has the next command for it
+0.3 s before it is due, but kept it until 0.1 s before. `docker/klipper/send-earlier.patch` makes that 0.25 s,
+Klipper's own value until November 2025. In simulation, a pause of 0.14 s could stop the MCU before, and 0.22 s do not
+now. With Anycubic's firmware in the emulated printer it was 0.12 s before, and 0.24 s do not now, but 0.3 s still do.
+`tests/network_limits.py` has the function that measures how far ahead the commands are.
+
 Wi-Fi often stays far below that on average and still breaks prints, because a pause of
 0.4 seconds is enough.
 

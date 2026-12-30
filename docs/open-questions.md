@@ -77,6 +77,9 @@ Two scripts collect the answers. They only read, and leave out names of files, a
   the touchscreen tried to connect in that rhythm, and tests were running on the server during the first print. In
   emulation, up to app 0.7.0, programs that the server started on the printer while it looked for a box had the same
   priority as the MCUs, and some answers took 162 ms. Since 0.7.1 no answer took longer than 28 ms there.
+- **Changed since:** Klipper sends the commands for the heaters 0.25 s before they are due, not 0.1 s, so that a short pause
+  of the line does less harm ([send-earlier.patch](../docker/klipper/send-earlier.patch)). Measured in simulation only.
+  Whether such a pause has stopped the two prints is not known.
 - **How to find out:** print with app 0.7.1 or newer, then `tools/read-log.py`. Seconds in which something was sent again
   have to be rare.
 - **Until then:** if a print stops with "Timer too close", switch off apps in Rinkhals that you do not need, first of

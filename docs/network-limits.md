@@ -35,7 +35,7 @@ upper limit: the real MCU and the printer's slow CPU can only make it worse.
 | 80 ms | ok |  |
 | 120 ms | ok |  |
 | 160 ms | ok |  |
-| 200 ms | **stops 2 of 3 times** | MCU 'nozzle_mcu' shutdown: Timer too close |
+| 200 ms | ok |  |
 
 ## Delay: homing X, Y and Z
 
@@ -45,7 +45,7 @@ upper limit: the real MCU and the printer's slow CPU can only make it worse.
 | 60 ms | ok |  |
 | 100 ms | ok |  |
 | 200 ms | **stops** | Error during homing stepper_x: Communication timeout during homing |
-| 300 ms | **stops** | Error during homing stepper_x: Communication timeout during homing |
+| 300 ms | **stops** | Error during homing stepper_x: Communication timeout during homing, MCU 'mcu' shutdown: Timer too close |
 
 ## Jitter (infill)
 
@@ -65,7 +65,7 @@ upper limit: the real MCU and the printer's slow CPU can only make it worse.
 | 0.1 % | ok |  |
 | 1 % | ok |  |
 | 2 % | ok |  |
-| 5 % | ok |  |
+| 5 % | **stops 1 of 3 times** | MCU 'mcu' shutdown: Timer too close |
 | 10 % | **stops** | MCU 'mcu' shutdown: Timer too close |
 
 ## One interruption during the print (infill)
@@ -74,9 +74,9 @@ upper limit: the real MCU and the printer's slow CPU can only make it worse.
 |---|---|---|
 | 0.1 s | ok |  |
 | 0.2 s | ok |  |
-| 0.3 s | ok |  |
-| 0.4 s | **stops** | MCU 'mcu' shutdown: Timer too close |
-| 0.5 s | **stops** | MCU 'mcu' shutdown: Timer too close, MCU 'nozzle_mcu' shutdown: Timer too close |
+| 0.3 s | **stops 1 of 3 times** | MCU 'nozzle_mcu' shutdown: Timer too close |
+| 0.4 s | **stops** | MCU 'mcu' shutdown: Timer too close, MCU 'nozzle_mcu' shutdown: Timer too close |
+| 0.5 s | **stops** | MCU 'mcu' shutdown: Timer too close |
 | 1 s | **stops** | MCU 'mcu' shutdown: Timer too close, MCU 'nozzle_mcu' shutdown: Timer too close |
 | 3 s | **stops** | MCU 'mcu' shutdown: Timer too close, MCU 'nozzle_mcu' shutdown: Timer too close |
 | 5 s | **stops** | Lost communication with MCU 'mcu' |
