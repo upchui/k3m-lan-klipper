@@ -58,6 +58,13 @@ struct world {
     struct path_point path[PATH_POINTS];
 };
 
+// The Kobra 3 Max V2 has more, behind the same in the same file
+struct world_v2 {
+    struct world common;
+    uint32_t cuts;       // how often the filament was cut
+    int32_t knife;       // is pressed in, right now
+};
+
 extern struct world *world;
 
 #endif

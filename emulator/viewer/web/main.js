@@ -9,6 +9,7 @@ const TEXTS = {
     view_printer: "Printer", view_nozzle: "Nozzle", view_screen: "Screen", view_box: "Box",
     bed: "Bed", nozzle: "Nozzle", heating: "on", off_for: s => `off for ${s} s`, never: "never on",
     position: "Position", stop: "Endstop", probe: "Probe", touched: "touches the bed",
+    knife: "Knife", pressed: "cuts", cuts: n => `has cut ${n} times`,
     motors: "Motors", motors_on: "on", motors_off: "off", lag: "MCU delay",
     stick: "USB stick", stick_in: "Plug in", stick_out: "Pull out", add_files: "Add files …",
     no_files: "empty. Files can also be dropped anywhere on this page",
@@ -39,6 +40,7 @@ const TEXTS = {
     view_printer: "Drucker", view_nozzle: "Düse", view_screen: "Bildschirm", view_box: "Box",
     bed: "Bett", nozzle: "Düse", heating: "an", off_for: s => `seit ${s} s aus`, never: "noch nie an",
     position: "Position", stop: "Endschalter", probe: "Taster", touched: "berührt das Bett",
+    knife: "Messer", pressed: "schneidet", cuts: n => `hat ${n}-mal geschnitten`,
     motors: "Motoren", motors_on: "an", motors_off: "aus", lag: "Verzug der Platinen",
     stick: "USB-Stick", stick_in: "Einstecken", stick_out: "Abziehen",
     add_files: "Dateien hinzufügen …",
@@ -263,6 +265,7 @@ function showState() {
       [T.motors, world.axis.some(a => a.enabled) ? T.motors_on : T.motors_off],
       [T.stop, stops || "–", stops && "on"],
       [T.probe, world.strain > 0 ? T.touched : "–", world.strain > 0 && "on"],
+      ...("knife" in world ? [[T.knife, world.knife ? T.pressed : T.cuts(world.cuts), world.knife && "on"]] : []),
       [T.lag, `${number(Math.max(0, lag), 1)} ms`, lag > 20 && "bad"],
       [T.speed, speed < 95 ? T.slow(speed) : "100 %", speed < 95 && "on"],
     ]);
