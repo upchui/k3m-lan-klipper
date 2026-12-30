@@ -252,6 +252,11 @@ Klipper's own value until November 2025. In simulation, a pause of 0.14 s could 
 now. With Anycubic's firmware in the emulated printer it was 0.12 s before, and 0.24 s do not now, but 0.3 s still do.
 `tests/network_limits.py` has the function that measures how far ahead the commands are.
 
+Klipper also has to know the time of each MCU. It starts with the first answer after connecting, and if just this one is
+3 to 10 ms late, its time is wrong by 0.1 to 0.3 s for about ten seconds. In one test on GitHub the time was wrong after
+connecting, and homing right after it stopped the emulated printer with "Timer too close". None of 25 connections in the
+log of a real printer had this. `docker/klipper/start-of-the-clock.patch` starts with the quickest of five answers.
+
 Wi-Fi often stays far below that on average and still breaks prints, because a pause of
 0.4 seconds is enough.
 
