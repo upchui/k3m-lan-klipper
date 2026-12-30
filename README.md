@@ -325,7 +325,8 @@ These are the macros of the K3M config, see ACEPRO's README for their options.
   at the top right, "General", "Printer Name". It applies to every browser and to OrcaSlicer.
 - **The menu has no "Setup"?** Then you have a menu of your own in `.theme/navi.json`, which
   an update does not change. The page is at `/setup/index.html`.
-- **Your config** is in `docker-data/config/`, for a V2 in `docker-data/K3MV2/config/`. Edit it in Mainsail. An update keeps your
+- **Your config** is in `docker-data/config/`, for a V2 in `docker-data/K3MV2/config/`. In it, `printer_profile.cfg` has what
+  is [different between the two printers](docs/k3m-v2.md#what-klipper-gets-of-it). Edit it in Mainsail. An update keeps your
   changes and saved values and only puts its new parts in, when Klipper's container starts. The files from before are then in
   `config-before-update-…`. If you have changed the same lines yourself, it changes nothing, and a
   banner in Mainsail names them: copy these parts from the new default by hand, then
@@ -355,8 +356,11 @@ These are the macros of the K3M config, see ACEPRO's README for their options.
   other name into `WEB_NAMES` in `.env`, then `docker compose up -d`.
 - **A banner in Mainsail** says when there is a newer version of this project. For that the server asks
   GitHub every six hours at most, while Mainsail is open.
-- **Mainsail asks for an update of the printer** in a dialog, for example when its tunnel app is older than the one of the server.
-  "Update now" does it, with all settings as they are. It needs the login that you have saved on the page "Setup", and only
+- **Mainsail asks for an update of the printer** in a dialog: when its tunnel app is older than the one of the server, and
+  when there is a new firmware or a new stable Rinkhals that fit together. The updates of firmware and Rinkhals have
+  **only been tried in the emulated printer**, read [docs/printer-updates.md](docs/printer-updates.md) and have
+  [the way back](docs/rollback.md#after-an-update-of-rinkhals-or-the-firmware) ready. What needs a test release of Rinkhals is only on
+  the page "Setup", below "Updates". "Update now" does it, with all settings as they are. It needs the login that you have saved on the page "Setup", and only
   begins when nothing prints and the heaters are off. Until it is done, no print starts. Nothing is ever updated without that click.
   "Skip this version" ends the question for that version, and the section "Updates" on the page "Setup" still has it.
 - `check_for_updates: False` below `[k3m_updates]` in `moonraker-custom.conf` turns all this looking for updates off.

@@ -42,7 +42,7 @@ Rinkhals.Apps, which is for the Kobra S1 only.
 ## Which printer is it?
 
 There is a config for each model, the Kobra 3 Max (`K3M`) and the Kobra 3 Max V2 (`K3MV2`), and a wrong one
-could break the printer. Nobody chooses: `docker/klipper/model.py` asks the printer before **each** connection to one
+could break the printer. What is different is in its [profile](k3m-v2.md#what-klipper-gets-of-it), `printer_profile.cfg`. Nobody chooses: `docker/klipper/model.py` asks the printer before **each** connection to one
 of its MCUs, over port 7021.
 
 | The printer says | Then |
@@ -142,7 +142,7 @@ browser -- nginx -- Moonraker (k3m_setup.py) -- run/setup.sock -- docker/klipper
   steps as an installation. While it runs there is the file `/run/k3m/updating`, and Klipper starts no print, no matter who asks
   (`no-print-during-update.patch`). The dialog asks for the state of the job every second, so it is there again after the
   page was loaded anew.
-- **Heater values:** the K3M config has the PID values of someone else's printer. The page reads
+- **Heater values:** the config has PID values that are not from this printer. The page reads
   the printer's own ones and puts them into `printer.cfg`, after a copy of the old file.
 
 ## The printer's screen
@@ -168,6 +168,11 @@ beside Moonraker: prints do not depend on it, and Klipper cannot tell who has pr
   back to the server, marked by `/./` in its path, and is answered but not carried out.
   The page of the print opens at the state "leveling", so the server reports this first. It
   also locks the buttons of the page, until "heating". So this comes before "printing".
+- **A filament box that goes and comes back:** six seconds after the screen has seen a box come
+  back, it sends "resume" if the print is paused then, no matter who has paused it. So during a
+  print it sees no box go or come. The only exception is a pause that the ACE driver has made
+  because of a box. A box counts when it has answered in the last 5 seconds, not when the driver
+  calls it "connected": it says that as soon as there is a line.
 
 - **Leveling:** the screen sends the state of this button when the page of a file opens, and
   when it is pressed. At first it is always on, and that is nobody's wish: then the switch in

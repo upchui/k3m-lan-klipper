@@ -195,7 +195,7 @@ class Printer:
         last = path.stat().st_ino if path.exists() else None
         self.boards = subprocess.Popen(
             [HERE / "mcu", FILES / "mcu.bin", path, RUN / "clock",
-             RUN / "main.sock", RUN / "nozzle.sock"])
+             RUN / "main.sock", RUN / "nozzle.sock", firmware.MODEL])
         for _ in range(100):
             await asyncio.sleep(0.1)
             if path.exists() and path.stat().st_ino != last:  # a new file

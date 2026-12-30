@@ -197,11 +197,33 @@ version=$(cat $new/.version)
 mkdir -p /useremain/rinkhals/$version
 sleep SECONDS
 cp -r $new/rinkhals/. /useremain/rinkhals/$version
+cp $new/start.sh.patch /useremain/rinkhals/
 echo $version > /useremain/rinkhals/$version/.version
 echo $version > /useremain/rinkhals/.version
 echo "rebooting..."
 reboot
 """
+# As the one of Anycubic: the start files lose Rinkhals' block, and it says nothing about what went wrong
+UPDATE_FIRMWARE = """#!/bin/sh
+new=/useremain/update_swu
+gk=/userdata/app/gk
+swu_path="/mnt/udisk/aGVscF9zb3Nf"
+rk_ota() {
+    echo "rk_ota $*"
+    return OTA
+}
+rk_ota --misc=update --tar_path=$new/update_ota.tar --set_slot=enable
+for file in FILES; do
+    cp $new/app/$file $gk/$file
+done
+cp $new/version /useremain/dev/version
+rm -rf $new
+echo success
+if [ -f ${swu_path}/update.swu ]; then
+    reboot
+fi
+"""
+PROGRAMS = "K3SysUi", "gkapi", "gklib", "gkcam"
 BLOCK = b"# Rinkhals/begin\n# Rinkhals/end\n"
 RINKHALS = "/useremain/rinkhals/"
 
@@ -223,7 +245,7 @@ class Install(unittest.TestCase):
         cls.wait(lambda: "settings" in cls.ask(), "the page")
         login = dict(host=cls.stack.printer_ip, user="root", password="my-own-7", port=22)
         cls.run_job("save", **login)
-        cls.run_job("install", options=dict(start=True, screen=False, ace=False), **login)
+        cls.run_job("install", options=dict(start=True, autostart=True, screen=False, ace=False), **login)
 
     @classmethod
     def wait(cls, condition, what, seconds=120):
@@ -366,6 +388,56 @@ class Install(unittest.TestCase):
         self.assertIsNone(job["error"], job)
         self.assertIn("again", [step["name"] for step in job["steps"]])
         self.assertEqual("20270401_01", self.installed())
+
+    def firmware(self, version, ota=0, files=PROGRAMS + ("start.sh", "restart_k3c.sh"), **changes):
+        """GoKlipper is the one of the simulated printer, so that it still starts."""
+        script = UPDATE_FIRMWARE.replace("OTA", str(ota)).replace("FILES", " ".join(files))
+        gklib = self.stack.exec("printer", "cat", "/userdata/app/gk/gklib").encode()
+        return harness.swu({
+            "update.sh": script.encode(), "version": version.encode() + b"\n", "app/start.sh": b"# Anycubic\n",
+            "app/restart_k3c.sh": b"# Anycubic\n", **{"app/" + name: version.encode() for name in PROGRAMS},
+            "app/gklib": gklib + b"# " + version.encode() + b"\n", **changes})
+
+    def update_firmware(self, version, package, rinkhals="20270501_01"):
+        """Rinkhals goes first if the installed one does not know the new firmware."""
+        now = self.ask()["updates"]["installed"]
+        self.stack.lists({now["firmware"]: b"", version: package},
+                         {rinkhals: (["2.5.3.4", "2.5.4.0", "2.5.5.0", "2.5.6.0"], self.rinkhals(rinkhals))})
+        self.ask(action="look")
+        self.wait(lambda: not self.ask()["updates"]["looking"], "the end of the look")
+        offer = self.ask()["updates"]["offers"]["stable"]
+        versions = {part: offer[part]["version"] for part in ("rinkhals", "firmware") if offer[part]}
+        reply = self.ask(action="update", options=dict(parts=list(versions), versions=versions))
+        self.assertNotIn("error", reply)
+        return list(versions), self.end()
+
+    def test_5_firmware_with_rinkhals_before_it(self):
+        parts, job = self.update_firmware("2.5.4.0", self.firmware("2.5.4.0"))
+        self.assertEqual(["rinkhals", "firmware"], parts)
+        self.assertIsNone(job["error"], job)
+        self.assertEqual(["rinkhals", "firmware"], [step["detail"] for step in job["steps"] if step["name"] == "send"])
+        self.assertEqual("20270501_01", self.installed())
+        self.assertEqual("2.5.4.0", self.stack.printer("cat /useremain/dev/version").strip())
+        for file in "start.sh", "restart_k3c.sh":
+            self.assertEqual("# Anycubic\n" + BLOCK.decode(), self.stack.printer("cat /userdata/app/gk/" + file))
+        self.assertEqual("ready", self.stack.info()["state"])
+
+    def test_6_a_system_that_cannot_be_written(self):
+        """The programs stay the old ones then, and all goes on as before."""
+        before = self.files()
+        parts, job = self.update_firmware("2.5.5.0", self.firmware("2.5.5.0", ota=1))
+        self.assertEqual(["firmware"], parts)
+        self.assertEqual("package_install", job["error"]["code"])
+        self.assertEqual(before, self.files())
+        self.stack.wait_state("ready")
+
+    def test_7_a_firmware_that_is_only_there_in_part(self):
+        """Not restarted: as long as it is on, somebody can still log in."""
+        on = self.stack.exec("printer", "stat", "-c", "%Y", "/proc/1")
+        parts, job = self.update_firmware("2.5.6.0", self.firmware("2.5.6.0", files=("start.sh", "gkapi")))
+        self.assertEqual("package_incomplete", job["error"]["code"])
+        self.assertEqual(on, self.stack.exec("printer", "stat", "-c", "%Y", "/proc/1"))
+        self.assertIn("Rinkhals/begin", self.stack.printer("cat /userdata/app/gk/start.sh"))
 
 
 if __name__ == "__main__":

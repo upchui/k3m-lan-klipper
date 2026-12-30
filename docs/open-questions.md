@@ -133,19 +133,23 @@ Kobra 3 Max as compatible, but not with both generations at the same time.
 Everything about the V2 comes from Anycubic's firmware 1.0.5.2, see [k3m-v2.md](k3m-v2.md). By that it has the same
 boards, pins, motors and sensors as the Kobra 3 Max, and four other values.
 
-- **In emulation:** Klipper takes over an emulated V2, which runs that firmware. The hardware around it is the one of the
-  Kobra 3 Max, so this says nothing about the parts that may be different.
+- **In emulation:** Klipper takes over an emulated V2, which runs that firmware. The hardware around it has its own nozzle
+  sensor, knife, nozzle and heaters, made of what the firmware says about them.
+  [Which value is based on what](k3m-v2.md#the-emulated-v2), and which ones are only assumed, is in a table there. So the
+  emulator shows that Klipper goes well with such a printer. It cannot show that a V2 is one.
 - **Not known:**
   - whether homing and the bed mesh are right with `sensitivity: -1200`. A sensor that answers too late
     presses the nozzle into the bed
   - whether the cutter cuts at X471.2, and does not hit the end of the axis
-  - whether the heaters behave as in the Kobra 3 Max. The PID values in the config are from one of those, and shops
-    describe another hotend for the V2
+  - whether the sensor gives less than the Kobra 3 Max's, or Anycubic only wanted a lighter touch. The emulated one gives less
+  - whether the heaters behave as Anycubic's PID values say. They are the same in the firmware for both printers, but by
+    Anycubic's shop the hotends are not interchangeable
   - whether the hotend can do more than 300 °C, as some shops say. The firmware does not allow it, and neither does this config
   - which revisions of the V2 there are, and whether all have the model id 20032
 - **How to find out:** [first-start.md](first-start.md) from the start. At step 5, keep one hand on the power
   switch when Z homes for the first time.
-- **Until then:** take the PID values from the printer on the page "Setup".
+- **Until then:** take the PID values from the printer on the page "Setup". What turns out to be different belongs in its
+  [profile](../config/profiles/K3MV2.cfg).
 
 ### 18. Which Rinkhals for the Kobra 3 Max V2?
 

@@ -294,8 +294,12 @@ class Recovery(unittest.TestCase):
         self.assertEqual("ready", self.stack.info()["state"])
         # Mainsail has shown no error on the way
         for line in self.reconnects():
-            self.assertRegex(line, NO_ANSWER + "|^MCU '.*' shutdown: |^ready again"
-                                   "|^The connection ended while Klipper was connecting")
+            if not re.search(NO_ANSWER + "|^MCU '.*' shutdown: |^ready again"
+                             "|^The connection ended while Klipper was connecting", line):
+                # Once on GitHub ("config as it is shutdown"), cause not found: so what Klipper has done before
+                self.fail("%s\n%s" % (line, "\n".join(re.findall(
+                    "^(?:Start printer|Attempting|Unable to|MCU '|Transition|Configured|Can not|Loaded MCU).*",
+                    self.stack.klippy_log(), re.M)[-80:])))
 
 
 class Interruption(Recovery):
@@ -467,8 +471,10 @@ class Boxes(unittest.TestCase):
             time.sleep(0.3)
 
     def mode(self, name, text=None):
-        self.stack.exec("printer", "sh", "-c",
-                        "echo %s > /tmp/%s.mode" % (text, name) if text else "rm -f /tmp/%s.mode" % name)
+        """Replaces the file in one go: an empty one says that no box is switched on, and both forget their address."""
+        file = "/tmp/%s.mode" % name
+        self.stack.exec("printer", "sh", "-c", "rm -f " + file if text is None else
+                        "echo '%s' > %s.new && mv %s.new %s" % (text, file, file, file))
 
     def boxes(self):
         """(whether the ACE is switched on, the state of each box that the driver knows)"""
@@ -566,8 +572,7 @@ class Ace2(Boxes):
 
     def bus(self, *boxes):
         """Which boxes are switched on. Without the cable: None."""
-        self.stack.exec("printer", "sh", "-c", "echo '%s' > /tmp/ace-bus.mode" % (
-            "gone" if boxes == (None,) else " ".join(map(str, boxes))))
+        self.mode("ace-bus", "gone" if boxes == (None,) else " ".join(map(str, boxes)))
 
     def tips(self):
         return json.loads(self.stack.exec("printer", "cat", "/tmp/ace-bus.json"))

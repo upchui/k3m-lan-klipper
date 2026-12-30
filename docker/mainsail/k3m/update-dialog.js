@@ -12,11 +12,13 @@ window.k3mUpdate = (() => {
             appTunnel: 'The connection to Klipper is closed for that, and opened again.',
             load: 'The server loads and checks the package.', tunnel: 'The tunnel is closed, and the printer\'s own software takes over.',
             rinkhals: 'Rinkhals is installed, and the printer restarts. Your SSH password stays.',
+            firmware: 'Anycubic\'s firmware is installed without its own restart, Rinkhals\' start block is checked, and the printer restarts.',
             end: 'The server looks at the versions, and opens the tunnel again if it was open.'
         },
         test: 'This needs a test release of Rinkhals, which may have faults.',
         power: 'Do not switch the printer off until this is done. Keep a USB stick ready, in case it does not come back: docs/rollback.md says how.',
-        noPrint: 'Do not start a print on the touchscreen until then. The bed has to be clear.',
+        noPrint: 'Do not start a print on the touchscreen until then.', bedAsk: 'The last print is off the bed',
+        untried: 'This project does not know this firmware yet. Klipper on the server or the touchscreen may not work with it.',
         testAsk: 'I know that this is a test release',
         login: 'The server needs the login of the printer for that. Save it once on the page "Setup".',
         setup: 'To the page "Setup"', details: 'More on the page "Setup"',
@@ -41,6 +43,7 @@ window.k3mUpdate = (() => {
             package_password: 'The SSH password cannot be taken along. Nothing was changed.', package_printing: 'Somebody has started a print on the printer. Nothing was changed by this step.',
             package_heating: 'A heater of the printer is on. Nothing was changed by this step.', package_no_goklipper: 'The printer\'s own software does not answer. Nothing was changed by this step.',
             package_install: 'The installation has stopped ({}). The printer has kept the version from before.',
+            package_incomplete: 'Do not switch the printer off! The firmware is only installed in part ({}). Get help with this message, see docs/rollback.md.',
             package_block: 'Do not switch the printer off! Rinkhals would not start after that. Get help with this message, see docs/rollback.md.',
             package_power: 'The printer went off during the installation, twice. See docs/rollback.md.',
             not_begun: 'The installation did not begin. Nothing was changed.', copy: 'The package does not get onto the printer.',
@@ -67,11 +70,13 @@ window.k3mUpdate = (() => {
             appTunnel: 'Die Verbindung zu Klipper wird dafür geschlossen und danach wieder geöffnet.',
             load: 'Der Server lädt das Paket und prüft es.', tunnel: 'Der Tunnel wird geschlossen, die eigene Software des Druckers übernimmt.',
             rinkhals: 'Rinkhals wird installiert, und der Drucker startet neu. Dein SSH-Passwort bleibt.',
+            firmware: 'Anycubics Firmware wird installiert, ohne dass sie selbst neu startet. Der Start-Block von Rinkhals wird geprüft, dann startet der Drucker neu.',
             end: 'Der Server sieht nach, welche Versionen nun da sind, und öffnet den Tunnel wieder, wenn er offen war.'
         },
         test: 'Das geht nur mit einem Test-Release von Rinkhals, das Fehler haben kann.',
         power: 'Schalte den Drucker nicht aus, bis das fertig ist. Leg einen USB-Stick bereit, falls er nicht wiederkommt: docs/rollback.md erklärt den Weg.',
-        noPrint: 'Starte bis dahin keinen Druck am Touchscreen. Das Druckbett muss frei sein.',
+        noPrint: 'Starte bis dahin keinen Druck am Touchscreen.', bedAsk: 'Das letzte Modell ist vom Druckbett genommen',
+        untried: 'Dieses Projekt kennt diese Firmware noch nicht. Klipper auf dem Server oder der Touchscreen funktionieren damit vielleicht nicht.',
         testAsk: 'Mir ist klar, dass das ein Test-Release ist',
         login: 'Dafür braucht der Server den Zugang zum Drucker. Speichere ihn einmal auf der Seite „Setup“.',
         setup: 'Zur Seite „Setup“', details: 'Mehr auf der Seite „Setup“',
@@ -96,6 +101,7 @@ window.k3mUpdate = (() => {
             package_password: 'Das SSH-Passwort lässt sich nicht mitnehmen. Es wurde nichts geändert.', package_printing: 'Jemand hat am Drucker einen Druck gestartet. Dieser Schritt hat nichts geändert.',
             package_heating: 'Eine Heizung des Druckers ist an. Dieser Schritt hat nichts geändert.', package_no_goklipper: 'Die eigene Software des Druckers antwortet nicht. Dieser Schritt hat nichts geändert.',
             package_install: 'Die Installation wurde abgebrochen ({}). Der Drucker hat die Version von vorher behalten.',
+            package_incomplete: 'Schalte den Drucker nicht aus! Die Firmware ist nur zum Teil installiert ({}). Hol dir Hilfe mit dieser Meldung, siehe docs/rollback.md.',
             package_block: 'Schalte den Drucker nicht aus! Rinkhals würde danach nicht mehr starten. Hol dir Hilfe mit dieser Meldung, siehe docs/rollback.md.',
             package_power: 'Der Drucker ging während der Installation zweimal aus. Siehe docs/rollback.md.',
             not_begun: 'Die Installation hat nicht begonnen. Es wurde nichts geändert.', copy: 'Das Paket kommt nicht auf den Drucker.',
@@ -128,6 +134,7 @@ window.k3mUpdate = (() => {
         #k3m-update .good { background: #1d5135; }
         #k3m-update .buttons { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
         #k3m-update button, #k3m-update .buttons a { font: inherit; font-weight: 500; padding: 8px 16px; border: 0; border-radius: 8px; background: #3a414d; color: #fff; cursor: pointer; text-decoration: none; }
+        #k3m-update .check { display: block; margin: 8px 0; }
         #k3m-update .main { background: #2563eb; }
         #k3m-update button:disabled { opacity: .4; cursor: default; }
         #k3m-update li.now { font-weight: bold; }
@@ -183,8 +190,15 @@ window.k3mUpdate = (() => {
         const changes = names.filter((name) => parts[name].changes).map((name) => make('details', {},
             make('summary', { textContent: fill(T.changes, `${T.parts[name]} ${parts[name].newest}`) }),
             make('pre', { textContent: parts[name].changes })));
-        const start = make('button', { className: 'main', textContent: T.now, disabled: Boolean(offer.test) });
-        const known = offer.test && make('input', { type: 'checkbox', onchange: () => { start.disabled = !known.checked; } });
+        const start = make('button', { className: 'main', textContent: T.now });
+        // What only a person can say. The button waits for it
+        const packages = names.some((name) => name !== 'app');
+        const checks = [packages && T.bedAsk, offer.test && T.testAsk].filter(Boolean).map((text) => {
+            const input = make('input', { type: 'checkbox', onchange: () => ready() });
+            return { input, line: make('label', { className: 'check' }, input, ' ', text) };
+        });
+        const ready = () => { start.disabled = !checks.every(({ input }) => input.checked); };
+        ready();
         const problem = make('p', { className: 'bad', hidden: true });
         start.onclick = async () => {
             start.disabled = true;
@@ -200,13 +214,14 @@ window.k3mUpdate = (() => {
                 problem.textContent = errorText(error);
             } catch { problem.textContent = T.lost; }
             problem.hidden = false;
-            start.disabled = false;
+            ready();
         };
         const button = (text, action) => action && make('button', { textContent: text, onclick: () => { close(); action(); } });
         show(make('h2', { textContent: T.title }), make('table', {}, ...rows), ...changes,
             make('h3', { textContent: T.order }), make('ol', {}, ...plan(parts).map((textContent) => make('li', { textContent }))),
             ...warnings(names).map((textContent) => make('p', { className: 'warn', textContent })),
-            offer.test && make('p', { className: 'warn' }, T.test, make('br'), make('label', {}, known, ' ', T.testAsk)),
+            parts.firmware && !parts.firmware.tried && make('p', { className: 'warn', textContent: T.untried }),
+            offer.test && make('p', { className: 'warn', textContent: T.test }), ...checks.map(({ line }) => line),
             !offer.saved && make('p', { className: 'warn', textContent: T.login }), problem,
             buttons(offer.saved ? start : Object.assign(setupLink(T.setup), { className: 'main' }),
                 button(T.later, offer.later || (() => {})), button(T.skip, offer.skip)));

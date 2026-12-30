@@ -33,7 +33,7 @@ OBJECTS = ("webhooks", "print_stats", "virtual_sdcard", "gcode_move", "toolhead"
            "heater_bed", "fan", "exclude_object")
 # Klipper would otherwise only report the fields that are there at the time of the question,
 # and the driver has most of these when a box has answered for the first time
-BOX = ["connection_state", "dryer_status", "firmware", "humidity", "model", "slots", "status", "temp"]
+BOX = ["connection_state", "dryer_status", "firmware", "humidity", "model", "silent_for", "slots", "status", "temp"]
 FIELDS = {status.SENSOR: ["filament_detected"]}     # it also counts pulses
 EVERY = .25         # seconds between two reports, as GoKlipper does it
 # The three steps of "Auto-leveling", with the macros and temperatures of G9111 in the
@@ -46,6 +46,8 @@ LEVELING = {
                      "TEMPERATURE_WAIT SENSOR=extruder MAXIMUM=142", "M106 S0", "G90", "G28 Z"),
     "LEVIQ_PROBE": ("BED_MESH_CALIBRATE PROFILE=screen", "M104 S0", "M140 S0", "MOVE_HEAT_POS"),
     "G9113": ()}        # the end. It does nothing in GoKlipper either
+# What the ACE driver writes when it pauses a print itself, because a box does not answer
+BOX_PAUSE = "ACE: Pausing print due to connection issue"
 AWAY = {"webhooks": {"state": "startup", "state_message": "Klipper is not running"}}
 
 
@@ -64,14 +66,23 @@ class Klipper:
         self.link = None
         self.status, self.instances, self.nozzle, self.commands = dict(AWAY), [], 0.4, {}
         self.listener = lambda line: None       # gets the lines of the console
+        self.box_pause = False      # the print is paused because of a filament box, not by a person
         self.kept = kept.Kept(self)
 
     def receive(self, message):
         if message.get("method") == "status":
+            before = self.printing()
             for name, fields in message["params"]["status"].items():
                 self.status[name] = {**self.status.get(name, {}), **fields}
+            if self.printing() != before and self.printing() != "paused":
+                self.box_pause = False
         elif message.get("method") == "console":
+            if BOX_PAUSE in message["params"]["response"]:      # comes before "paused"
+                self.box_pause = True
             self.listener(message["params"]["response"])
+
+    def printing(self):
+        return (self.status.get("print_stats") or {}).get("state")
 
     async def call(self, method, params=None):
         if not self.link:
@@ -142,7 +153,7 @@ class Klipper:
             finally:
                 if self.link:
                     self.link.close()
-                self.link, self.status, self.instances = None, dict(AWAY), []
+                self.link, self.status, self.instances, self.box_pause = None, dict(AWAY), [], False
                 if watch:
                     watch.cancel()
                     await asyncio.gather(watch, return_exceptions=True)
@@ -181,7 +192,7 @@ class Screen:
         self.requests = {name: method.__get__(self) for name, method in self.methods.items()}
         self.requests.update(boxes.Boxes(klipper).methods)
         self.wanted, self.sent = {}, {}
-        self.box = None     # the filament boxes as the screen has seen them last
+        self.hub = None     # the filament boxes as the screen has seen them last in this print
         self.active = self.known = False    # there is a print, the screen knows its file
         self.named = asyncio.Event()        # the screen has the name of a print from Mainsail
         self.over = None        # how the last print ended, if that was before a new connection
@@ -433,9 +444,12 @@ class Screen:
             self.over = None
         else:       # or the screen would open the window of its end again
             now["print_stats"]["state"] = "standby"
-        if self.box and now["print_stats"]["state"] == "paused":
-            now["filament_hub"] = status.keep_boxes(now["filament_hub"], self.box)
-        self.box = now["filament_hub"]
+        if self.klipper.printing() not in ("printing", "paused"):
+            self.hub = None
+        else:
+            if self.hub and not (self.klipper.box_pause and self.klipper.printing() == "paused"):
+                now["filament_hub"] = status.same_boxes(now["filament_hub"], self.hub)
+            self.hub = now["filament_hub"]
         return now
 
     async def report(self):

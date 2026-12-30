@@ -7,6 +7,7 @@ EMPTY = ("chamber_temp", "cs1237", "fan_generic air_filter_fan", "fan_generic bo
 VERSION = '"v1.4.41"'       # of the MCUs, as GoKlipper reports it with this firmware
 SENSOR = "filament_tracker filament_runout_nozzle"
 FINISHED = "complete", "cancelled", "error"
+SILENT = 5      # seconds. A box answers every second, and ace_watch.py waits as long
 
 
 def heater(status):
@@ -29,7 +30,11 @@ def filament(status, instances):
     boxes = []
     for number in instances:
         box = status.get("ace_instance_%d" % number) or {}
-        if not ace.get("ace_pro_enabled") or box.get("connection_state") != "connected":
+        # The driver says "connected" as soon as there is a line. Without a box behind it, it tries again
+        # and again, which looks like a box that comes and goes
+        silent = box.get("silent_for")
+        if (not ace.get("ace_pro_enabled") or box.get("connection_state") != "connected"
+                or silent is None or silent >= SILENT):
             continue
         dryer = box.get("dryer_status") or {}
         boxes.append({
@@ -53,17 +58,20 @@ def filament(status, instances):
             "filament_hubs": boxes or None, "filament_present": int(present)}
 
 
-def keep_boxes(hub, last):
-    """For a paused print: hub, with the boxes of last that are gone since. When a box comes back,
-    the program on the screen continues the print, also one that a person has paused, who may have
-    a hand in the printer. A box that is gone before the pause is not in last: then the pause is
-    because of it, and the print may go on by itself."""
-    here = hub["filament_hubs"] or []
-    gone = [box for box in last["filament_hubs"] or () if box["id"] not in [box["id"] for box in here]]
-    if not gone:
+def same_boxes(hub, last):
+    """hub, with the boxes of last. Six seconds after the program on the screen has seen a box come
+    back, it continues a paused print, also one that a person has paused, who may have a hand in the
+    printer. So during a print it does not see that a box goes or comes. The only exception is a pause
+    because of a box: then the print may go on by itself."""
+    here = {box["id"]: box for box in hub["filament_hubs"] or ()}
+    before = {box["id"]: box for box in last["filament_hubs"] or ()}
+    if here.keys() == before.keys():
         return hub
-    return dict(hub, filament_hubs=sorted(here + gone, key=lambda box: box["id"]), ext_spool=0,
-                ext_spool_status="ready", current_filament=hub["current_filament"] or last["current_filament"])
+    loaded = hub["current_filament"] or last["current_filament"]
+    return dict(hub, filament_hubs=[here.get(number, box) for number, box in before.items()] or None,
+                ext_spool=0 if before else 1,
+                ext_spool_status="ready" if before or hub["filament_present"] else "runout",
+                current_filament=loaded if loaded and int(loaded.split("-")[0]) in before else "")
 
 
 def preparing(status):

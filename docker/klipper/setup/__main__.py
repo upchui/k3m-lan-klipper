@@ -276,7 +276,7 @@ class Job:
         ours = pid_values(config_text(info["model"])) if info["model"] else {}
         info["pid"] = {heater: {"printer": info["pid_" + heater].split(), "server": ours[heater]}
                        for heater in HEATERS if "pid_" + heater in info and heater in ours}
-        # The ones in the default config are someone else's. Others may be from a calibration here
+        # The ones in the default config are not from this printer. Others may be from a calibration here
         info["pid_foreign"] = bool(ours) and ours == pid_values(
             (model.DEFAULT / model.folder(info["model"]) / "printer.cfg").read_text())
         info["ours"] = info.pop("key_sum", "") == key_sum()     # connected with this server

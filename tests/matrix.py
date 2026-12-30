@@ -33,8 +33,12 @@ BOXES = {"none": (0, 1), "ace-1": (1, 1), "ace-2": (2, 1), "ace2-1": (1, 2), "ac
 TITLES = {"none": "no box", "ace-1": "1x ACE Pro", "ace-2": "2x ACE Pro", "ace2-1": "1x ACE 2 Pro",
           "ace2-2": "2x ACE 2 Pro", "switch": "ACE Pro, ACE 2 Pro and back", "both": "one of each",
           "swap": "V1, V2 and back"}
-# What is different in Klipper's config, see docs/k3m-v2.md, and the name in Mainsail
-MODELS = {"K3M": (-2000, "Kobra-3-Max"), "K3MV2": (-1200, "Kobra-3-Max-V2")}
+# What is different in Klipper's config, see config/profiles, and the name in Mainsail
+MODELS = {"K3M": (-2000, 472.7, "Kobra 3 Max", "Kobra-3-Max"),
+          "K3MV2": (-1200, 471.2, "Kobra 3 Max V2", "Kobra-3-Max-V2")}
+# The V2 of the emulator has its own hardware, see docs/k3m-v2.md. This is what Anycubic's firmware for it says:
+# the PID values of the nozzle, and where the knife is
+PID_V2, KNIFE_V2 = {"pid_Kp": 19.792, "pid_Ki": 1.807, "pid_Kd": 54.179}, 471.2
 # Runs on the printer, as its owner would do it over SSH
 SSH = """
 import asyncio, sys
@@ -144,6 +148,12 @@ def lines(count, extrude=2, speed=1200):
     return ["G1 X%d Y150 E%g F%d" % (200 if i % 2 else 100, extrude, speed) for i in range(count)]
 
 
+def cut():
+    """How often the emulated V2 has cut the filament, and how often it came out in one piece. The V1 has no knife."""
+    first = emu.box()
+    return hardware().get("cuts"), sum(one.get("uncut", 0) for one in (first, first["second"]))
+
+
 class Combination:
     def __init__(self, name):
         self.count, self.generation = BOXES[name]
@@ -158,7 +168,7 @@ class Combination:
         for box in 0, 1:
             control("generation", box=box, value=self.generation)
             for index in range(4):
-                control("slot", box=box, index=index, empty=False, left=330000, tail=0)
+                control("slot", box=box, index=index, empty=False, left=330000, tail=0, chip=True)
         # The filament backup wants the same material and colour. Two boxes have the same four spools,
         # in a single one the second spool becomes the same as the first
         control("slot", index=1, color=[30, 30, 34] if self.count == 1 else [236, 236, 230])
@@ -180,7 +190,9 @@ class Combination:
     def right_config(self):
         info = klipper("info")
         assert info["config_file"] == emu.data() + "/config/printer.cfg", info["config_file"]
-        found = query("configfile")["settings"]["cs1237"]["sensitivity"], info["hostname"]
+        profile = query("gcode_macro _PRINTER_PROFILE")
+        found = (query("configfile")["settings"]["cs1237"]["sensitivity"], profile["cutter_position"],
+                 profile["name"], info["hostname"])
         assert found == MODELS[os.environ["PRINTER_MODEL"]], found
         wait("Mainsail for this printer", lambda: (web("/server/k3m/printer") or {}).get("model")
              == os.environ["PRINTER_MODEL"], 60)
@@ -206,6 +218,33 @@ class Combination:
     def bed_mesh(self):
         gcode("BED_MESH_CALIBRATE", 900)
         assert len(query("bed_mesh")["probed_matrix"]) >= 3
+        return "the nozzle was pressed into the bed by at most %.3f mm" % hardware()["max_strain"]
+
+    def heaters_of_the_v2(self):
+        """Only the V2 has heaters that behave as those that Anycubic has measured."""
+        gcode("M140 S60")
+        gcode("G1 X100 Y100 Z50 F6000")
+        gcode("PID_CALIBRATE HEATER=extruder TARGET=210", 900)
+        found = query("configfile")["save_config_pending_items"]["extruder"]
+        for name, right in PID_V2.items():
+            assert abs(float(found[name]) / right - 1) < .25, (name, found[name], right)
+        gcode("M109 S210", 300)
+        held = []
+        for _ in range(30):
+            held.append(query("extruder")["temperature"])
+            time.sleep(1)
+        # A real one holds it within 0.4 degrees, but not yet right after it has got there
+        assert 208.5 < min(held) and max(held) < 211.5, held
+        return "nozzle: " + ", ".join("%s %s, Anycubic %s" % (name, found[name], right) for name, right in PID_V2.items())
+
+    def knife_of_the_v2(self):
+        """Its place is the one in Anycubic's firmware: a little before it nothing is cut."""
+        gcode("G28 X\nG1 X445 F9600\nM400")
+        before = hardware()["cuts"]
+        gcode("G1 X%g F600\nM400" % (KNIFE_V2 - .5))
+        assert hardware()["cuts"] == before, "cut too early"
+        gcode("G1 X445 F9600\nCUT_TIP\nM400", 60)
+        assert hardware()["cuts"] == before + 1, (before, hardware()["cuts"])
 
     def heating(self):
         gcode("M140 S50\nM104 S210\nMOVE_HEAT_POS\nM109 S210", 300)
@@ -224,10 +263,14 @@ class Combination:
         assert hardware()["printed"] > before
 
     def tool_change(self):
-        for tool in (2, 5, 1) if self.count == 2 else (2, 1):
+        tools, (cuts, uncut) = (2, 5, 1) if self.count == 2 else (2, 1), cut()
+        for tool in tools:
             gcode("T%d" % tool, 400)
             now, head = tips(), emu.box()["head"]
             assert now[tool] >= head and sum(tip >= head for tip in now) == 1, now
+        if cuts is not None:
+            assert cut() == (cuts + len(tools), uncut), (cuts, uncut, cut())
+            return "cut %d times" % len(tools)
 
     def multi_colour(self):
         tools = (0, 6, 3) if self.count == 2 else (0, 3)
@@ -284,14 +327,19 @@ class Combination:
         control("ace", box=0, plugged=True)
         wait("the box again", lambda: emu.boxes() == self.boxes(), 90)
         state("printing", 120)
-        # But not when a person has paused it, who may have a hand in the printer
-        gcode("PAUSE", 200)
+        # But not when a person has paused it, who may have a hand in the printer. Neither when the box was
+        # already gone at that moment (an ACE 2 Pro pauses the print after 6 s), nor when it goes later
         control("ace", box=0, plugged=False)
-        time.sleep(15)
-        control("ace", box=0, plugged=True)
-        wait("the box again", lambda: emu.boxes() == self.boxes(), 90)
-        time.sleep(30)
-        assert query("print_stats")["state"] == "paused", "it goes on by itself"
+        time.sleep(8 if self.generation == 1 else 3)
+        gcode("PAUSE", 200)
+        for moment in "before", "during":
+            if moment == "during":
+                control("ace", box=0, plugged=False)
+                time.sleep(15)
+            control("ace", box=0, plugged=True)
+            wait("the box again", lambda: emu.boxes() == self.boxes(), 90)
+            time.sleep(20)
+            assert query("print_stats")["state"] == "paused", "it goes on by itself, the box went %s the pause" % moment
         gcode("M109 S210", 200)
         gcode("RESUME", 200)
         state("complete", 400)
@@ -342,6 +390,8 @@ class Combination:
         names = ["install", "takeover", "detection", "homing", "bed_mesh", "heating", "small_print"]
         names += ["tool_change", "multi_colour", "dryer", "empty_spool", "unplugged_idle",
                   "unplugged_printing"] if self.count else ["without_filament"]
+        if not self.count and os.environ["PRINTER_MODEL"] == "K3MV2":
+            names[4:4] = ["heaters_of_the_v2", "knife_of_the_v2"]
         return names + ["cable_while_heating", "own_software"]
 
     def run(self, note):
@@ -581,7 +631,7 @@ def tables(files):
         for model, results in json.loads(file.read_text()).items():
             everything.setdefault(model, {}).update(results)
     for model, results in sorted(everything.items()):
-        print("## %s\n\n%s\n" % (MODELS[model][1], table(results)))
+        print("## %s\n\n%s\n" % (MODELS[model][-1], table(results)))
         for name, steps in results.items():
             for step, cell in steps.items():
                 if cell["result"] != "ok":

@@ -768,9 +768,9 @@ on_power_cycle(int sig)
 }
 
 static struct world *
-map_world(int fd)
+map_world(int fd, size_t size)
 {
-    void *map = mmap(NULL, sizeof(*world), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    void *map = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
     close(fd);
     return map == MAP_FAILED ? NULL : map;
 }
@@ -783,14 +783,14 @@ keep_from(const char *last)
     int fd = open(last, O_RDWR);
     if (fd < 0)
         return;
-    if (fstat(fd, &st) || st.st_size != sizeof(*world)) {
+    if (fstat(fd, &st) || st.st_size < sizeof(*world)) {
         close(fd);
         return;
     }
-    struct world *old = map_world(fd);
+    struct world *old = map_world(fd, sizeof(*world));
     if (!old)
         return;
-    if (old->magic == WORLD_MAGIC && old->size == sizeof(*world)) {
+    if (old->magic == WORLD_MAGIC && old->size == st.st_size) {
         for (int i = AX_X; i <= AX_Z; i++)
             world->axis[i].pos = old->axis[i].pos;
         memcpy(world->path, old->path, sizeof(world->path));
@@ -802,8 +802,8 @@ keep_from(const char *last)
 int
 main(int argc, char **argv)
 {
-    if (argc != 6) {
-        fprintf(stderr, "Usage: %s FIRMWARE WORLD_FILE CLOCK_FILE MAIN_PORT NOZZLE_PORT\n",
+    if (argc != 7 || !(model = model_named(argv[6]))) {
+        fprintf(stderr, "Usage: %s FIRMWARE WORLD_FILE CLOCK_FILE MAIN_PORT NOZZLE_PORT K3M|K3MV2\n",
                 argv[0]);
         return 1;
     }
@@ -826,7 +826,7 @@ main(int argc, char **argv)
     char part[256];
     snprintf(part, sizeof(part), "%s.part", argv[2]);
     int fd = open(part, O_RDWR | O_CREAT | O_TRUNC, 0666);
-    if (fd < 0 || ftruncate(fd, sizeof(*world)) || !(world = map_world(fd))) {
+    if (fd < 0 || ftruncate(fd, model->world_size) || !(world = map_world(fd, model->world_size))) {
         perror(part);
         return 1;
     }
@@ -839,8 +839,8 @@ main(int argc, char **argv)
     world->bed.temp = world->nozzle.temp = 25;
     world->filament = 1;
     world->softness = 0.035;
-    world->flow_force = 10000;
-    world->size = sizeof(*world);
+    world->flow_force = model->flow_force;
+    world->size = model->world_size;
     keep_from(argv[2]);
 
     signal(SIGPIPE, SIG_IGN);

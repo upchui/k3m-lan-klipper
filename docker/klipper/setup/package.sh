@@ -7,6 +7,7 @@ kind=$1 version=$2
 work=/useremain/.k3m-update
 new=/useremain/update_swu
 gk=/userdata/app/gk
+programs="K3SysUi gkapi gklib gkcam"
 state() {
     say "$1" "$2" >> $work/state
     sync
@@ -51,6 +52,21 @@ case $kind in
             [ ! -s "$key" ] || cp "$key" $new/rinkhals/usr/local/etc/dropbear/ || failed password
         done
         ;;
+    firmware)
+        [ "$(tr -d ' \t\r\n' < $new/version)" = "$version" ] || failed version "$(cat $new/version)"
+        # Anycubic's start files replace the ones with Rinkhals' start block. So the new ones get it before
+        # that: there is no moment without it, also if the power goes
+        for file in start.sh restart_k3c.sh; do
+            has_block $new/app/$file || cat /useremain/rinkhals/start.sh.patch >> $new/app/$file
+            has_block $new/app/$file || failed script
+        done
+        # If the system cannot be written, the programs have to stay the old ones as well
+        [ "$(grep -c '^[ \t]*rk_ota .*--set_slot=enable[ \t\r]*$' $new/update.sh)" = 1 ] || failed script
+        sed -i 's/^\([ \t]*rk_ota .*--set_slot=enable\)[ \t\r]*$/\1 || exit 9/' $new/update.sh
+        for file in $programs; do
+            md5sum < "$new/app/$file" || failed unpack
+        done > $work/programs
+        ;;
     *) failed kind ;;
 esac
 
@@ -89,19 +105,32 @@ code=$?
 rm -rf $new
 
 state phase verify
-if [ $kind = rinkhals ]; then
-    # After a failure the release that was there is still the one that starts
+if [ "$kind" = rinkhals ]; then
+    # After a failure, the release that was there is still the one that starts
     if [ $code != 0 ] || [ "$(cat "/useremain/rinkhals/$(cat /useremain/rinkhals/.version)/.version")" != "$version" ]; then
         state failed "install $code"
+    fi
+elif [ $code = 9 ]; then
+    state failed "install $code"
+else
+    # The script does not say when something went wrong. Not finished, it must not look like the new version
+    for file in $programs; do
+        md5sum < "$gk/$file"
+    done > $work/installed
+    if [ "$(cat $work/programs)" != "$(cat $work/installed)" ] || [ "$(tr -d ' \t\r\n' < /useremain/dev/version)" != "$version" ]; then
+        state failed "incomplete $code"
     fi
 fi
 # Without it, the printer would start without Rinkhals and without SSH
 for file in $gk/start.sh $gk/restart_k3c.sh; do
-    [ -e $file ] || continue
-    has_block $file || cat /useremain/rinkhals/start.sh.patch >> $file
-    has_block $file || failed block
+    [ -e "$file" ] || continue
+    has_block "$file" || cat /useremain/rinkhals/start.sh.patch >> "$file"
+    has_block "$file" || failed block
 done
-grep -q '^failed=' $work/state || state phase done
+if grep -q '^failed=incomplete' $work/state; then
+    exit 1      # better not without somebody who looks at it
+fi
+grep -q '^failed=' $work/state || state phase "done"
 sync
 sleep 2
 reboot

@@ -1,0 +1,32 @@
+What is different between the Kobra 3 Max and the V2 is in a file of its own, printer_profile.cfg: the
+sensitivity of the levelling sensor and the place of the cutter. See config/profiles/.
+
+--- a/config/printer_K3M.cfg
++++ b/config/printer_K3M.cfg
+@@ -117,6 +117,8 @@
+ # switch_pin: !nozzle_mcu:PA1
+ 
+ [include ace_K3M.cfg]
++# What is different between the Kobra 3 Max and the V2
++[include printer_profile.cfg]
+ #############################
+ #For vanilla-klipper on SoC:#
+ #############################
+@@ -408,7 +410,7 @@
+ dout_pin:nozzle_mcu:PA6
+ sclk_pin:nozzle_mcu:PA5
+ register:60
+-sensitivity: -2000
++# sensitivity: in printer_profile.cfg
+ head_block_sensitivity:-300000
+ scratch_sensitivity:-100000
+ self_check_sensitivity:-400
+@@ -562,7 +564,7 @@
+     G1 X445 F9600
+     M400
+     SET_TMC_CURRENT STEPPER=stepper_x CURRENT=2.0 HOLDCURRENT=1.0
+-    G1 X472.7 F600
++    G1 X{printer["gcode_macro _PRINTER_PROFILE"].cutter_position} F600
+     M400
+     
+     # Wiggle extruder to break free any remaining tip
