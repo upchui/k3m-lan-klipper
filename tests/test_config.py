@@ -260,6 +260,48 @@ print(set(waits))
 """)
         self.assertEqual("1 1 2 2 3 {0.7}", out.strip())
 
+    def test_a_late_first_answer_does_not_make_the_clock_wrong(self):
+        """Klipper's own code, and an MCU with a perfect clock. One of its first answers is late."""
+        out = harness.run("docker", "run", "--rm", "-i", "--entrypoint", "/opt/venv/bin/python", KLIPPER, "-", input="""
+import sys
+sys.path.insert(0, "/opt/klipper/klippy")
+from clocksync import ClockSync
+FREQ = 72e6
+class Fake:
+    \"\"\"The reactor, the line and the MCU\"\"\"
+    NOW, now, asked = 0., 100., 0
+    def __init__(self, late, by):
+        self.msgparser, self.late, self.by = self, late, by
+    def __getattr__(self, name):
+        return lambda *args: self
+    def monotonic(self):
+        return self.now
+    def pause(self, until):
+        self.now = until
+    def get_constant_float(self, name):
+        return FREQ
+    def send_with_response(self, *command):
+        sent = self.now
+        there = sent + .0005 + (self.by if self.asked == self.late else 0.)
+        self.now, self.asked = there + .0005, self.asked + 1
+        clock = int(there * FREQ)
+        return {"high": clock >> 32, "clock": clock & 0xffffffff, "#sent_time": sent, "#receive_time": self.now}
+wrong = []
+for by in .003, .01, .04:
+    for late in 0, 1, 4, 5:
+        fake = Fake(late, by)
+        sync = ClockSync(fake)
+        sync.connect(fake)
+        start = fake.now
+        for second in range(20):
+            fake.now = start + second
+            wrong.append(abs(sync.estimated_print_time(fake.now) - fake.now))
+            sync._handle_clock(fake.send_with_response())
+print("%.3f" % max(wrong))
+""")
+        # Without the patch 0.29 s. A later answer that is late does no harm
+        self.assertLess(float(out), 0.02)
+
     def updated(self, change):
         """An old server with changes of its owner starts with this image: what is there then"""
         out = harness.run(

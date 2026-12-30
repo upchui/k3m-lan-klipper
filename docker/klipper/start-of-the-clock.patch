@@ -1,0 +1,28 @@
+Klipper starts its clock from the quickest of five answers, not from the first one.
+
+When Klipper connects, the first answer of an MCU is the start of the line from which it reckons the MCU's
+clock. If this answer is 3 to 10 ms later than the next ones, the time is wrong by 0.1 to 0.3 s ten seconds
+later, because Klipper ignores the answers that say so for that long. Whatever moves in this time can stop the
+MCU with "Timer too close".
+
+In simulation, with one of ten messages late by chance, the time was wrong by more than 0.05 s after 8.6 % of
+the connections, and with this patch after none of 2000. Connecting takes 0.2 s longer for each MCU.
+
+Applies to Kobra-S1/klipper-kobra-s1, see versions.env for the commit.
+
+--- a/klippy/clocksync.py
++++ b/klippy/clocksync.py
+@@ -35,6 +35,13 @@
+         self.mcu_freq = serial.msgparser.get_constant_float('CLOCK_FREQ')
+         # Load initial clock and frequency
+         params = serial.send_with_response('get_uptime', 'uptime')
++        # Everything below starts from this sample: take the quickest of five
++        for i in range(4):
++            self.reactor.pause(self.reactor.monotonic() + 0.050)
++            other = serial.send_with_response('get_uptime', 'uptime')
++            if (other['#receive_time'] - other['#sent_time']
++                < params['#receive_time'] - params['#sent_time']):
++                params = other
+         self.last_clock = (params['high'] << 32) | params['clock']
+         self.clock_avg = self.last_clock
+         self.time_avg = params['#sent_time']
