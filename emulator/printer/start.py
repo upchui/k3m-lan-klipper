@@ -18,9 +18,11 @@ import json
 import os
 import pathlib
 import signal
+import struct
 import subprocess
 import threading
 import time
+import zlib
 
 import ace
 import ace2
@@ -32,7 +34,7 @@ import world
 
 FILES = firmware.FOLDER                 # made by firmware.py
 # What this printer has stored. The other model is another printer
-STATE = pathlib.Path("/state" if firmware.MODEL == "K3M" else "/state-" + firmware.MODEL.lower())
+STATE = pathlib.Path("/state" if firmware.MODEL == "K3M" else "/state-" + firmware.MODEL.lower()) / firmware.START
 USB = STATE / "usb.img"                 # a stick, see stick.py
 RUN = pathlib.Path("/run/k3m")
 HERE = pathlib.Path(__file__).parent
@@ -48,19 +50,49 @@ def log(text):
     print("emulator:", text, flush=True)
 
 
+def crc32(data):
+    """The order of the bytes is that of U-Boot."""
+    return struct.pack(">I", zlib.crc32(data))
+
+
+def choose_slot(misc):
+    """Everything of the system is there twice, so that an update writes to the half that is not in use.
+    Which one to start is in the partition "misc", in the format of Android's boot control, with
+    Rockchip's "last boot" in it. (0 for A or 1 for B, the new content for misc)"""
+    slots, valid = [[15, 7, 0, 0], [14, 7, 0, 0]], misc[:4] == b"\0AB0" and crc32(misc[:28]) == misc[28:32]
+    if valid:
+        slots = [list(misc[8:12]), list(misc[12:16])]
+    # A slot has seven tries until its system says that it has started, see S99_bootcontrol there
+    possible = [i for i in (0, 1) if slots[i][0] and (slots[i][1] or slots[i][2])]
+    chosen = max(possible, key=lambda i: slots[i][0]) if possible else misc[16] & 1
+    if not slots[chosen][2] and slots[chosen][1]:
+        slots[chosen][1] -= 1
+    new = b"\0AB0\1\0\0\0" + bytes(slots[0] + slots[1]) + bytes([chosen]) + bytes(11)
+    return chosen, new + crc32(new)
+
+
 def boot_loader(disk):
     """Gets the kernel, the device tree and the kernel's arguments from the eMMC, as
     the printer's boot loader does. It adds the partitions, which have no table."""
-    start, image = firmware.offset("boot_a"), RUN / "boot.img"
-    sh("qemu-img", "dd", "-f", "qcow2", "-O", "raw", "bs=1M", "count=10",
+    image = RUN / "boot.img"
+    sh("qemu-img", "dd", "-f", "qcow2", "-O", "raw", "bs=1M", "count=18",
        "if=%s" % disk, "of=%s" % image)
-    image.write_bytes(image.read_bytes()[start:])
+    start, misc = image.read_bytes(), firmware.offset("misc") + 2048
+    chosen, new = choose_slot(start[misc:misc + 32])
+    if new != start[misc:misc + 32]:
+        (RUN / "misc").write_bytes(new)
+        sh("qemu-io", "-f", "qcow2", "-c", "write -s %s %d 32" % (RUN / "misc", misc), disk)
+    log("the system starts from slot %s" % "AB"[chosen])
+    image.write_bytes(start[firmware.offset("boot_" + "ab"[chosen]):])
     for name in "kernel", "fdt":
         position, size = (int(sh("fdtget", "-t", "u", image, "/images/" + name, "data-" + what))
                           for what in ("position", "size"))
         (RUN / name).write_bytes(image.read_bytes()[position:position + size])
-    return "%s blkdevparts=%s" % (sh("fdtget", RUN / "fdt", "/chosen", "bootargs").strip(),
-                                  firmware.blkdevparts())
+    arguments = sh("fdtget", RUN / "fdt", "/chosen", "bootargs").strip()
+    if chosen:
+        a, b = ("root=/dev/mmcblk0p%d " % firmware.number("system_" + slot) for slot in "ab")
+        arguments = arguments.replace(a, b)
+    return "%s blkdevparts=%s" % (arguments, firmware.blkdevparts())
 
 
 class Qmp:

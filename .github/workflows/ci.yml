@@ -81,8 +81,8 @@ jobs:
             docker push --quiet "$IMAGES/$image:$TAG"
           done
 
-  # tests/run.sh in three parts. GitHub runs 20 jobs at the same time, and with the printers
-  # below these are 19
+  # tests/run.sh in three parts. GitHub runs 20 jobs at the same time. With the printers below these
+  # are 21, so one has to wait
   tests:
     name: Tests ${{ matrix.part }} (${{ matrix.arch }})
     needs: images
@@ -136,9 +136,15 @@ jobs:
         include:
           - printer: {id: K3MV2, name: Kobra 3 Max V2}
             boxes: {id: swap, name: in place of a Kobra 3 Max and back}
+          # tests/emulator_update.py
+          - printer: {id: K3M, name: Kobra 3 Max}
+            boxes: {id: update, name: update of firmware and Rinkhals}
+          - printer: {id: K3M, name: Kobra 3 Max}
+            boxes: {id: update-power, name: update with a power loss}
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 75
     env:
+      PRINTER_START: ${{ startsWith(matrix.boxes.id, 'update') && 'old' || '' }}
       PRINTER_MODEL: ${{ matrix.printer.id }}
       BOXES: ${{ matrix.boxes.id }}
     steps:
@@ -180,7 +186,13 @@ jobs:
           # It is gone when no container has it. The printer gets a new one in between
           docker run -d --name storage -v k3mtest-emulator_state:/1 -v k3mtest-emulator_state-k3mv2:/2 \
             --entrypoint sleep "$IMAGES/emulator" infinity
-      - run: python3 -B -u tests/matrix.py --model "$PRINTER_MODEL" "$BOXES"
+      # --keep: with the storage from above, and what it leaves is for the logs below
+      - run: |
+          case $BOXES in
+            update) python3 -B -u tests/emulator_update.py --keep ;;
+            update-power) python3 -B -u tests/emulator_update.py power --keep ;;
+            *) python3 -B -u tests/matrix.py --model "$PRINTER_MODEL" "$BOXES" ;;
+          esac
         env:
           PRINTER_MEMORY: 5g
       - name: Logs

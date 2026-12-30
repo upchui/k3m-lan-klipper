@@ -127,8 +127,21 @@ browser -- nginx -- Moonraker (k3m_setup.py) -- run/setup.sock -- docker/klipper
   container has to restart.
 - **The key of the tunnel** is in the volume `run`, not among the config files, which Mainsail shows. If
   the volume is deleted, install again on the page.
-- **Not stored:** the password. `ssh` gets it from the memory of the program. The key of the
-  printer is stored, and another key is refused until you accept it on the page.
+- **The password** is only stored if somebody presses "Save", and only after it has worked: in
+  `printer-login.json` in the volume `run`, in plain text, readable for the user of the container only.
+  Moonraker's answers contain the address, the port and the user, never the password. It is only used
+  for that same address, port and user. `ssh` gets it from the memory of the program, not from its command line.
+- **The key of the printer** is stored, and another key is refused until you accept it on the page.
+- **Which versions the printer has** is what `watch.py` asks every six hours, with the saved login and
+  `versions.sh`. `versions.py` compares them with Rinkhals' list of Anycubic's firmware and with the releases of
+  Rinkhals. The rule: a new firmware only together with a release that supports the old and the new one. The result is in
+  `run/updates.json`. There is no connection while Klipper or the printer's own software prints, and none if nobody
+  answers that question. A wrong password or another key ends it until the login is saved again. "check_for_updates: False" in
+  `moonraker-custom.conf` turns it off.
+- **An update** begins with a click, in the dialog of Mainsail or on the page: `update.py`. It uses the saved login and the same
+  steps as an installation. While it runs there is the file `/run/k3m/updating`, and Klipper starts no print, no matter who asks
+  (`no-print-during-update.patch`). The dialog asks for the state of the job every second, so it is there again after the
+  page was loaded anew.
 - **Heater values:** the K3M config has the PID values of someone else's printer. The page reads
   the printer's own ones and puts them into `printer.cfg`, after a copy of the old file.
 
@@ -155,6 +168,11 @@ beside Moonraker: prints do not depend on it, and Klipper cannot tell who has pr
   back to the server, marked by `/./` in its path, and is answered but not carried out.
   The page of the print opens at the state "leveling", so the server reports this first. It
   also locks the buttons of the page, until "heating". So this comes before "printing".
+- **A filament box that goes and comes back:** six seconds after the screen has seen a box come
+  back, it sends "resume" if the print is paused then, no matter who has paused it. So during a
+  print it sees no box go or come. The only exception is a pause that the ACE driver has made
+  because of a box. A box counts when it has answered in the last 5 seconds, not when the driver
+  calls it "connected": it says that as soon as there is a line.
 
 - **Leveling:** the screen sends the state of this button when the page of a file opens, and
   when it is pressed. At first it is always on, and that is nobody's wish: then the switch in

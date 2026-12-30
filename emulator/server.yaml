@@ -8,6 +8,8 @@ services:
         aliases: [server]
     environment:
       ACE_PRO_ON: 1
+      # For tests/emulator_update.py: lists of its own in place of the real ones
+      K3M_TEST_LISTS: ${K3M_TEST_LISTS:-}
     # No limit for the CPU. It needs a few percent, but in bursts, and at a limit the kernel stops
     # everything in it for some hundredths of a second, which can make commands late for the MCUs
     mem_limit: 256m

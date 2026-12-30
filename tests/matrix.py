@@ -324,14 +324,19 @@ class Combination:
         control("ace", box=0, plugged=True)
         wait("the box again", lambda: emu.boxes() == self.boxes(), 90)
         state("printing", 120)
-        # But not when a person has paused it, who may have a hand in the printer
-        gcode("PAUSE", 200)
+        # But not when a person has paused it, who may have a hand in the printer. Neither when the box was
+        # already gone at that moment (an ACE 2 Pro pauses the print after 6 s), nor when it goes later
         control("ace", box=0, plugged=False)
-        time.sleep(15)
-        control("ace", box=0, plugged=True)
-        wait("the box again", lambda: emu.boxes() == self.boxes(), 90)
-        time.sleep(30)
-        assert query("print_stats")["state"] == "paused", "it goes on by itself"
+        time.sleep(8 if self.generation == 1 else 3)
+        gcode("PAUSE", 200)
+        for moment in "before", "during":
+            if moment == "during":
+                control("ace", box=0, plugged=False)
+                time.sleep(15)
+            control("ace", box=0, plugged=True)
+            wait("the box again", lambda: emu.boxes() == self.boxes(), 90)
+            time.sleep(20)
+            assert query("print_stats")["state"] == "paused", "it goes on by itself, the box went %s the pause" % moment
         gcode("M109 S210", 200)
         gcode("RESUME", 200)
         state("complete", 400)
